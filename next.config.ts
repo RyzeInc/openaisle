@@ -21,7 +21,6 @@ const nextConfig: NextConfig = {
           },
         ],
         destination: "/scan",
-        permanent: false,
       },
     ];
   },
