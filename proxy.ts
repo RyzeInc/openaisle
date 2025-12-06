@@ -1,6 +1,21 @@
-import { clerkMiddleware } from '@clerk/nextjs/server'
+// proxy.ts
+import { clerkMiddleware } from '@clerk/nextjs/server';
+import { NextResponse } from 'next/server';
+import type { NextRequest } from 'next/server';
 
-export default clerkMiddleware()
+export default clerkMiddleware((auth, req: NextRequest) => {
+  const url = req.nextUrl.clone();
+  const host = req.headers.get('host') ?? '';
+
+  // If the request is to scan.openaisle.app at root, serve /scan
+  if (host === 'scan.openaisle.app' && url.pathname === '/') {
+    url.pathname = '/scan';
+    return NextResponse.rewrite(url);
+  }
+
+  // All other routes continue as normal
+  return NextResponse.next();
+});
 
 export const config = {
   matcher: [
@@ -9,4 +24,4 @@ export const config = {
     // Always run for API routes
     '/(api|trpc)(.*)',
   ],
-}
+};
