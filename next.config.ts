@@ -9,21 +9,6 @@ const nextConfig: NextConfig = {
       ],
     },
   },
-
-  async rewrites() {
-    return [
-      {
-        source: "/",
-        has: [
-          {
-            type: "host",
-            value: "scan.openaisle.app",
-          },
-        ],
-        destination: "/scan",
-      },
-    ];
-  },
 };
 
 export default nextConfig;
