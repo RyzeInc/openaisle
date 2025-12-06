@@ -9,6 +9,7 @@ import {
   SignedOut,
   UserButton,
 } from '@clerk/nextjs'
+import ConvexClientProvider from "@/components/ConvexClientProvider";
 
 const geistSans = Geist({
   variable: "--font-geist-sans",
@@ -49,7 +50,9 @@ export default function RootLayout({
               <UserButton />
             </SignedIn>
           </header>
+          <ConvexClientProvider>
         {children}
+        </ConvexClientProvider>
       </body>
     </html>
         </ClerkProvider>
