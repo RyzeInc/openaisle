@@ -1,8 +1,12 @@
-export default {
+import type { AuthConfig } from "convex/server";
+
+const authConfig: AuthConfig = {
   providers: [
     {
-      domain: process.env.CLERK_FRONTEND_API_URL!,
+      domain: "https://in-mule-82.clerk.accounts.dev",
       applicationID: "convex",
     },
   ],
 };
+
+export default authConfig;
