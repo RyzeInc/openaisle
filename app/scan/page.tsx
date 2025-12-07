@@ -23,6 +23,13 @@ import {
   CardContent,
   CardFooter,
 } from "@/components/ui/card";
+import {
+  NotebookPen,
+  Search,
+  ScanLine,
+  Store,
+  User,
+} from "lucide-react";
 
 // ---------- State machine types ----------
 
@@ -56,7 +63,6 @@ function scanReducer(state: ScanState, event: ScanEvent): ScanState {
   switch (event.type) {
     case "START":
       return { phase: "scanningBarcode", barcode: undefined, price: undefined };
-
     case "BARCODE_LOCKED":
       if (state.phase !== "scanningBarcode") return state;
       return {
@@ -64,18 +70,14 @@ function scanReducer(state: ScanState, event: ScanEvent): ScanState {
         barcode: event.value,
         price: state.price,
       };
-
     case "PRICE_LOCKED":
       if (state.phase !== "scanningPrice") return state;
       return { ...state, phase: "priceLocked", price: event.value };
-
     case "CONFIRM":
       if (state.phase !== "priceLocked") return state;
       return { ...state, phase: "confirm" };
-
     case "RESET":
       return initialState;
-
     default:
       return state;
   }
@@ -94,11 +96,14 @@ export default function ScanPage() {
   const priceEngineRef = useRef<ScannerEngine | null>(null);
 
   const [cameraError, setCameraError] = useState<string | null>(null);
-
-  // live barcode preview
   const [liveBarcode, setLiveBarcode] = useState<string | null>(null);
 
-  // keep phase in ref for callbacks
+  const [sheetOpen, setSheetOpen] = useState(false);
+
+  const videoTrackRef = useRef<MediaStreamTrack | null>(null);
+  const [torchAvailable, setTorchAvailable] = useState(false);
+  const [torchOn, setTorchOn] = useState(false);
+
   const phaseRef = useRef<ScanPhase>(state.phase);
   useEffect(() => {
     phaseRef.current = state.phase;
@@ -107,7 +112,6 @@ export default function ScanPage() {
     }
   }, [state.phase]);
 
-  // stabilization refs
   const lastBarcodeValueRef = useRef<string | null>(null);
   const lastBarcodeSeenAtRef = useRef<number | null>(null);
 
@@ -158,6 +162,49 @@ export default function ScanPage() {
     }
   }, []);
 
+  // ---------- Torch helpers ----------
+
+  const initTorchFromVideo = useCallback(() => {
+    const videoEl = videoRef.current;
+    if (!videoEl) return;
+
+    const stream = videoEl.srcObject as MediaStream | null;
+    if (!stream) return;
+
+    const track = stream.getVideoTracks()[0];
+    if (!track) return;
+
+    videoTrackRef.current = track;
+    const anyTrack = track as any;
+    const caps =
+      typeof anyTrack.getCapabilities === "function"
+        ? anyTrack.getCapabilities()
+        : {};
+    if (caps && "torch" in caps) {
+      setTorchAvailable(true);
+    }
+  }, []);
+
+  const toggleTorch = async () => {
+    const track = videoTrackRef.current;
+    if (!track) return;
+
+    try {
+      const desired = !torchOn;
+      const anyTrack = track as any;
+      if (typeof anyTrack.applyConstraints === "function") {
+        await anyTrack.applyConstraints({
+          advanced: [{ torch: desired }],
+        } as any);
+        setTorchOn(desired);
+      }
+    } catch (err) {
+      console.error("Torch toggle failed:", err);
+      setTorchAvailable(false);
+      setTorchOn(false);
+    }
+  };
+
   // ---------- Start scanning (auto) ----------
 
   const startScanning = useCallback(async () => {
@@ -176,6 +223,8 @@ export default function ScanPage() {
           videoElement: videoRef.current,
           kind: engineKind,
         });
+
+        initTorchFromVideo();
       }
 
       dispatch({ type: "START" });
@@ -185,7 +234,7 @@ export default function ScanPage() {
         err instanceof Error ? err.message : "Unable to access camera."
       );
     }
-  }, [handleBarcodeResult]);
+  }, [handleBarcodeResult, initTorchFromVideo]);
 
   useEffect(() => {
     if (!videoRef.current) return;
@@ -227,6 +276,12 @@ export default function ScanPage() {
     return () => {
       barcodeEngineRef.current?.stop();
       priceEngineRef.current?.stop();
+      const track = videoTrackRef.current as any;
+      if (track?.applyConstraints) {
+        track
+          .applyConstraints({ advanced: [{ torch: false }] } as any)
+          .catch(() => {});
+      }
     };
   }, []);
 
@@ -270,61 +325,81 @@ export default function ScanPage() {
   })();
 
   return (
-    <main className="min-h-screen flex flex-col bg-black text-white">
-      <div className="flex-1 flex flex-col items-center pt-4 pb-2 px-4">
-        <h1 className="text-xl font-semibold mb-2 text-center">
-          OpenAisle Scan
-        </h1>
-        <p className="text-xs text-center text-gray-400 mb-4">
-          Step 1: scan item barcode. Step 2: scan shelf price. Hold to lock.
-        </p>
+    <main className="h-screen w-screen overflow-hidden bg-black text-white relative">
+      {/* Fullscreen camera */}
+      <video
+        ref={videoRef}
+        className="absolute inset-0 w-full h-full object-cover bg-black"
+        autoPlay
+        muted
+        playsInline
+      />
 
-        <div className="w-full max-w-sm mb-4">
-          <div className="relative rounded-2xl overflow-hidden bg-black border border-white/10">
-            <video
-              ref={videoRef}
-              className="w-full aspect-[9/16] object-cover bg-black"
-              autoPlay
-              muted
-              playsInline
-            />
-
-            {/* Single framing box overlay */}
-            <div className="absolute inset-0 pointer-events-none flex items-center justify-center">
-              <div
-                className={`w-3/4 max-w-xs h-32 rounded-xl border-2 ${frameBorderClasses}`}
-              />
-            </div>
-
-            {/* Label under the frame */}
-            <div className="absolute inset-x-0 bottom-6 flex justify-center pointer-events-none">
-              <span className="text-[10px] uppercase tracking-wide text-gray-200 bg-black/60 px-2 py-1 rounded-full">
-                {frameLabel}
-              </span>
-            </div>
-
-            {/* Live barcode readout (top-left) during barcode phase */}
-            {state.phase === "scanningBarcode" && liveBarcode && (
-              <div className="absolute top-2 left-2 px-2 py-1 rounded bg-black/70 text-[10px] font-mono">
-                Reading: {liveBarcode}
-              </div>
-            )}
-          </div>
+      {/* Top overlay bar (space for future layout) */}
+      <div className="absolute top-0 inset-x-0 flex items-center justify-between px-4 py-3 pointer-events-none">
+        <div className="flex flex-col gap-0.5 pointer-events-auto">
+          <span className="text-xs font-semibold">OpenAisle</span>
+          <span className="text-[10px] text-gray-300">Scan</span>
         </div>
 
-        {cameraError && (
-          <p className="text-xs text-red-400 mb-2 text-center">
-            Camera error: {cameraError}
-          </p>
-        )}
+        <div className="flex items-center gap-2 pointer-events-auto">
+          {state.phase === "scanningBarcode" && liveBarcode && (
+            <div className="px-2 py-1 rounded bg-black/70 text-[10px] font-mono">
+              Reading: {liveBarcode}
+            </div>
+          )}
 
-        <p className="text-xs text-gray-300 mb-4 text-center">{statusText}</p>
+          {torchAvailable && (
+            <button
+              type="button"
+              onClick={toggleTorch}
+              className="w-8 h-8 rounded-full bg-black/70 border border-white/30 flex items-center justify-center text-xs"
+            >
+              {torchOn ? "🔦" : "💡"}
+            </button>
+          )}
+        </div>
+      </div>
 
-        <Card className="w-full max-w-sm bg-zinc-900/80 border-zinc-800 text-white">
-          <CardHeader>
+      {/* Central framing box */}
+      <div className="absolute inset-0 flex items-center justify-center pointer-events-none">
+        <div
+          className={`w-3/4 max-w-xs h-32 rounded-xl border-2 ${frameBorderClasses}`}
+        />
+      </div>
+
+      {/* Frame label + status */}
+      <div className="absolute inset-x-0 bottom-28 px-4 flex flex-col items-center pointer-events-none">
+        <span className="text-[10px] uppercase tracking-wide text-gray-200 bg-black/60 px-2 py-1 rounded-full mb-2">
+          {frameLabel}
+        </span>
+        <p className="text-[11px] text-gray-200 text-center bg-black/40 px-3 py-1 rounded-full">
+          {statusText}
+        </p>
+      </div>
+
+      {/* Bottom sheet (now sitting above nav bar) */}
+      <div
+        className={`absolute inset-x-0 bottom-14 transition-transform duration-300 ${
+          sheetOpen ? "translate-y-0" : "translate-y-[65%]"
+        }`}
+      >
+        <div className="flex justify-center mb-1">
+          <button
+            type="button"
+            className="w-10 h-1.5 rounded-full bg-zinc-500/80"
+            onClick={() => setSheetOpen((open) => !open)}
+          />
+        </div>
+
+        <Card className="rounded-t-3xl border-t border-zinc-800 bg-zinc-900/95 text-white">
+          <CardHeader className="pb-2 pt-2 px-4 flex flex-row items-center justify-between">
             <CardTitle className="text-sm">Captured data</CardTitle>
+            <span className="text-[10px] text-gray-400">
+              {sheetOpen ? "Tap handle to collapse" : "Tap handle to expand"}
+            </span>
           </CardHeader>
-          <CardContent className="space-y-2 text-xs">
+          <CardContent className="px-4 pb-2 text-xs space-y-2">
             <div>
               <p className="text-gray-400">Price</p>
               <p className="font-mono">
@@ -332,7 +407,7 @@ export default function ScanPage() {
               </p>
             </div>
           </CardContent>
-          <CardFooter className="flex justify-between gap-2">
+          <CardFooter className="px-4 pb-4 flex justify-between gap-2">
             {state.phase === "priceLocked" ? (
               <>
                 <Button
@@ -364,6 +439,55 @@ export default function ScanPage() {
           </CardFooter>
         </Card>
       </div>
+
+      {/* Bottom navigation bar */}
+      <nav className="absolute inset-x-0 bottom-0 h-14 bg-white text-black flex items-center justify-around border-t border-zinc-200">
+        <button
+          type="button"
+          className="flex flex-col items-center justify-center gap-1 text-[10px]"
+        >
+          <NotebookPen className="w-5 h-5" />
+          <span>List</span>
+        </button>
+        <button
+          type="button"
+          className="flex flex-col items-center justify-center gap-1 text-[10px]"
+        >
+          <Search className="w-5 h-5" />
+          <span>Search</span>
+        </button>
+        <button
+          type="button"
+          className="flex flex-col items-center justify-center gap-1 text-[10px]"
+        >
+          <div className="rounded-full bg-black text-white w-9 h-9 flex items-center justify-center shadow-md">
+            <ScanLine className="w-5 h-5" />
+          </div>
+          <span className="mt-0.5 text-[10px] font-semibold">Scan</span>
+        </button>
+        <button
+          type="button"
+          className="flex flex-col items-center justify-center gap-1 text-[10px]"
+        >
+          <Store className="w-5 h-5" />
+          <span>Stores</span>
+        </button>
+        <button
+          type="button"
+          className="flex flex-col items-center justify-center gap-1 text-[10px]"
+        >
+          <User className="w-5 h-5" />
+          <span>Me</span>
+        </button>
+      </nav>
+
+      {cameraError && (
+        <div className="absolute inset-x-0 top-14 px-4">
+          <p className="text-xs text-red-400 text-center bg-black/70 px-3 py-2 rounded-xl">
+            Camera error: {cameraError}
+          </p>
+        </div>
+      )}
     </main>
   );
 }
