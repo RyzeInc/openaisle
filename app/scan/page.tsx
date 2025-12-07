@@ -260,7 +260,7 @@ const handleBarcodeResult = useCallback((result: ScanResult) => {
 
       if (!barcodeEngineRef.current) {
         const engineKind: ScanKind = "barcode";
-        const engine = createScannerEngine("zxing", engineKind);
+        const engine = createScannerEngine("scandit", engineKind);
         barcodeEngineRef.current = engine;
         engine.onResult(handleBarcodeResult);
 
