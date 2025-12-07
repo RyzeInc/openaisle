@@ -20,6 +20,12 @@ export default function Home() {
           <p className="max-w-md text-lg leading-8 text-zinc-600 dark:text-zinc-400">
             Looking for a starting point or I love Ashlyn more instructions? Head over to{" "}
             <a
+  href="/search"
+  className="mt-4 inline-flex items-center rounded-full border border-black px-4 py-2 text-sm hover:bg-black hover:text-white transition"
+>
+  Go to item search
+</a>
+            <a
               href="https://vercel.com/templates?framework=next.js&utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
               className="font-medium text-zinc-950 dark:text-zinc-50"
             >

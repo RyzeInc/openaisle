@@ -1,0 +1,152 @@
+[
+  {
+    "id": "grapes-red",
+    "name": "Grapes (red seedless)",
+    "category": "Produce",
+    "brand": "Generic",
+    "size": "1 lb bunch",
+    "price": 2.50,
+    "pricePerUnit": 2.50,
+    "sizeNumeric": 16
+  },
+  {
+    "id": "grapes-green",
+    "name": "Grapes (green seedless)",
+    "category": "Produce",
+    "brand": "Generic",
+    "size": "1 lb bunch",
+    "price": 2.60,
+    "pricePerUnit": 2.60,
+    "sizeNumeric": 16
+  },
+  {
+    "id": "lays-bbq",
+    "name": "Lays BBQ Potato Chips",
+    "category": "Snacks",
+    "brand": "Lay's",
+    "size": "8 oz bag",
+    "price": 3.99,
+    "pricePerUnit": null,
+    "sizeNumeric": 8
+  },
+  {
+    "id": "lays-classic",
+    "name": "Lays Classic Potato Chips",
+    "category": "Snacks",
+    "brand": "Lay's",
+    "size": "8 oz bag",
+    "price": 3.49,
+    "pricePerUnit": null,
+    "sizeNumeric": 8
+  },
+  {
+    "id": "doritos-nacho",
+    "name": "Doritos Nacho Cheese Chips",
+    "category": "Snacks",
+    "brand": "Doritos",
+    "size": "9.25 oz bag",
+    "price": 3.99,
+    "pricePerUnit": null,
+    "sizeNumeric": 9.25
+  },
+  {
+    "id": "apples-gala",
+    "name": "Gala Apples",
+    "category": "Produce",
+    "brand": "Generic",
+    "size": "1 lb",
+    "price": 1.20,
+    "pricePerUnit": 1.20,
+    "sizeNumeric": 16
+  },
+  {
+    "id": "bananas",
+    "name": "Bananas",
+    "category": "Produce",
+    "brand": "Generic",
+    "size": "1 lb",
+    "price": 0.69,
+    "pricePerUnit": 0.69,
+    "sizeNumeric": 16
+  },
+  {
+    "id": "chicken-breast",
+    "name": "Chicken Breast",
+    "category": "Meat & Seafood",
+    "brand": "Generic",
+    "size": "1 lb",
+    "price": 4.99,
+    "pricePerUnit": 4.99,
+    "sizeNumeric": 16
+  },
+  {
+    "id": "milk-1gal",
+    "name": "Milk 1% (1 gallon)",
+    "category": "Dairy",
+    "brand": "Generic",
+    "size": "1 gallon",
+    "price": 3.29,
+    "pricePerUnit": null,
+    "sizeNumeric": 128
+  },
+  {
+    "id": "eggs-large",
+    "name": "Large Eggs (12 count)",
+    "category": "Dairy",
+    "brand": "Generic",
+    "size": "12 ct",
+    "price": 2.50,
+    "pricePerUnit": null,
+    "sizeNumeric": 12
+  },
+  {
+    "id": "cereal-cheerios",
+    "name": "Cheerios Cereal",
+    "category": "Breakfast",
+    "brand": "General Mills",
+    "size": "12 oz box",
+    "price": 3.79,
+    "pricePerUnit": null,
+    "sizeNumeric": 12
+  },
+  {
+    "id": "orange-juice",
+    "name": "Orange Juice",
+    "category": "Beverages",
+    "brand": "Generic",
+    "size": "64 fl oz",
+    "price": 3.99,
+    "pricePerUnit": null,
+    "sizeNumeric": 64
+  },
+  {
+    "id": "yogurt-plain",
+    "name": "Plain Yogurt",
+    "category": "Dairy",
+    "brand": "Greek",
+    "size": "32 oz tub",
+    "price": 4.49,
+    "pricePerUnit": null,
+    "sizeNumeric": 32
+  },
+  {
+    "id": "lettuce-iceberg",
+    "name": "Iceberg Lettuce",
+    "category": "Produce",
+    "brand": "Generic",
+    "size": "1 head",
+    "price": 1.39,
+    "pricePerUnit": null,
+    "sizeNumeric": 1
+  },
+  {
+    "id": "tomatoes",
+    "name": "Tomatoes",
+    "category": "Produce",
+    "brand": "Generic",
+    "size": "1 lb",
+    "price": 1.49,
+    "pricePerUnit": 1.49,
+    "sizeNumeric": 16
+  }
+]
