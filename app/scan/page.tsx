@@ -85,8 +85,8 @@ function scanReducer(state: ScanState, event: ScanEvent): ScanState {
 
 // ---------- Stabilization constants ----------
 
-const BARCODE_STABILITY_MS = 400;
-const PRICE_STABILITY_MS = 900;
+//const BARCODE_STABILITY_MS = 400;
+const PRICE_STABILITY_MS = 200;
 
 export default function ScanPage() {
   const [state, dispatch] = useReducer(scanReducer, initialState);
@@ -130,65 +130,62 @@ export default function ScanPage() {
 
   // ---------- Result handlers ----------
 
-  const handleBarcodeResult = useCallback((result: ScanResult) => {
-    if (result.kind !== "barcode") return;
-    if (phaseRef.current !== "scanningBarcode") return;
+const handleBarcodeResult = useCallback((result: ScanResult) => {
+  if (result.kind !== "barcode") return;
+  if (phaseRef.current !== "scanningBarcode") return;
 
-    const now = Date.now();
-    const value = result.value;
+  const value = result.value;
 
-    // Debug log so we know ZXing is actually firing
-    console.log("ZXing barcode result:", value, result);
+  // Debug log so we know ZXing is actually firing
+  console.log("ZXing barcode result:", value, result);
 
-    setLiveBarcode(value);
+  setLiveBarcode(value);
 
-    // Quick visual ping on the frame
-    setBarcodePing(true);
-    window.setTimeout(() => setBarcodePing(false), 150);
+  // Quick visual ping on the frame
+  setBarcodePing(true);
+  window.setTimeout(() => setBarcodePing(false), 150);
 
-    // Try to compute a rough bounding box from ZXing's result points
-    const raw: any = result.raw;
-    const videoEl = videoRef.current;
-    if (raw && typeof raw.getResultPoints === "function" && videoEl) {
-      const pts = raw.getResultPoints();
-      if (pts && pts.length) {
-        const xs = pts.map((p: any) =>
-          typeof p.getX === "function" ? p.getX() : p.x,
-        );
-        const ys = pts.map((p: any) =>
-          typeof p.getY === "function" ? p.getY() : p.y,
-        );
+  // Try to compute a rough bounding box from ZXing's result points
+  const raw: any = result.raw;
+  const videoEl = videoRef.current;
+  if (raw && typeof raw.getResultPoints === "function" && videoEl) {
+    const pts = raw.getResultPoints();
+    if (pts && pts.length) {
+      const xs = pts.map((p: any) =>
+        typeof p.getX === "function" ? p.getX() : p.x,
+      );
+      const ys = pts.map((p: any) =>
+        typeof p.getY === "function" ? p.getY() : p.y,
+      );
 
-        const minX = Math.min(...xs);
-        const maxX = Math.max(...xs);
-        const minY = Math.min(...ys);
-        const maxY = Math.max(...ys);
+      const minX = Math.min(...xs);
+      const maxX = Math.max(...xs);
+      const minY = Math.min(...ys);
+      const maxY = Math.max(...ys);
 
-        const vw = videoEl.videoWidth || 1;
-        const vh = videoEl.videoHeight || 1;
+      const vw = videoEl.videoWidth || 1;
+      const vh = videoEl.videoHeight || 1;
 
-        setBarcodeBox({
-          x: minX / vw,
-          y: minY / vh,
-          w: (maxX - minX) / vw,
-          h: (maxY - minY) / vh,
-        });
-      }
+      setBarcodeBox({
+        x: minX / vw,
+        y: minY / vh,
+        w: (maxX - minX) / vw,
+        h: (maxY - minY) / vh,
+      });
     }
+  }
 
-    // Stabilization + lock
-    if (lastBarcodeValueRef.current === value) {
-      const firstSeen = lastBarcodeSeenAtRef.current ?? now;
-      if (now - firstSeen >= BARCODE_STABILITY_MS) {
-        dispatch({ type: "BARCODE_LOCKED", value });
-        lastBarcodeValueRef.current = null;
-        lastBarcodeSeenAtRef.current = null;
-      }
-    } else {
-      lastBarcodeValueRef.current = value;
-      lastBarcodeSeenAtRef.current = now;
-    }
-  }, []);
+  // ⚡ Faster lock: second identical read locks immediately
+  if (lastBarcodeValueRef.current === value) {
+    dispatch({ type: "BARCODE_LOCKED", value });
+    lastBarcodeValueRef.current = null;
+    lastBarcodeSeenAtRef.current = null;
+  } else {
+    lastBarcodeValueRef.current = value;
+    lastBarcodeSeenAtRef.current = Date.now();
+  }
+}, []);
+
 
   const handlePriceResult = useCallback((result: ScanResult) => {
     if (result.kind !== "price") return;
