@@ -98,6 +98,15 @@ export default function ScanPage() {
   const [cameraError, setCameraError] = useState<string | null>(null);
   const [liveBarcode, setLiveBarcode] = useState<string | null>(null);
 
+  // visual feedback for barcode detection
+  const [barcodePing, setBarcodePing] = useState(false);
+  const [barcodeBox, setBarcodeBox] = useState<{
+    x: number;
+    y: number;
+    w: number;
+    h: number;
+  } | null>(null);
+
   const [sheetOpen, setSheetOpen] = useState(false);
 
   const videoTrackRef = useRef<MediaStreamTrack | null>(null);
@@ -109,6 +118,7 @@ export default function ScanPage() {
     phaseRef.current = state.phase;
     if (state.phase !== "scanningBarcode") {
       setLiveBarcode(null);
+      setBarcodeBox(null);
     }
   }, [state.phase]);
 
@@ -127,8 +137,46 @@ export default function ScanPage() {
     const now = Date.now();
     const value = result.value;
 
+    // Debug log so we know ZXing is actually firing
+    console.log("ZXing barcode result:", value, result);
+
     setLiveBarcode(value);
 
+    // Quick visual ping on the frame
+    setBarcodePing(true);
+    window.setTimeout(() => setBarcodePing(false), 150);
+
+    // Try to compute a rough bounding box from ZXing's result points
+    const raw: any = result.raw;
+    const videoEl = videoRef.current;
+    if (raw && typeof raw.getResultPoints === "function" && videoEl) {
+      const pts = raw.getResultPoints();
+      if (pts && pts.length) {
+        const xs = pts.map((p: any) =>
+          typeof p.getX === "function" ? p.getX() : p.x,
+        );
+        const ys = pts.map((p: any) =>
+          typeof p.getY === "function" ? p.getY() : p.y,
+        );
+
+        const minX = Math.min(...xs);
+        const maxX = Math.max(...xs);
+        const minY = Math.min(...ys);
+        const maxY = Math.max(...ys);
+
+        const vw = videoEl.videoWidth || 1;
+        const vh = videoEl.videoHeight || 1;
+
+        setBarcodeBox({
+          x: minX / vw,
+          y: minY / vh,
+          w: (maxX - minX) / vw,
+          h: (maxY - minY) / vh,
+        });
+      }
+    }
+
+    // Stabilization + lock
     if (lastBarcodeValueRef.current === value) {
       const firstSeen = lastBarcodeSeenAtRef.current ?? now;
       if (now - firstSeen >= BARCODE_STABILITY_MS) {
@@ -231,7 +279,7 @@ export default function ScanPage() {
     } catch (err) {
       console.error("Error starting barcode scanner", err);
       setCameraError(
-        err instanceof Error ? err.message : "Unable to access camera."
+        err instanceof Error ? err.message : "Unable to access camera.",
       );
     }
   }, [handleBarcodeResult, initTorchFromVideo]);
@@ -294,6 +342,7 @@ export default function ScanPage() {
     lastPriceValueRef.current = null;
     lastPriceSeenAtRef.current = null;
     setLiveBarcode(null);
+    setBarcodeBox(null);
     setSheetOpen(false);
   };
 
@@ -368,11 +417,26 @@ export default function ScanPage() {
         </div>
       </div>
 
-      {/* Central framing box */}
+      {/* Central framing box + Yuka-style detected rect */}
       <div className="absolute inset-0 flex items-center justify-center pointer-events-none">
         <div
-          className={`w-3/4 max-w-xs h-32 rounded-xl border-2 ${frameBorderClasses}`}
+          className={`w-3/4 max-w-xs h-32 rounded-xl border-2 transition-colors ${
+            barcodePing && state.phase === "scanningBarcode"
+              ? "border-green-300"
+              : frameBorderClasses
+          }`}
         />
+        {state.phase === "scanningBarcode" && barcodeBox && (
+          <div
+            className="absolute border-2 border-green-300/80 rounded-lg"
+            style={{
+              left: `${barcodeBox.x * 100}%`,
+              top: `${barcodeBox.y * 100}%`,
+              width: `${barcodeBox.w * 100}%`,
+              height: `${barcodeBox.h * 100}%`,
+            }}
+          />
+        )}
       </div>
 
       {/* Frame label + status */}
@@ -451,36 +515,21 @@ export default function ScanPage() {
 
       {/* Bottom navigation bar — icons only, always visible */}
       <nav className="absolute inset-x-0 bottom-0 h-14 bg-white text-black flex items-center justify-around border-t border-zinc-200">
-        <button
-          type="button"
-          className="flex items-center justify-center"
-        >
+        <button type="button" className="flex items-center justify-center">
           <NotebookPen className="w-5 h-5" />
         </button>
-        <button
-          type="button"
-          className="flex items-center justify-center"
-        >
+        <button type="button" className="flex items-center justify-center">
           <Search className="w-5 h-5" />
         </button>
-        <button
-          type="button"
-          className="flex items-center justify-center"
-        >
+        <button type="button" className="flex items-center justify-center">
           <div className="rounded-full bg-black text-white w-9 h-9 flex items-center justify-center shadow-md">
             <ScanLine className="w-5 h-5" />
           </div>
         </button>
-        <button
-          type="button"
-          className="flex items-center justify-center"
-        >
+        <button type="button" className="flex items-center justify-center">
           <Store className="w-5 h-5" />
         </button>
-        <button
-          type="button"
-          className="flex items-center justify-center"
-        >
+        <button type="button" className="flex items-center justify-center">
           <User className="w-5 h-5" />
         </button>
       </nav>
