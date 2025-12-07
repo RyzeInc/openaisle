@@ -23,8 +23,8 @@ import {
 const SCANDIT_LICENSE_KEY =
   process.env.NEXT_PUBLIC_SCANDIT_LICENSE_KEY ?? "";
 
-// IMPORTANT: set to the version you actually installed
-// e.g. if package.json has "@scandit/web-datacapture-barcode": "8.0.0"
+// IMPORTANT: set this to the exact version from package.json
+// e.g. "@scandit/web-datacapture-barcode": "8.0.0"
 const SCANDIT_VERSION = "8.0.0"; // TODO: update to match your package.json
 
 const LIBRARY_LOCATION = `https://cdn.jsdelivr.net/npm/@scandit/web-datacapture-barcode@${SCANDIT_VERSION}/sdc-lib/`;
@@ -48,6 +48,8 @@ export class ScanditBarcodeEngine implements ScannerEngine {
         "Missing NEXT_PUBLIC_SCANDIT_LICENSE_KEY. Add it to .env.local."
       );
     }
+
+    console.log("[ScanditEngine] Initializing…");
 
     const context = await DataCaptureContext.forLicenseKey(
       SCANDIT_LICENSE_KEY,
@@ -86,11 +88,18 @@ export class ScanditBarcodeEngine implements ScannerEngine {
         const barcode: Barcode | null = session.newlyRecognizedBarcode;
         if (!barcode || !barcode.data) return;
 
+        console.log(
+          "[ScanditEngine] didScan:",
+          barcode.data,
+          "symbology:",
+          barcode.symbology
+        );
+
         const payload: ScanResult = {
           kind: "barcode",
           value: barcode.data,
           raw: barcode,
-          timestamp: Date.now(), // <-- required by ScanResult
+          timestamp: Date.now(),
         };
 
         if (this.resultCallback) {
@@ -105,6 +114,7 @@ export class ScanditBarcodeEngine implements ScannerEngine {
     barcodeCapture.addListener(listener);
 
     this.initialized = true;
+    console.log("[ScanditEngine] Initialized successfully");
   }
 
   // --- ScannerEngine interface ---
@@ -114,7 +124,6 @@ export class ScanditBarcodeEngine implements ScannerEngine {
   }
 
   offResult(cb: ResultCallback): void {
-    // Simple implementation: clear callback if it's the same function.
     if (this.resultCallback === cb) {
       this.resultCallback = null;
     }
@@ -149,6 +158,8 @@ export class ScanditBarcodeEngine implements ScannerEngine {
       await this.view.setContext(context);
     }
 
+    console.log("[ScanditEngine] Starting camera / capture…");
+
     await context.frameSource?.switchToDesiredState(FrameSourceState.On);
 
     if (this.barcodeCapture) {
@@ -156,10 +167,13 @@ export class ScanditBarcodeEngine implements ScannerEngine {
     }
 
     this.running = true;
+    console.log("[ScanditEngine] Running");
   }
 
   async stop(): Promise<void> {
     if (!this.running) return;
+
+    console.log("[ScanditEngine] Stopping…");
 
     if (this.barcodeCapture) {
       await this.barcodeCapture.setEnabled(false);
@@ -171,5 +185,6 @@ export class ScanditBarcodeEngine implements ScannerEngine {
     }
 
     this.running = false;
+    console.log("[ScanditEngine] Stopped");
   }
 }

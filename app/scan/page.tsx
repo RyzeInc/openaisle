@@ -31,6 +31,18 @@ import {
   User,
 } from "lucide-react";
 
+// Simple cross-platform haptic helper (works where Vibration API is supported)
+function triggerHaptic(short: boolean = true) {
+  if (typeof window === "undefined") return;
+
+  const nav = window.navigator as any;
+  if (typeof nav.vibrate === "function") {
+    // 30–60ms is enough to feel like a “tap”
+    nav.vibrate(short ? 50 : [30, 40, 30]);
+  }
+  // iOS Safari currently ignores navigator.vibrate, so this is a no-op there,
+  // but it won't crash anything.
+}
 // ---------- State machine types ----------
 
 type ScanPhase =
@@ -176,14 +188,18 @@ const handleBarcodeResult = useCallback((result: ScanResult) => {
   }
 
   // ⚡ Faster lock: second identical read locks immediately
-  if (lastBarcodeValueRef.current === value) {
-    dispatch({ type: "BARCODE_LOCKED", value });
-    lastBarcodeValueRef.current = null;
-    lastBarcodeSeenAtRef.current = null;
-  } else {
-    lastBarcodeValueRef.current = value;
-    lastBarcodeSeenAtRef.current = Date.now();
-  }
+if (lastBarcodeValueRef.current === value) {
+  dispatch({ type: "BARCODE_LOCKED", value });
+
+  // 🔔 Haptic tap on successful barcode lock
+  triggerHaptic(true);
+
+  lastBarcodeValueRef.current = null;
+  lastBarcodeSeenAtRef.current = null;
+} else {
+  lastBarcodeValueRef.current = value;
+  lastBarcodeSeenAtRef.current = Date.now();
+}
 }, []);
 
 
