@@ -294,6 +294,7 @@ export default function ScanPage() {
     lastPriceValueRef.current = null;
     lastPriceSeenAtRef.current = null;
     setLiveBarcode(null);
+    setSheetOpen(false);
   };
 
   const statusText = (() => {
@@ -324,6 +325,12 @@ export default function ScanPage() {
     return "border-white/20";
   })();
 
+  // Only show bottom sheet once barcode has been locked
+  const showBottomSheet =
+    state.phase === "scanningPrice" ||
+    state.phase === "priceLocked" ||
+    state.phase === "confirm";
+
   return (
     <main className="h-screen w-screen overflow-hidden bg-black text-white relative">
       {/* Fullscreen camera */}
@@ -335,7 +342,7 @@ export default function ScanPage() {
         playsInline
       />
 
-      {/* Top overlay bar (space for future layout) */}
+      {/* Top overlay */}
       <div className="absolute top-0 inset-x-0 flex items-center justify-between px-4 py-3 pointer-events-none">
         <div className="flex flex-col gap-0.5 pointer-events-auto">
           <span className="text-xs font-semibold">OpenAisle</span>
@@ -378,38 +385,56 @@ export default function ScanPage() {
         </p>
       </div>
 
-      {/* Bottom sheet (now sitting above nav bar) */}
-      <div
-        className={`absolute inset-x-0 bottom-14 transition-transform duration-300 ${
-          sheetOpen ? "translate-y-0" : "translate-y-[65%]"
-        }`}
-      >
-        <div className="flex justify-center mb-1">
-          <button
-            type="button"
-            className="w-10 h-1.5 rounded-full bg-zinc-500/80"
-            onClick={() => setSheetOpen((open) => !open)}
-          />
-        </div>
+      {/* Bottom sheet (only after barcode step is done) */}
+      {showBottomSheet && (
+        <div
+          className={`absolute inset-x-0 bottom-14 transition-transform duration-300 ${
+            sheetOpen ? "translate-y-0" : "translate-y-[65%]"
+          }`}
+        >
+          <div className="flex justify-center mb-1">
+            <button
+              type="button"
+              className="w-10 h-1.5 rounded-full bg-zinc-500/80"
+              onClick={() => setSheetOpen((open) => !open)}
+            />
+          </div>
 
-        <Card className="rounded-t-3xl border-t border-zinc-800 bg-zinc-900/95 text-white">
-          <CardHeader className="pb-2 pt-2 px-4 flex flex-row items-center justify-between">
-            <CardTitle className="text-sm">Captured data</CardTitle>
-            <span className="text-[10px] text-gray-400">
-              {sheetOpen ? "Tap handle to collapse" : "Tap handle to expand"}
-            </span>
-          </CardHeader>
-          <CardContent className="px-4 pb-2 text-xs space-y-2">
-            <div>
-              <p className="text-gray-400">Price</p>
-              <p className="font-mono">
-                {state.price ? `$${state.price}` : "— not locked yet —"}
-              </p>
-            </div>
-          </CardContent>
-          <CardFooter className="px-4 pb-4 flex justify-between gap-2">
-            {state.phase === "priceLocked" ? (
-              <>
+          <Card className="rounded-t-3xl border-t border-zinc-800 bg-zinc-900/95 text-white">
+            <CardHeader className="pb-2 pt-2 px-4 flex flex-row items-center justify-between">
+              <CardTitle className="text-sm">Captured data</CardTitle>
+              <span className="text-[10px] text-gray-400">
+                {sheetOpen ? "Tap handle to collapse" : "Tap handle to expand"}
+              </span>
+            </CardHeader>
+            <CardContent className="px-4 pb-2 text-xs space-y-2">
+              <div>
+                <p className="text-gray-400">Price</p>
+                <p className="font-mono">
+                  {state.price ? `$${state.price}` : "— not locked yet —"}
+                </p>
+              </div>
+            </CardContent>
+            <CardFooter className="px-4 pb-4 flex justify-between gap-2">
+              {state.phase === "priceLocked" ? (
+                <>
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    className="flex-1"
+                    onClick={resetAll}
+                  >
+                    Reset
+                  </Button>
+                  <Button
+                    size="sm"
+                    className="flex-1"
+                    onClick={() => dispatch({ type: "CONFIRM" })}
+                  >
+                    Confirm
+                  </Button>
+                </>
+              ) : (
                 <Button
                   variant="outline"
                   size="sm"
@@ -418,66 +443,45 @@ export default function ScanPage() {
                 >
                   Reset
                 </Button>
-                <Button
-                  size="sm"
-                  className="flex-1"
-                  onClick={() => dispatch({ type: "CONFIRM" })}
-                >
-                  Confirm
-                </Button>
-              </>
-            ) : (
-              <Button
-                variant="outline"
-                size="sm"
-                className="flex-1"
-                onClick={resetAll}
-              >
-                Reset
-              </Button>
-            )}
-          </CardFooter>
-        </Card>
-      </div>
+              )}
+            </CardFooter>
+          </Card>
+        </div>
+      )}
 
-      {/* Bottom navigation bar */}
+      {/* Bottom navigation bar — icons only, always visible */}
       <nav className="absolute inset-x-0 bottom-0 h-14 bg-white text-black flex items-center justify-around border-t border-zinc-200">
         <button
           type="button"
-          className="flex flex-col items-center justify-center gap-1 text-[10px]"
+          className="flex items-center justify-center"
         >
           <NotebookPen className="w-5 h-5" />
-          <span>List</span>
         </button>
         <button
           type="button"
-          className="flex flex-col items-center justify-center gap-1 text-[10px]"
+          className="flex items-center justify-center"
         >
           <Search className="w-5 h-5" />
-          <span>Search</span>
         </button>
         <button
           type="button"
-          className="flex flex-col items-center justify-center gap-1 text-[10px]"
+          className="flex items-center justify-center"
         >
           <div className="rounded-full bg-black text-white w-9 h-9 flex items-center justify-center shadow-md">
             <ScanLine className="w-5 h-5" />
           </div>
-          <span className="mt-0.5 text-[10px] font-semibold">Scan</span>
         </button>
         <button
           type="button"
-          className="flex flex-col items-center justify-center gap-1 text-[10px]"
+          className="flex items-center justify-center"
         >
           <Store className="w-5 h-5" />
-          <span>Stores</span>
         </button>
         <button
           type="button"
-          className="flex flex-col items-center justify-center gap-1 text-[10px]"
+          className="flex items-center justify-center"
         >
           <User className="w-5 h-5" />
-          <span>Me</span>
         </button>
       </nav>
 
