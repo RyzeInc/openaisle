@@ -15,14 +15,14 @@ import type {
   ScanKind,
 } from "../../lib/scanner";
 
-import { Button } from "../../components/ui/button";
+import { Button } from "@/components/ui/button";
 import {
   Card,
   CardHeader,
   CardTitle,
   CardContent,
   CardFooter,
-} from "../../components/ui/card";
+} from "@/components/ui/card";
 
 // ---------- State machine types ----------
 
@@ -59,8 +59,11 @@ function scanReducer(state: ScanState, event: ScanEvent): ScanState {
 
     case "BARCODE_LOCKED":
       if (state.phase !== "scanningBarcode") return state;
-      // Immediately move into price scanning; barcode stays locked.
-      return { phase: "scanningPrice", barcode: event.value, price: state.price };
+      return {
+        phase: "scanningPrice",
+        barcode: event.value,
+        price: state.price,
+      };
 
     case "PRICE_LOCKED":
       if (state.phase !== "scanningPrice") return state;
@@ -80,8 +83,8 @@ function scanReducer(state: ScanState, event: ScanEvent): ScanState {
 
 // ---------- Stabilization constants ----------
 
-const BARCODE_STABILITY_MS = 700;
-const PRICE_STABILITY_MS = 1000;
+const BARCODE_STABILITY_MS = 400;
+const PRICE_STABILITY_MS = 900;
 
 export default function ScanPage() {
   const [state, dispatch] = useReducer(scanReducer, initialState);
@@ -90,24 +93,28 @@ export default function ScanPage() {
   const barcodeEngineRef = useRef<ScannerEngine | null>(null);
   const priceEngineRef = useRef<ScannerEngine | null>(null);
 
-  const [hasStarted, setHasStarted] = useState(false);
   const [cameraError, setCameraError] = useState<string | null>(null);
 
-  // Track phase in a ref so callbacks see latest value.
+  // live barcode preview
+  const [liveBarcode, setLiveBarcode] = useState<string | null>(null);
+
+  // keep phase in ref for callbacks
   const phaseRef = useRef<ScanPhase>(state.phase);
   useEffect(() => {
     phaseRef.current = state.phase;
+    if (state.phase !== "scanningBarcode") {
+      setLiveBarcode(null);
+    }
   }, [state.phase]);
 
-  // Stabilization refs for barcode
+  // stabilization refs
   const lastBarcodeValueRef = useRef<string | null>(null);
   const lastBarcodeSeenAtRef = useRef<number | null>(null);
 
-  // Stabilization refs for price
   const lastPriceValueRef = useRef<string | null>(null);
   const lastPriceSeenAtRef = useRef<number | null>(null);
 
-  // ---------- Result handlers from engines ----------
+  // ---------- Result handlers ----------
 
   const handleBarcodeResult = useCallback((result: ScanResult) => {
     if (result.kind !== "barcode") return;
@@ -116,10 +123,11 @@ export default function ScanPage() {
     const now = Date.now();
     const value = result.value;
 
+    setLiveBarcode(value);
+
     if (lastBarcodeValueRef.current === value) {
       const firstSeen = lastBarcodeSeenAtRef.current ?? now;
       if (now - firstSeen >= BARCODE_STABILITY_MS) {
-        // Lock barcode once it's stable for the window
         dispatch({ type: "BARCODE_LOCKED", value });
         lastBarcodeValueRef.current = null;
         lastBarcodeSeenAtRef.current = null;
@@ -150,7 +158,7 @@ export default function ScanPage() {
     }
   }, []);
 
-  // ---------- Start scanning (triggered by user tap) ----------
+  // ---------- Start scanning (auto) ----------
 
   const startScanning = useCallback(async () => {
     if (!videoRef.current) return;
@@ -158,7 +166,6 @@ export default function ScanPage() {
     try {
       setCameraError(null);
 
-      // Barcode engine (ZXing) runs for the whole session.
       if (!barcodeEngineRef.current) {
         const engineKind: ScanKind = "barcode";
         const engine = createScannerEngine("zxing", engineKind);
@@ -171,7 +178,6 @@ export default function ScanPage() {
         });
       }
 
-      setHasStarted(true);
       dispatch({ type: "START" });
     } catch (err) {
       console.error("Error starting barcode scanner", err);
@@ -181,7 +187,12 @@ export default function ScanPage() {
     }
   }, [handleBarcodeResult]);
 
-  // ---------- Manage price OCR engine based on phase ----------
+  useEffect(() => {
+    if (!videoRef.current) return;
+    void startScanning();
+  }, [startScanning]);
+
+  // ---------- Manage price OCR ----------
 
   useEffect(() => {
     const shouldRunPrice = state.phase === "scanningPrice";
@@ -210,7 +221,7 @@ export default function ScanPage() {
     }
   }, [state.phase, handlePriceResult]);
 
-  // ---------- Cleanup on unmount ----------
+  // ---------- Cleanup ----------
 
   useEffect(() => {
     return () => {
@@ -227,18 +238,19 @@ export default function ScanPage() {
     lastBarcodeSeenAtRef.current = null;
     lastPriceValueRef.current = null;
     lastPriceSeenAtRef.current = null;
+    setLiveBarcode(null);
   };
 
   const statusText = (() => {
     switch (state.phase) {
       case "idle":
-        return "Ready to start scanning.";
+        return "Initializing camera…";
       case "scanningBarcode":
-        return "Scan & hold item barcode…";
+        return "Align the barcode inside the frame and hold steady.";
       case "scanningPrice":
-        return "Scan & hold price tag…";
+        return "Align the shelf price inside the frame and hold steady.";
       case "priceLocked":
-        return "Review and confirm the detected price.";
+        return "Review the detected price and confirm.";
       case "confirm":
         return "Data confirmed (hook this up to Convex).";
       default:
@@ -246,12 +258,25 @@ export default function ScanPage() {
     }
   })();
 
+  const frameLabel =
+    state.phase === "scanningBarcode" ? "Barcode" : "Price on shelf tag";
+
+  const frameBorderClasses = (() => {
+    if (state.phase === "scanningBarcode") return "border-green-400";
+    if (state.phase === "scanningPrice") return "border-blue-400";
+    if (state.phase === "priceLocked" || state.phase === "confirm")
+      return "border-emerald-400";
+    return "border-white/20";
+  })();
+
   return (
     <main className="min-h-screen flex flex-col bg-black text-white">
       <div className="flex-1 flex flex-col items-center pt-4 pb-2 px-4">
-        <h1 className="text-xl font-semibold mb-2 text-center">OpenAisle Scan</h1>
+        <h1 className="text-xl font-semibold mb-2 text-center">
+          OpenAisle Scan
+        </h1>
         <p className="text-xs text-center text-gray-400 mb-4">
-          Scan item barcode, then shelf price. Hold steady to lock each value.
+          Step 1: scan item barcode. Step 2: scan shelf price. Hold to lock.
         </p>
 
         <div className="w-full max-w-sm mb-4">
@@ -263,11 +288,27 @@ export default function ScanPage() {
               muted
               playsInline
             />
-            {/* Simple overlay guide for v0 */}
-            <div className="absolute inset-0 pointer-events-none flex flex-col justify-around">
-              <div className="mx-6 border border-green-500/60 rounded-xl h-24" />
-              <div className="mx-10 border border-blue-500/60 rounded-xl h-16" />
+
+            {/* Single framing box overlay */}
+            <div className="absolute inset-0 pointer-events-none flex items-center justify-center">
+              <div
+                className={`w-3/4 max-w-xs h-32 rounded-xl border-2 ${frameBorderClasses}`}
+              />
             </div>
+
+            {/* Label under the frame */}
+            <div className="absolute inset-x-0 bottom-6 flex justify-center pointer-events-none">
+              <span className="text-[10px] uppercase tracking-wide text-gray-200 bg-black/60 px-2 py-1 rounded-full">
+                {frameLabel}
+              </span>
+            </div>
+
+            {/* Live barcode readout (top-left) during barcode phase */}
+            {state.phase === "scanningBarcode" && liveBarcode && (
+              <div className="absolute top-2 left-2 px-2 py-1 rounded bg-black/70 text-[10px] font-mono">
+                Reading: {liveBarcode}
+              </div>
+            )}
           </div>
         </div>
 
@@ -285,12 +326,6 @@ export default function ScanPage() {
           </CardHeader>
           <CardContent className="space-y-2 text-xs">
             <div>
-              <p className="text-gray-400">Barcode</p>
-              <p className="font-mono break-all">
-                {state.barcode ?? "— not locked yet —"}
-              </p>
-            </div>
-            <div>
               <p className="text-gray-400">Price</p>
               <p className="font-mono">
                 {state.price ? `$${state.price}` : "— not locked yet —"}
@@ -298,15 +333,7 @@ export default function ScanPage() {
             </div>
           </CardContent>
           <CardFooter className="flex justify-between gap-2">
-            {!hasStarted ? (
-              <Button
-                className="flex-1"
-                size="sm"
-                onClick={startScanning}
-              >
-                Start scanning
-              </Button>
-            ) : state.phase === "priceLocked" ? (
+            {state.phase === "priceLocked" ? (
               <>
                 <Button
                   variant="outline"
