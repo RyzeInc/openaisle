@@ -54,7 +54,6 @@ export class ZXingBarcodeEngine implements ScannerEngine {
             kind: "barcode",
             value: text,
             raw: result,
-            confidence: undefined, // ZXing browser API doesn't expose confidence
             timestamp: Date.now(),
           };
 
