@@ -21,3 +21,13 @@ export interface ScannerEngine {
   onResult(cb: (result: ScanResult) => void): void;
   offResult(cb: (result: ScanResult) => void): void;
 }
+
+// Minimal stub to satisfy zxingEngine imports.
+// You can tighten this later if you ever bring ZXing back.
+export interface ScannerStartOptions {
+  video?: HTMLVideoElement;
+  onDetected?: (result: ScanResult) => void;
+  onError?: (error: Error) => void;
+  // Allow any extra options without TypeScript complaining
+  [key: string]: any;
+}
