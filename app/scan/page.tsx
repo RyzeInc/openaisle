@@ -7,6 +7,7 @@ import React, {
   useRef,
   useState,
 } from "react";
+import Link from "next/link";
 
 import { createScannerEngine } from "../../lib/scanner";
 import type { ScanKind, ScannerEngine, ScanResult } from "../../lib/scanner";
@@ -25,6 +26,7 @@ import {
   ScanLine,
   Store,
   User,
+  ChevronLeft,
 } from "lucide-react";
 
 // ---------- Haptic helper ----------
@@ -57,6 +59,7 @@ type ScanEvent =
   | { type: "BARCODE_LOCKED"; value: string }
   | { type: "PRICE_LOCKED"; value: string }
   | { type: "RESET" }
+  | { type: "BACK_TO_BARCODE" }
   | { type: "CONFIRM" };
 
 const initialState: ScanState = {
@@ -79,6 +82,13 @@ function scanReducer(state: ScanState, event: ScanEvent): ScanState {
     case "PRICE_LOCKED":
       if (state.phase !== "scanningPrice") return state;
       return { ...state, phase: "priceLocked", price: event.value };
+    case "BACK_TO_BARCODE":
+      // Go back to barcode step and clear price
+      return {
+        phase: "scanningBarcode",
+        barcode: undefined,
+        price: undefined,
+      };
     case "CONFIRM":
       if (state.phase !== "priceLocked") return state;
       return { ...state, phase: "confirm" };
@@ -120,23 +130,20 @@ export default function ScanPage() {
 
   // ---------- Result handlers ----------
 
-  const handleBarcodeResult = useCallback(
-    (result: ScanResult) => {
-      if (result.kind !== "barcode") return;
-      if (phaseRef.current !== "scanningBarcode") return;
+  const handleBarcodeResult = useCallback((result: ScanResult) => {
+    if (result.kind !== "barcode") return;
+    if (phaseRef.current !== "scanningBarcode") return;
 
-      const value = result.value;
-      setLiveBarcode(value);
-      console.log("[ScanPage] Barcode from Scandit:", value);
+    const value = result.value;
+    setLiveBarcode(value);
+    console.log("[ScanPage] Barcode from Scandit:", value);
 
-      dispatch({ type: "BARCODE_LOCKED", value });
-      triggerHaptic(true);
+    dispatch({ type: "BARCODE_LOCKED", value });
+    triggerHaptic(true);
 
-      setBarcodeLockFlash(true);
-      window.setTimeout(() => setBarcodeLockFlash(false), 250);
-    },
-    []
-  );
+    setBarcodeLockFlash(true);
+    window.setTimeout(() => setBarcodeLockFlash(false), 250);
+  }, []);
 
   const handlePriceResult = useCallback((result: ScanResult) => {
     if (result.kind !== "price") return;
@@ -177,6 +184,12 @@ export default function ScanPage() {
           videoElement: videoRef.current,
           kind: engineKind,
         });
+      } else {
+        // If we already had an engine, stop and restart it cleanly
+        await barcodeEngineRef.current.stop();
+        barcodeEngineRef.current = null;
+        await startScanning();
+        return;
       }
 
       dispatch({ type: "START" });
@@ -239,6 +252,35 @@ export default function ScanPage() {
     lastPriceSeenAtRef.current = null;
     setLiveBarcode(null);
     setSheetOpen(false);
+
+    // restart barcode engine from scratch
+    void (async () => {
+      if (barcodeEngineRef.current) {
+        await barcodeEngineRef.current.stop();
+        barcodeEngineRef.current = null;
+      }
+      if (videoRef.current) {
+        await startScanning();
+      }
+    })();
+  };
+
+  const backToBarcode = () => {
+    dispatch({ type: "BACK_TO_BARCODE" });
+    lastPriceValueRef.current = null;
+    lastPriceSeenAtRef.current = null;
+    setSheetOpen(false);
+
+    // restart full scanning flow
+    void (async () => {
+      if (barcodeEngineRef.current) {
+        await barcodeEngineRef.current.stop();
+        barcodeEngineRef.current = null;
+      }
+      if (videoRef.current) {
+        await startScanning();
+      }
+    })();
   };
 
   const statusText = (() => {
@@ -271,10 +313,13 @@ export default function ScanPage() {
     state.phase === "priceLocked" ||
     state.phase === "confirm";
 
+  const showBackArrow =
+    state.phase === "scanningPrice" || state.phase === "priceLocked";
+
   // ---------- Render ----------
 
   return (
-    <main className="relative h-screen w-screen overflow-hidden bg-black text-white">
+    <main className="relative h-screen w-screen overflow-hidden bg-white text-gray-900">
       {/* Camera + Scandit view layer */}
       <div className="absolute inset-0 z-0">
         <video
@@ -286,20 +331,33 @@ export default function ScanPage() {
         />
       </div>
 
-      {/* Darken edges slightly to focus center */}
-      <div className="pointer-events-none absolute inset-0 z-10 bg-[radial-gradient(circle_at_center,transparent_0,transparent_45%,rgba(0,0,0,0.85)_100%)]" />
+      {/* Lightened vignette to focus center */}
+      <div className="pointer-events-none absolute inset-0 z-10 bg-[radial-gradient(circle_at_center,transparent_0,transparent_45%,rgba(0,0,0,0.45)_100%)]" />
 
       {/* Top overlay */}
       <div className="absolute top-0 inset-x-0 z-20 flex items-center justify-between px-4 pt-4 pointer-events-none">
-        <div className="flex flex-col gap-0.5 pointer-events-auto">
-          <span className="text-xs font-semibold tracking-wide">OpenAisle</span>
-          <span className="text-[10px] text-gray-300 uppercase tracking-[0.2em]">
-            Scan
-          </span>
+        <div className="flex items-center gap-3 pointer-events-auto">
+          {showBackArrow && (
+            <button
+              type="button"
+              onClick={backToBarcode}
+              className="w-8 h-8 rounded-full bg-white/90 border border-gray-200 flex items-center justify-center shadow-sm"
+            >
+              <ChevronLeft className="w-4 h-4 text-gray-700" />
+            </button>
+          )}
+          <div className="flex flex-col gap-0.5">
+            <span className="text-xs font-semibold tracking-wide">
+              OpenAisle
+            </span>
+            <span className="text-[10px] text-gray-500 uppercase tracking-[0.2em]">
+              Scan
+            </span>
+          </div>
         </div>
 
         {state.phase === "scanningBarcode" && liveBarcode && (
-          <div className="px-2 py-1 rounded bg-black/70 text-[10px] font-mono border border-emerald-400/40 pointer-events-auto">
+          <div className="px-2 py-1 rounded bg-white/90 text-[10px] font-mono border border-emerald-300 text-gray-800 pointer-events-auto shadow-sm">
             Reading: {liveBarcode}
           </div>
         )}
@@ -309,7 +367,7 @@ export default function ScanPage() {
       <div className="absolute inset-0 z-20 flex items-center justify-center pointer-events-none">
         <div className="relative w-[72%] max-w-xs h-40">
           {/* Soft frame just to guide user; Scandit draws its own boxes on top */}
-          <div className="absolute inset-0 rounded-3xl border-[2px] border-white/35" />
+          <div className="absolute inset-0 rounded-3xl border-[2px] border-white/70 shadow-[0_0_20px_rgba(0,0,0,0.25)]" />
 
           {/* Quick flash when barcode is captured */}
           {barcodeLockFlash && (
@@ -319,17 +377,17 @@ export default function ScanPage() {
       </div>
 
       {/* Frame label + status + banner */}
-      <div className="absolute inset-x-0 bottom-28 z-20 px-4 flex flex-col items-center gap-1 pointer-events-none">
+      <div className="absolute inset-x-0 bottom-28 z-20 px-4 flex flex-col items-center gap-2 pointer-events-none">
         {showBarcodeCapturedBanner && (
-          <div className="text-[11px] text-white/80 bg-emerald-500/15 border border-emerald-400/40 px-3 py-1 rounded-full mb-1 backdrop-blur-sm shadow-[0_0_16px_rgba(16,185,129,0.45)] transition-opacity duration-300">
+          <div className="text-[11px] text-emerald-800 bg-emerald-50 border border-emerald-200 px-3 py-1 rounded-full mb-1 shadow-sm transition-opacity duration-300">
             Barcode captured — move to shelf price
           </div>
         )}
 
-        <span className="text-[10px] uppercase tracking-wide text-gray-200 bg-black/70 px-2 py-1 rounded-full backdrop-blur-sm">
+        <span className="text-[10px] uppercase tracking-wide text-gray-700 bg-white/90 px-2 py-1 rounded-full border border-gray-200 shadow-sm">
           {frameLabel}
         </span>
-        <p className="text-[11px] text-gray-200 text-center bg-black/60 px-3 py-1 rounded-full max-w-xs backdrop-blur-sm transition-opacity duration-300">
+        <p className="text-[11px] text-gray-700 text-center bg-white/85 px-3 py-1 rounded-full max-w-xs border border-gray-200 shadow-sm transition-opacity duration-300">
           {statusText}
         </p>
       </div>
@@ -337,34 +395,34 @@ export default function ScanPage() {
       {/* Bottom sheet for captured data */}
       {showBottomSheet && (
         <div
-          className={`absolute inset-x-0 bottom-16 z-30 transition-transform duration-300 ${
+          className={`absolute inset-x-0 bottom-20 z-30 transition-transform duration-300 ${
             sheetOpen ? "translate-y-0" : "translate-y-[62%]"
           }`}
         >
           <div className="flex justify-center mb-1">
             <button
               type="button"
-              className="w-12 h-1.5 rounded-full bg-zinc-500/80"
+              className="w-12 h-1.5 rounded-full bg-gray-400/80"
               onClick={() => setSheetOpen((open) => !open)}
             />
           </div>
 
-          <Card className="rounded-t-3xl border-t border-zinc-800 bg-zinc-950/95 text-white shadow-lg">
+          <Card className="rounded-t-3xl border-t border-gray-200 bg-white/95 text-gray-900 shadow-lg">
             <CardHeader className="pb-2 pt-2 px-4 flex flex-row items-center justify-between">
               <CardTitle className="text-sm">Captured data</CardTitle>
-              <span className="text-[10px] text-gray-400">
+              <span className="text-[10px] text-gray-500">
                 {sheetOpen ? "Tap handle to collapse" : "Tap handle to expand"}
               </span>
             </CardHeader>
             <CardContent className="px-4 pb-2 text-xs space-y-2">
               <div className="flex justify-between items-center">
-                <p className="text-gray-400">Barcode</p>
+                <p className="text-gray-500">Barcode</p>
                 <p className="font-mono text-[11px]">
                   {state.barcode ?? "—"}
                 </p>
               </div>
               <div className="flex justify-between items-center">
-                <p className="text-gray-400">Price</p>
+                <p className="text-gray-500">Price</p>
                 <p className="font-mono">
                   {state.price ? `$${state.price}` : "— not locked yet —"}
                 </p>
@@ -404,45 +462,61 @@ export default function ScanPage() {
         </div>
       )}
 
-      {/* Bottom nav */}
-      <nav className="absolute inset-x-0 bottom-0 z-30 h-14 bg-gradient-to-t from-zinc-950 via-zinc-900 to-zinc-900/90 text-zinc-200 flex items-center justify-around border-t border-zinc-800">
-        <button
-          type="button"
-          className="flex flex-col items-center justify-center text-[10px] gap-0.5 opacity-70"
+      {/* Bottom nav — clickable with next/link */}
+      <nav className="absolute inset-x-0 bottom-0 z-30 h-20 bg-white text-gray-800 flex items-center justify-around border-t border-gray-200 shadow-[0_-4px_12px_rgba(0,0,0,0.06)]">
+        {/* List */}
+        <Link
+          href="/list"
+          className="flex flex-col items-center justify-center text-xs gap-1"
         >
-          <NotebookPen className="w-5 h-5" />
-        </button>
-        <button
-          type="button"
-          className="flex flex-col items-center justify-center text-[10px] gap-0.5 opacity-80"
+          <NotebookPen className="w-6 h-6" />
+          <span className="text-[11px]">List</span>
+        </Link>
+
+        {/* Search */}
+        <Link
+          href="/search"
+          className="flex flex-col items-center justify-center text-xs gap-1"
         >
-          <Search className="w-5 h-5" />
-        </button>
-        <button
-          type="button"
-          className="flex flex-col items-center justify-center text-[10px] gap-0.5"
+          <Search className="w-6 h-6" />
+          <span className="text-[11px]">Search</span>
+        </Link>
+
+        {/* Scan (current tab) */}
+        <Link
+          href="/scan"
+          className="flex flex-col items-center justify-center text-xs gap-1"
         >
-          <div className="rounded-full bg-emerald-500 text-black w-10 h-10 flex items-center justify-center shadow-[0_0_18px_rgba(16,185,129,0.8)]">
-            <ScanLine className="w-5 h-5" />
+          <div className="rounded-full bg-emerald-500 text-black w-12 h-12 flex items-center justify-center shadow-[0_0_18px_rgba(16,185,129,0.8)]">
+            <ScanLine className="w-6 h-6" />
           </div>
-        </button>
-        <button
-          type="button"
-          className="flex flex-col items-center justify-center text-[10px] gap-0.5 opacity-80"
+          <span className="text-[11px] font-semibold text-emerald-600">
+            Scan
+          </span>
+        </Link>
+
+        {/* Market */}
+        <Link
+          href="/market"
+          className="flex flex-col items-center justify-center text-xs gap-1"
         >
-          <Store className="w-5 h-5" />
-        </button>
-        <button
-          type="button"
-          className="flex flex-col items-center justify-center text-[10px] gap-0.5 opacity-70"
+          <Store className="w-6 h-6" />
+          <span className="text-[11px]">Market</span>
+        </Link>
+
+        {/* You */}
+        <Link
+          href="/you"
+          className="flex flex-col items-center justify-center text-xs gap-1"
         >
-          <User className="w-5 h-5" />
-        </button>
+          <User className="w-6 h-6" />
+          <span className="text-[11px]">You</span>
+        </Link>
       </nav>
 
       {cameraError && (
         <div className="absolute inset-x-0 top-16 z-40 px-4">
-          <p className="text-xs text-red-400 text-center bg-black/80 px-3 py-2 rounded-xl">
+          <p className="text-xs text-red-700 text-center bg-red-50 px-3 py-2 rounded-xl border border-red-200">
             Camera error: {cameraError}
           </p>
         </div>
