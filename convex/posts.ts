@@ -1,127 +1,128 @@
 // convex/posts.ts
-//
-// Backend functions (queries and mutations) for anonymous posts and likes.
-// These functions integrate with Clerk authentication via Convex’s auth context
-// and automatically generate pseudonyms for users.
 
-import { mutation, query } from "./_generated/server";
+import { query, mutation } from "./_generated/server";
 import { v } from "convex/values";
 
-/**
- * createPost
- *
- * Creates a new post for the currently authenticated user. If the user does
- * not yet have a pseudonym in the `userProfiles` table, a pseudonym is
- * generated and stored. Posts are timestamped using `Date.now()`.
- */
+// --- Helpers ---------------------------------------------------------
+
+function extractTags(content: string): string[] {
+  const text = content.toLowerCase();
+  const tags = new Set<string>();
+
+  // Safety / crime
+  if (text.includes("crime") || text.includes("suspicious") || text.includes("checking doors")) {
+    tags.add("Safety and Security");
+  }
+  if (text.includes("attempted") || text.includes("break-in")) {
+    tags.add("Attempted Crime");
+  }
+
+  // Weather
+  if (text.includes("tornado") || text.includes("storm") || text.includes("hurricane")) {
+    tags.add("Weather");
+    if (text.includes("tornado")) tags.add("Tornado Warning");
+  }
+
+  // Lost / found pets
+  if (text.includes("lost dog") || text.includes("lost cat") || text.includes("missing pet")) {
+    tags.add("Lost and Found Pets");
+    if (text.includes("dog")) tags.add("Lost Dog");
+    if (text.includes("cat")) tags.add("Lost Cat");
+  }
+  if (text.includes("found") && tags.has("Lost and Found Pets")) {
+    tags.add("Resolved");
+  }
+
+  // Grocery / OpenAisle specific
+  if (text.includes("bogo") || text.includes("sale") || text.includes("discount")) {
+    tags.add("Sale");
+  }
+  if (text.includes("store brand") || text.includes("generic")) {
+    tags.add("Store Brand");
+  }
+  if (text.includes("neighborhood") || text.includes("near me") || text.includes("local")) {
+    tags.add("Neighborhood");
+  }
+
+  return Array.from(tags);
+}
+
+// --- Posts -----------------------------------------------------------
+
 export const createPost = mutation({
-  args: { content: v.string(), mediaUrl: v.optional(v.string()) },
+  args: {
+    content: v.string(),
+    mediaUrl: v.optional(v.string()),
+  },
   handler: async (ctx, { content, mediaUrl }) => {
     const identity = await ctx.auth.getUserIdentity();
     if (!identity) {
       throw new Error("Not authenticated");
     }
-
     const userId = identity.subject;
 
-    // Attempt to find an existing pseudonym for this user.
-    const existingProfile = await ctx.db
-      .query("userProfiles")
-      .filter((q) => q.eq(q.field("userId"), userId))
-      .first();
+    const tags = extractTags(content);
+    const pseudonym = "Shopper"; // stored, but UI can still show static label
 
-    let pseudonym = existingProfile?.pseudonym;
-
-    // If none exists, generate and persist a new pseudonym.
-    if (!existingProfile) {
-      pseudonym =
-        "User" + Math.floor(100000 + Math.random() * 900000).toString();
-      await ctx.db.insert("userProfiles", { userId, pseudonym });
-    }
-
-    // Insert the post into the `posts` table.
     const postId = await ctx.db.insert("posts", {
       authorId: userId,
       content,
       mediaUrl,
       createdAt: Date.now(),
       location: undefined,
+      pseudonym,
+      tags,
     });
 
     return postId;
   },
 });
 
-/**
- * getPosts
- *
- * Returns a list of posts ordered by creation time (newest first). Each post
- * includes the author’s pseudonym, the number of likes, and whether the
- * current user has liked it.
- */
 export const getPosts = query({
   args: {},
   handler: async (ctx) => {
-    const postDocs = await ctx.db.query("posts").collect();
     const identity = await ctx.auth.getUserIdentity();
     const currentUserId = identity?.subject ?? null;
 
-    const likesDocs = await ctx.db.query("likes").collect();
-    const likesByPost: Record<string, string[]> = {};
+    const posts = await ctx.db
+      .query("posts")
+      .withIndex("by_createdAt")
+      .order("desc")
+      .take(50);
 
-    for (const like of likesDocs) {
-      const postId = like.postId.toString();
-      if (!likesByPost[postId]) likesByPost[postId] = [];
-      likesByPost[postId].push(like.userId);
-    }
+    const results = [];
 
-    const result: Array<{
-      _id: any;
-      authorId: string;
-      content: string;
-      mediaUrl?: string;
-      createdAt: number;
-      pseudonym: string;
-      likesCount: number;
-      likedByCurrent: boolean;
-    }> = [];
+    for (const post of posts) {
+      // likes for this post
+      const likes = await ctx.db
+        .query("likes")
+        .withIndex("by_post_user", (q) => q.eq("postId", post._id))
+        .collect();
 
-    for (const post of postDocs) {
-      const profile = await ctx.db
-        .query("userProfiles")
-        .filter((q) => q.eq(q.field("userId"), post.authorId))
-        .first();
+      const likesCount = likes.length;
+      const likedByCurrent = !!currentUserId &&
+        likes.some((l) => l.userId === currentUserId);
 
-      const pseudonym = profile?.pseudonym ?? "Anonymous";
-      const likesForPost = likesByPost[post._id.toString()] ?? [];
-      const likesCount = likesForPost.length;
-      const likedByCurrent = currentUserId
-        ? likesForPost.includes(currentUserId)
-        : false;
+      // comments count
+      const comments = await ctx.db
+        .query("comments")
+        .withIndex("by_post_createdAt", (q) => q.eq("postId", post._id))
+        .collect();
 
-      result.push({
-        _id: post._id,
-        authorId: post.authorId,
-        content: post.content,
-        mediaUrl: post.mediaUrl,
-        createdAt: post.createdAt,
-        pseudonym,
+      const commentCount = comments.length;
+
+      results.push({
+        ...post,
         likesCount,
         likedByCurrent,
+        commentCount,
       });
     }
 
-    result.sort((a, b) => b.createdAt - a.createdAt);
-    return result;
+    return results;
   },
 });
 
-/**
- * likePost
- *
- * Toggles the current user’s like on a given post. If the like already
- * exists, it is removed; otherwise, a new like document is inserted.
- */
 export const likePost = mutation({
   args: { postId: v.id("posts") },
   handler: async (ctx, { postId }) => {
@@ -129,25 +130,67 @@ export const likePost = mutation({
     if (!identity) {
       throw new Error("Not authenticated");
     }
-
     const userId = identity.subject;
 
-    const existingLike = await ctx.db
+    const existing = await ctx.db
       .query("likes")
-      .filter((q) =>
-        q.and(
-          q.eq(q.field("postId"), postId),
-          q.eq(q.field("userId"), userId)
-        )
+      .withIndex("by_post_user", (q) =>
+        q.eq("postId", postId).eq("userId", userId)
       )
-      .first();
+      .unique();
 
-    if (existingLike) {
-      await ctx.db.delete(existingLike._id);
+    if (existing) {
+      await ctx.db.delete(existing._id);
       return { liked: false };
     }
 
-    await ctx.db.insert("likes", { postId, userId });
+    await ctx.db.insert("likes", {
+      postId,
+      userId,
+      createdAt: Date.now(),
+    });
+
     return { liked: true };
+  },
+});
+
+// --- Comments --------------------------------------------------------
+
+export const createComment = mutation({
+  args: {
+    postId: v.id("posts"),
+    content: v.string(),
+  },
+  handler: async (ctx, { postId, content }) => {
+    const identity = await ctx.auth.getUserIdentity();
+    if (!identity) {
+      throw new Error("Not authenticated");
+    }
+    const userId = identity.subject;
+
+    const pseudonym = "Shopper";
+
+    const commentId = await ctx.db.insert("comments", {
+      postId,
+      authorId: userId,
+      content,
+      createdAt: Date.now(),
+      pseudonym,
+    });
+
+    return commentId;
+  },
+});
+
+export const getComments = query({
+  args: { postId: v.id("posts") },
+  handler: async (ctx, { postId }) => {
+    const comments = await ctx.db
+      .query("comments")
+      .withIndex("by_post_createdAt", (q) => q.eq("postId", postId))
+      .order("asc")
+      .take(100);
+
+    return comments;
   },
 });

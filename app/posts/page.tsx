@@ -1,11 +1,12 @@
+// app/posts/page.tsx
+
 "use client";
 
-import { useState } from "react";
+import { useRouter } from "next/navigation";
 import { useQuery } from "convex/react";
 import { Authenticated, Unauthenticated } from "convex/react";
 import { api } from "@/convex/_generated/api";
 import type { Id } from "@/convex/_generated/dataModel";
-import PostForm from "@/components/posts/PostForm";
 import PostItem from "@/components/posts/PostItem";
 
 type PostResult = {
@@ -17,19 +18,21 @@ type PostResult = {
   pseudonym: string;
   likesCount: number;
   likedByCurrent: boolean;
+  tags: string[];
+  commentCount: number;
 };
 
 export default function PostsPage() {
+  const router = useRouter();
   const posts = (useQuery(api.posts.getPosts) ?? []) as PostResult[];
-  const [showComposer, setShowComposer] = useState(false);
 
-  function toggleComposer() {
-    setShowComposer((prev) => !prev);
+  function goToNewPost() {
+    router.push("/posts/new");
   }
 
   return (
-    <main className="max-w-2xl mx-auto py-6 px-4">
-      {/* Header row */}
+    <main className="relative max-w-2xl mx-auto py-6 px-4">
+      {/* Header */}
       <div className="flex items-center justify-between mb-4">
         <div className="flex flex-col">
           <h1 className="text-xl font-semibold">Your Feed</h1>
@@ -40,30 +43,19 @@ export default function PostsPage() {
             Feed Settings
           </button>
         </div>
-
-        {/* OpenAisle-style + button for new post */}
-        <button
-          type="button"
-          onClick={toggleComposer}
-          className="w-10 h-10 rounded-full bg-[#6c47ff] text-white flex items-center justify-center shadow-md active:scale-95 transition-transform"
-          aria-label="New post"
-        >
-          <span className="text-2xl leading-none">+</span>
-        </button>
       </div>
 
-      <Authenticated>
-        {/* Slide-down composer panel */}
-        {showComposer && (
-          <div className="mb-6 border rounded-2xl bg-white shadow-sm p-4">
-            <h2 className="text-sm font-semibold mb-2 text-gray-800">
-              Create a post
-            </h2>
-            <PostForm />
-          </div>
-        )}
+      {/* Floating + button (always visible) */}
+      <button
+        type="button"
+        onClick={goToNewPost}
+        className="fixed top-20 right-4 z-20 w-12 h-12 rounded-full bg-[#6c47ff] text-white flex items-center justify-center shadow-md active:scale-95 transition-transform"
+        aria-label="New post"
+      >
+        <span className="text-3xl leading-none">+</span>
+      </button>
 
-        {/* Feed list */}
+      <Authenticated>
         <div>
           {posts.map((post) => (
             <PostItem key={post._id.toString()} post={post} />

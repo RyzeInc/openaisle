@@ -17,13 +17,28 @@ const schema = defineSchema({
     mediaUrl: v.optional(v.string()),
     createdAt: v.number(),
     location: v.optional(v.string()),
-  }),
+    // Pseudonym stored for flexibility, even if UI shows "Shopper"
+    pseudonym: v.string(),
+    // Tags applied automatically based on content (e.g. "Weather", "Sale")
+    tags: v.array(v.string()),
+  }).index("by_createdAt", ["createdAt"]),
 
-  // Likes table: many-to-many relationship between users and posts.
-  likes: defineTable({
-    userId: v.string(),
+  // Comments on posts
+  comments: defineTable({
     postId: v.id("posts"),
-  }),
+    authorId: v.string(),
+    content: v.string(),
+    createdAt: v.number(),
+    pseudonym: v.string(),
+  }).index("by_post_createdAt", ["postId", "createdAt"]),
+
+  // Likes on posts
+  likes: defineTable({
+    postId: v.id("posts"),
+    userId: v.string(),
+    // Make optional so existing docs without createdAt still validate
+    createdAt: v.optional(v.number()),
+  }).index("by_post_user", ["postId", "userId"]),
 
   // UserProfiles table: stores pseudonyms and optional address information.
   userProfiles: defineTable({

@@ -1,11 +1,13 @@
 // components/posts/PostItem.tsx
-// OpenAisle feed card UI: "Shopper", relative time, media, tags, likes.
+// OpenAisle feed card: Shopper name, relative time, tags, likes, comments.
 
 "use client";
 
+import { useState } from "react";
 import { useMutation } from "convex/react";
 import { api } from "@/convex/_generated/api";
 import type { Id } from "@/convex/_generated/dataModel";
+import PostComments from "@/components/posts/PostComments";
 
 interface PostProps {
   post: {
@@ -14,18 +16,18 @@ interface PostProps {
     content: string;
     mediaUrl?: string;
     createdAt: number;
-    pseudonym: string; // kept in type but not used for display
+    pseudonym: string;
     likesCount: number;
     likedByCurrent: boolean;
+    tags: string[];
+    commentCount: number;
   };
 }
 
-// Small helper: turn a timestamp into "3 hrs ago", "2 days ago", etc.
 function formatRelativeTime(timestamp: number): string {
   const now = Date.now();
   const diffMs = now - timestamp;
-  const diffSec = Math.floor(diffMs / 1000);
-  const diffMin = Math.floor(diffSec / 60);
+  const diffMin = Math.floor(diffMs / 60000);
   const diffHr = Math.floor(diffMin / 60);
   const diffDay = Math.floor(diffHr / 24);
 
@@ -38,8 +40,26 @@ function formatRelativeTime(timestamp: number): string {
   return `${diffDay} days ago`;
 }
 
+function tagColor(tag: string): string {
+  const t = tag.toLowerCase();
+  if (t.includes("weather") || t.includes("tornado"))
+    return "bg-blue-50 text-blue-700";
+  if (t.includes("safety") || t.includes("security"))
+    return "bg-red-50 text-red-700";
+  if (t.includes("resolved"))
+    return "bg-emerald-50 text-emerald-700";
+  if (t.includes("sale"))
+    return "bg-amber-50 text-amber-700";
+  if (t.includes("store brand"))
+    return "bg-indigo-50 text-indigo-700";
+  if (t.includes("lost"))
+    return "bg-pink-50 text-pink-700";
+  return "bg-gray-100 text-gray-700";
+}
+
 export default function PostItem({ post }: PostProps) {
   const toggleLike = useMutation(api.posts.likePost);
+  const [showComments, setShowComments] = useState(false);
 
   async function handleLike() {
     try {
@@ -50,21 +70,20 @@ export default function PostItem({ post }: PostProps) {
     }
   }
 
-  // Privacy-friendly display name
   const displayName = "Shopper";
   const relativeTime = formatRelativeTime(post.createdAt);
 
-  // Maybe used later for "New" badge, but safe to keep simple for now.
-
   return (
     <article className="border rounded-2xl mb-6 bg-white shadow-sm overflow-hidden">
-      {/* Top row: Shopper + menu */}
+      {/* Header */}
       <header className="flex items-center justify-between px-4 pt-3 pb-2">
         <div className="flex flex-col">
           <span className="text-sm font-semibold text-gray-900">
             {displayName}
           </span>
-          <span className="text-xs text-gray-500">{relativeTime}</span>
+          <span className="text-xs text-gray-500">
+            {relativeTime}
+          </span>
         </div>
         <button
           type="button"
@@ -75,7 +94,7 @@ export default function PostItem({ post }: PostProps) {
         </button>
       </header>
 
-      {/* Media, if present */}
+      {/* Media */}
       {post.mediaUrl && (
         <div className="w-full max-h-72 overflow-hidden bg-black">
           {post.mediaUrl.match(/\.(png|jpe?g|gif|webp)$/i) ? (
@@ -96,26 +115,25 @@ export default function PostItem({ post }: PostProps) {
 
       {/* Body */}
       <div className="px-4 pt-3 pb-4">
-        {/* Content text */}
         <p className="mb-3 text-[15px] leading-relaxed text-gray-900 whitespace-pre-wrap break-words">
           {post.content}
         </p>
 
-        {/* OpenAisle-style tags row.
-            Right now they are static placeholders, later they can be driven by data. */}
-        <div className="flex flex-wrap gap-2 mb-3 text-xs font-medium">
-          <span className="px-2 py-1 rounded-full bg-indigo-50 text-indigo-700">
-            Store Brand
-          </span>
-          <span className="px-2 py-1 rounded-full bg-emerald-50 text-emerald-700">
-            Neighborhood
-          </span>
-          <span className="px-2 py-1 rounded-full bg-amber-50 text-amber-700">
-            Sale Type
-          </span>
-        </div>
+        {/* Tags */}
+        {post.tags.length > 0 && (
+          <div className="flex flex-wrap gap-2 mb-3 text-xs font-medium">
+            {post.tags.map((tag) => (
+              <span
+                key={tag}
+                className={`px-2 py-1 rounded-full ${tagColor(tag)}`}
+              >
+                {tag}
+              </span>
+            ))}
+          </div>
+        )}
 
-        {/* Actions: likes + comments placeholder */}
+        {/* Actions */}
         <div className="flex items-center gap-6 text-sm text-gray-600">
           <button
             type="button"
@@ -127,12 +145,19 @@ export default function PostItem({ post }: PostProps) {
             <span>({post.likesCount})</span>
           </button>
 
-          <div className="flex items-center gap-1">
+          <button
+            type="button"
+            onClick={() => setShowComments((prev) => !prev)}
+            className="flex items-center gap-1 hover:text-[#6c47ff] focus:outline-none"
+          >
             <span>💬</span>
             <span>Comments</span>
-            <span>(0)</span>
-          </div>
+            <span>({post.commentCount})</span>
+          </button>
         </div>
+
+        {/* Comments section */}
+        {showComments && <PostComments postId={post._id} />}
       </div>
     </article>
   );

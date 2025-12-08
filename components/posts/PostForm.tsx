@@ -6,10 +6,12 @@
 import { useState } from "react";
 import { useMutation } from "convex/react";
 import { api } from "@/convex/_generated/api";
+import { useRouter } from "next/navigation";
 
 export default function PostForm() {
   const [content, setContent] = useState("");
   const createPost = useMutation(api.posts.createPost);
+  const router = useRouter();
 
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
@@ -18,7 +20,10 @@ export default function PostForm() {
 
     try {
       await createPost({ content: trimmed });
-      setContent("");
+
+      // 👇 Redirect to feed after successful post
+      router.push("/posts");
+      router.refresh(); // optional but makes feed update instantly
     } catch (err) {
       console.error(err);
       alert((err as Error).message);
