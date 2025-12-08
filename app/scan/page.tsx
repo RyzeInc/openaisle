@@ -211,7 +211,7 @@ export default function ScanPage() {
     void startScanning();
   }, [startScanning]);
 
-  // ---------- Manage price OCR (still using our Tesseract engine) ----------
+  // ---------- Manage price OCR (still using our Tesseract engine) ---------- 12.8.2025 Switching to Scandit OCR
 
   useEffect(() => {
     const shouldRunPrice = state.phase === "scanningPrice";
@@ -219,7 +219,7 @@ export default function ScanPage() {
     if (shouldRunPrice && scanContainerRef.current) {
       if (!priceEngineRef.current) {
         const engineKind: ScanKind = "price";
-        const engine = createScannerEngine("tesseract", engineKind);
+        const engine = createScannerEngine("scandit-label", engineKind);
         priceEngineRef.current = engine;
         engine.onResult(handlePriceResult);
 

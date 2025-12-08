@@ -1,30 +1,27 @@
 // lib/scanner/index.ts
 
 import type { EngineName, ScanKind, ScannerEngine } from "./types";
-import { TesseractPriceEngine } from "./tesseractEngine";
 import { ScanditBarcodeEngine } from "./scanditEngine";
+import { ScanditLabelPriceEngine } from "./scanditLabelEngine";
 
 export * from "./types";
 
+// Factory to create a scanner engine by name
 export function createScannerEngine(
   engineName: EngineName,
-  kind: ScanKind
+  _kind: ScanKind
 ): ScannerEngine {
   switch (engineName) {
-    case "zxing": {
-      // ZXing is no longer supported in this project.
-      // If anything still passes "zxing", fail loudly.
-      throw new Error("ZXing engine has been removed. Use 'scandit' instead.");
-    }
-    case "tesseract": {
-      return new TesseractPriceEngine();
-    }
     case "scandit": {
+      // Scandit barcode engine (UPCs, etc.)
       return new ScanditBarcodeEngine();
     }
+    case "scandit-label": {
+      // Scandit label/price engine (stub for now)
+      return new ScanditLabelPriceEngine();
+    }
     default: {
-      // Exhaustiveness check — if TypeScript complains here,
-      // you forgot to handle a new engine.
+      // Exhaustiveness check: if TypeScript complains, you forgot a case
       const _exhaustive: never = engineName;
       throw new Error(`Unsupported engine: ${_exhaustive}`);
     }
