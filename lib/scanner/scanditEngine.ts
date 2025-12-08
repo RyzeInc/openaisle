@@ -1,5 +1,11 @@
 // lib/scanner/scanditEngine.ts
-// Browser-only: do not import this from server components.
+// ScannerEngine implementation that wraps the Scandit Web SDK.
+//
+// It:
+// - creates a DataCaptureContext & Camera
+// - sets up BarcodeCapture with Scandit
+// - adds Scandit’s default BarcodeCaptureOverlay (bounding boxes)
+// - emits ScanResult objects back to your React code
 
 import type { ScanKind, ScanResult, ScannerEngine } from "./types";
 
@@ -14,6 +20,7 @@ import {
   barcodeCaptureLoader,
   BarcodeCaptureSettings,
   BarcodeCapture,
+  BarcodeCaptureOverlay,
   Symbology,
   type BarcodeCaptureListener,
   type BarcodeCaptureSession,
@@ -23,9 +30,8 @@ import {
 const SCANDIT_LICENSE_KEY =
   process.env.NEXT_PUBLIC_SCANDIT_LICENSE_KEY ?? "";
 
-// IMPORTANT: set this to the exact version from package.json
-// e.g. "@scandit/web-datacapture-barcode": "8.0.0"
-const SCANDIT_VERSION = "8.0.0"; // TODO: update to match your package.json
+// IMPORTANT: set this to your installed Scandit version (check package.json)
+const SCANDIT_VERSION = "8.0.0"; // <- update if needed
 
 const LIBRARY_LOCATION = `https://cdn.jsdelivr.net/npm/@scandit/web-datacapture-barcode@${SCANDIT_VERSION}/sdc-lib/`;
 
@@ -43,6 +49,7 @@ export class ScanditBarcodeEngine implements ScannerEngine {
 
   private async initIfNeeded(): Promise<void> {
     if (this.initialized) return;
+
     if (!SCANDIT_LICENSE_KEY) {
       throw new Error(
         "Missing NEXT_PUBLIC_SCANDIT_LICENSE_KEY. Add it to .env.local."
@@ -51,6 +58,7 @@ export class ScanditBarcodeEngine implements ScannerEngine {
 
     console.log("[ScanditEngine] Initializing…");
 
+    // 1) Create context & load Scandit engine
     const context = await DataCaptureContext.forLicenseKey(
       SCANDIT_LICENSE_KEY,
       {
@@ -60,6 +68,7 @@ export class ScanditBarcodeEngine implements ScannerEngine {
     );
     this.context = context;
 
+    // 2) Set up camera
     const camera = Camera.pickBestGuess();
     this.camera = camera;
 
@@ -67,6 +76,7 @@ export class ScanditBarcodeEngine implements ScannerEngine {
     await camera.applySettings(cameraSettings);
     await context.setFrameSource(camera);
 
+    // 3) Configure symbologies
     const settings = new BarcodeCaptureSettings();
     settings.enableSymbologies([
       Symbology.EAN13UPCA,
@@ -106,7 +116,7 @@ export class ScanditBarcodeEngine implements ScannerEngine {
           this.resultCallback(payload);
         }
 
-        // Stop Scandit after first code; your state machine moves to price phase.
+        // Temporarily stop scanning after a successful read.
         await mode.setEnabled(false);
       },
     };
@@ -114,10 +124,10 @@ export class ScanditBarcodeEngine implements ScannerEngine {
     barcodeCapture.addListener(listener);
 
     this.initialized = true;
-    console.log("[ScanditEngine] Initialized successfully");
+    console.log("[ScanditEngine] Initialized");
   }
 
-  // --- ScannerEngine interface ---
+  // -------- ScannerEngine interface --------
 
   onResult(cb: ResultCallback): void {
     this.resultCallback = cb;
@@ -136,17 +146,17 @@ export class ScanditBarcodeEngine implements ScannerEngine {
     if (this.running) return;
 
     if (typeof window === "undefined" || typeof document === "undefined") {
-      throw new Error("ScanditBarcodeEngine must be run in the browser");
+      throw new Error("ScanditBarcodeEngine must run in the browser");
     }
 
     await this.initIfNeeded();
 
     const context = this.context;
-    if (!context || !this.camera) {
+    if (!context || !this.camera || !this.barcodeCapture) {
       throw new Error("Scandit context/camera not initialized");
     }
 
-    // Attach Scandit view into same container as your <video>.
+    // Attach Scandit DataCaptureView into the same container as your <video>.
     const container =
       opts.videoElement.parentElement ?? document.body;
 
@@ -154,6 +164,12 @@ export class ScanditBarcodeEngine implements ScannerEngine {
       const view = await DataCaptureView.forContext(context);
       this.view = view;
       view.connectToElement(container);
+
+      // Add Scandit’s default overlay (bounding boxes / feedback)
+      await BarcodeCaptureOverlay.withBarcodeCaptureForView(
+        this.barcodeCapture,
+        view
+      );
     } else {
       await this.view.setContext(context);
     }
@@ -161,10 +177,7 @@ export class ScanditBarcodeEngine implements ScannerEngine {
     console.log("[ScanditEngine] Starting camera / capture…");
 
     await context.frameSource?.switchToDesiredState(FrameSourceState.On);
-
-    if (this.barcodeCapture) {
-      await this.barcodeCapture.setEnabled(true);
-    }
+    await this.barcodeCapture.setEnabled(true);
 
     this.running = true;
     console.log("[ScanditEngine] Running");
