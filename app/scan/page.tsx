@@ -7,7 +7,6 @@ import React, {
   useRef,
   useState,
 } from "react";
-import Link from "next/link";
 
 import { createScannerEngine } from "../../lib/scanner";
 import type { ScanKind, ScannerEngine, ScanResult } from "../../lib/scanner";
@@ -26,7 +25,6 @@ import {
   ScanLine,
   Store,
   User,
-  ChevronLeft,
 } from "lucide-react";
 
 // ---------- Haptic helper ----------
@@ -59,8 +57,8 @@ type ScanEvent =
   | { type: "BARCODE_LOCKED"; value: string }
   | { type: "PRICE_LOCKED"; value: string }
   | { type: "RESET" }
-  | { type: "BACK_TO_BARCODE" }
-  | { type: "CONFIRM" };
+  | { type: "CONFIRM" }
+  | { type: "BACK_ONE_STEP" };
 
 const initialState: ScanState = {
   phase: "idle",
@@ -72,6 +70,7 @@ function scanReducer(state: ScanState, event: ScanEvent): ScanState {
   switch (event.type) {
     case "START":
       return { phase: "scanningBarcode", barcode: undefined, price: undefined };
+
     case "BARCODE_LOCKED":
       if (state.phase !== "scanningBarcode") return state;
       return {
@@ -79,21 +78,29 @@ function scanReducer(state: ScanState, event: ScanEvent): ScanState {
         barcode: event.value,
         price: state.price,
       };
+
     case "PRICE_LOCKED":
       if (state.phase !== "scanningPrice") return state;
       return { ...state, phase: "priceLocked", price: event.value };
-    case "BACK_TO_BARCODE":
-      // Go back to barcode step and clear price
-      return {
-        phase: "scanningBarcode",
-        barcode: undefined,
-        price: undefined,
-      };
+
     case "CONFIRM":
       if (state.phase !== "priceLocked") return state;
       return { ...state, phase: "confirm" };
+
+    case "BACK_ONE_STEP":
+      if (state.phase === "scanningPrice") {
+        // go back to barcode step, keep barcode cleared
+        return { phase: "scanningBarcode", barcode: undefined, price: undefined };
+      }
+      if (state.phase === "priceLocked" || state.phase === "confirm") {
+        // go back to price step
+        return { phase: "scanningPrice", barcode: state.barcode, price: undefined };
+      }
+      return state;
+
     case "RESET":
       return initialState;
+
     default:
       return state;
   }
@@ -106,7 +113,9 @@ const PRICE_STABILITY_MS = 900;
 export default function ScanPage() {
   const [state, dispatch] = useReducer(scanReducer, initialState);
 
-  const videoRef = useRef<HTMLVideoElement | null>(null);
+  // Scandit container (NOT a <video> anymore)
+  const scanContainerRef = useRef<HTMLDivElement | null>(null);
+
   const barcodeEngineRef = useRef<ScannerEngine | null>(null);
   const priceEngineRef = useRef<ScannerEngine | null>(null);
 
@@ -142,7 +151,7 @@ export default function ScanPage() {
     triggerHaptic(true);
 
     setBarcodeLockFlash(true);
-    window.setTimeout(() => setBarcodeLockFlash(false), 250);
+    window.setTimeout(() => setBarcodeLockFlash(false), 220);
   }, []);
 
   const handlePriceResult = useCallback((result: ScanResult) => {
@@ -166,10 +175,11 @@ export default function ScanPage() {
     }
   }, []);
 
-  // ---------- Start barcode scanning ----------
+  // ---------- Start barcode scanning (Scandit) ----------
 
   const startScanning = useCallback(async () => {
-    if (!videoRef.current) return;
+    const container = scanContainerRef.current;
+    if (!container) return;
 
     try {
       setCameraError(null);
@@ -181,15 +191,10 @@ export default function ScanPage() {
         engine.onResult(handleBarcodeResult);
 
         await engine.start({
-          videoElement: videoRef.current,
+          // treat this as a generic HTMLElement; engine knows what to do
+          videoElement: container as any,
           kind: engineKind,
         });
-      } else {
-        // If we already had an engine, stop and restart it cleanly
-        await barcodeEngineRef.current.stop();
-        barcodeEngineRef.current = null;
-        await startScanning();
-        return;
       }
 
       dispatch({ type: "START" });
@@ -202,16 +207,16 @@ export default function ScanPage() {
   }, [handleBarcodeResult]);
 
   useEffect(() => {
-    if (!videoRef.current) return;
+    if (!scanContainerRef.current) return;
     void startScanning();
   }, [startScanning]);
 
-  // ---------- Manage Tesseract price OCR ----------
+  // ---------- Manage price OCR (still using our Tesseract engine) ----------
 
   useEffect(() => {
     const shouldRunPrice = state.phase === "scanningPrice";
 
-    if (shouldRunPrice && videoRef.current) {
+    if (shouldRunPrice && scanContainerRef.current) {
       if (!priceEngineRef.current) {
         const engineKind: ScanKind = "price";
         const engine = createScannerEngine("tesseract", engineKind);
@@ -220,7 +225,7 @@ export default function ScanPage() {
 
         engine
           .start({
-            videoElement: videoRef.current,
+            videoElement: scanContainerRef.current as any,
             kind: engineKind,
           })
           .catch((err) => {
@@ -252,35 +257,6 @@ export default function ScanPage() {
     lastPriceSeenAtRef.current = null;
     setLiveBarcode(null);
     setSheetOpen(false);
-
-    // restart barcode engine from scratch
-    void (async () => {
-      if (barcodeEngineRef.current) {
-        await barcodeEngineRef.current.stop();
-        barcodeEngineRef.current = null;
-      }
-      if (videoRef.current) {
-        await startScanning();
-      }
-    })();
-  };
-
-  const backToBarcode = () => {
-    dispatch({ type: "BACK_TO_BARCODE" });
-    lastPriceValueRef.current = null;
-    lastPriceSeenAtRef.current = null;
-    setSheetOpen(false);
-
-    // restart full scanning flow
-    void (async () => {
-      if (barcodeEngineRef.current) {
-        await barcodeEngineRef.current.stop();
-        barcodeEngineRef.current = null;
-      }
-      if (videoRef.current) {
-        await startScanning();
-      }
-    })();
   };
 
   const statusText = (() => {
@@ -308,127 +284,111 @@ export default function ScanPage() {
   const frameLabel =
     state.phase === "scanningBarcode" ? "Barcode" : "Price on shelf tag";
 
+  // Only show captured-data sheet once price is locked (so it never hides the instructions)
   const showBottomSheet =
+    state.phase === "priceLocked" || state.phase === "confirm";
+
+  const canGoBackOneStep =
     state.phase === "scanningPrice" ||
     state.phase === "priceLocked" ||
     state.phase === "confirm";
 
-  const showBackArrow =
-    state.phase === "scanningPrice" || state.phase === "priceLocked";
-
   // ---------- Render ----------
 
   return (
-    <main className="relative h-screen w-screen overflow-hidden bg-white text-gray-900">
-      {/* Camera + Scandit view layer */}
-      <div className="absolute inset-0 z-0">
-        <video
-          ref={videoRef}
-          className="w-full h-full object-cover bg-black"
-          autoPlay
-          muted
-          playsInline
-        />
-      </div>
+    <main className="relative h-screen w-screen overflow-hidden bg-black text-white">
+      {/* Scandit view container – Scandit owns camera + overlay here */}
+      <div
+        ref={scanContainerRef}
+        className="absolute inset-0 z-0 w-full h-full bg-black"
+      />
 
-      {/* Lightened vignette to focus center */}
-      <div className="pointer-events-none absolute inset-0 z-10 bg-[radial-gradient(circle_at_center,transparent_0,transparent_45%,rgba(0,0,0,0.45)_100%)]" />
+      {/* Soft vignette to focus the center a bit, but let Scandit draw its own brackets */}
+      <div className="pointer-events-none absolute inset-0 z-10 bg-[radial-gradient(circle_at_center,transparent_0,transparent_45%,rgba(0,0,0,0.75)_100%)]" />
 
-      {/* Top overlay */}
-      <div className="absolute top-0 inset-x-0 z-20 flex items-center justify-between px-4 pt-4 pointer-events-none">
-        <div className="flex items-center gap-3 pointer-events-auto">
-          {showBackArrow && (
+      {/* Top bar with OpenAisle + back arrow */}
+      <div className="absolute top-0 inset-x-0 z-20 flex items-center justify-between px-4 pt-4">
+        <div className="flex items-center gap-3">
+          {canGoBackOneStep && (
             <button
               type="button"
-              onClick={backToBarcode}
-              className="w-8 h-8 rounded-full bg-white/90 border border-gray-200 flex items-center justify-center shadow-sm"
+              onClick={() => dispatch({ type: "BACK_ONE_STEP" })}
+              className="w-9 h-9 rounded-full bg-white/85 text-black flex items-center justify-center shadow-sm"
             >
-              <ChevronLeft className="w-4 h-4 text-gray-700" />
+              <span className="-ml-[1px] text-lg">‹</span>
             </button>
           )}
           <div className="flex flex-col gap-0.5">
-            <span className="text-xs font-semibold tracking-wide">
+            <span className="text-xs font-semibold tracking-wide text-white">
               OpenAisle
             </span>
-            <span className="text-[10px] text-gray-500 uppercase tracking-[0.2em]">
+            <span className="text-[10px] text-gray-200 uppercase tracking-[0.2em]">
               Scan
             </span>
           </div>
         </div>
 
         {state.phase === "scanningBarcode" && liveBarcode && (
-          <div className="px-2 py-1 rounded bg-white/90 text-[10px] font-mono border border-emerald-300 text-gray-800 pointer-events-auto shadow-sm">
+          <div className="px-2 py-1 rounded bg-black/70 text-[10px] font-mono border border-emerald-400/40">
             Reading: {liveBarcode}
           </div>
         )}
       </div>
 
-      {/* Center overlay: basic frame + flash on barcode lock */}
-      <div className="absolute inset-0 z-20 flex items-center justify-center pointer-events-none">
-        <div className="relative w-[72%] max-w-xs h-40">
-          {/* Soft frame just to guide user; Scandit draws its own boxes on top */}
-          <div className="absolute inset-0 rounded-3xl border-[2px] border-white/70 shadow-[0_0_20px_rgba(0,0,0,0.25)]" />
-
-          {/* Quick flash when barcode is captured */}
-          {barcodeLockFlash && (
-            <div className="absolute inset-1 rounded-2xl border-[2px] border-emerald-400 shadow-[0_0_25px_rgba(16,185,129,0.9)] opacity-90" />
-          )}
-        </div>
-      </div>
-
-      {/* Frame label + status + banner */}
-      <div className="absolute inset-x-0 bottom-28 z-20 px-4 flex flex-col items-center gap-2 pointer-events-none">
+      {/* Bottom instructional labels */}
+      <div className="absolute inset-x-0 bottom-28 z-20 px-4 flex flex-col items-center gap-1 pointer-events-none">
         {showBarcodeCapturedBanner && (
-          <div className="text-[11px] text-emerald-800 bg-emerald-50 border border-emerald-200 px-3 py-1 rounded-full mb-1 shadow-sm transition-opacity duration-300">
+          <div className="text-[11px] text-emerald-900 bg-emerald-400/90 px-3 py-1 rounded-full mb-1 shadow-md">
             Barcode captured — move to shelf price
           </div>
         )}
 
-        <span className="text-[10px] uppercase tracking-wide text-gray-700 bg-white/90 px-2 py-1 rounded-full border border-gray-200 shadow-sm">
+        <span className="text-[10px] uppercase tracking-wide text-gray-900 bg-white/90 px-2 py-1 rounded-full">
           {frameLabel}
         </span>
-        <p className="text-[11px] text-gray-700 text-center bg-white/85 px-3 py-1 rounded-full max-w-xs border border-gray-200 shadow-sm transition-opacity duration-300">
+        <p className="text-[11px] text-gray-900 text-center bg-white/90 px-3 py-1 rounded-full max-w-xs shadow-sm">
           {statusText}
         </p>
       </div>
 
-      {/* Bottom sheet for captured data */}
+      {/* Captured-data sheet (only after price is locked) */}
       {showBottomSheet && (
-        <div
-          className={`absolute inset-x-0 bottom-20 z-30 transition-transform duration-300 ${
-            sheetOpen ? "translate-y-0" : "translate-y-[62%]"
-          }`}
-        >
-          <div className="flex justify-center mb-1">
-            <button
-              type="button"
-              className="w-12 h-1.5 rounded-full bg-gray-400/80"
-              onClick={() => setSheetOpen((open) => !open)}
-            />
-          </div>
-
-          <Card className="rounded-t-3xl border-t border-gray-200 bg-white/95 text-gray-900 shadow-lg">
-            <CardHeader className="pb-2 pt-2 px-4 flex flex-row items-center justify-between">
-              <CardTitle className="text-sm">Captured data</CardTitle>
-              <span className="text-[10px] text-gray-500">
-                {sheetOpen ? "Tap handle to collapse" : "Tap handle to expand"}
-              </span>
+        <div className="absolute inset-x-0 bottom-16 z-30">
+          <Card className="mx-0 rounded-t-3xl rounded-b-none border-t border-zinc-200 bg-white/98 text-zinc-900 shadow-[0_-6px_18px_rgba(0,0,0,0.18)]">
+            <CardHeader className="pt-3 pb-1 px-4 flex flex-col items-center gap-2">
+              {/* Handle INSIDE the sheet */}
+              <button
+                type="button"
+                onClick={() => setSheetOpen((open) => !open)}
+                className="w-10 h-1.5 rounded-full bg-zinc-300"
+              />
+              <CardTitle className="text-sm font-semibold">
+                Captured data
+              </CardTitle>
             </CardHeader>
-            <CardContent className="px-4 pb-2 text-xs space-y-2">
-              <div className="flex justify-between items-center">
-                <p className="text-gray-500">Barcode</p>
-                <p className="font-mono text-[11px]">
-                  {state.barcode ?? "—"}
-                </p>
-              </div>
-              <div className="flex justify-between items-center">
-                <p className="text-gray-500">Price</p>
-                <p className="font-mono">
-                  {state.price ? `$${state.price}` : "— not locked yet —"}
-                </p>
+
+            <CardContent
+              className={`px-4 transition-[max-height,opacity] duration-250 overflow-hidden ${
+                sheetOpen ? "max-h-40 opacity-100 pb-2" : "max-h-0 opacity-0"
+              }`}
+            >
+              <div className="text-xs space-y-2">
+                <div className="flex justify-between items-center">
+                  <p className="text-gray-500">Barcode</p>
+                  <p className="font-mono text-[11px]">
+                    {state.barcode ?? "—"}
+                  </p>
+                </div>
+                <div className="flex justify-between items-center">
+                  <p className="text-gray-500">Price</p>
+                  <p className="font-mono">
+                    {state.price ? `$${state.price}` : "— not locked yet —"}
+                  </p>
+                </div>
               </div>
             </CardContent>
-            <CardFooter className="px-4 pb-4 flex justify-between gap-2">
+
+            <CardFooter className="px-4 pb-4 pt-2 flex justify-between gap-2 border-t border-zinc-200/70">
               {state.phase === "priceLocked" ? (
                 <>
                   <Button
@@ -462,61 +422,50 @@ export default function ScanPage() {
         </div>
       )}
 
-      {/* Bottom nav — clickable with next/link */}
-      <nav className="absolute inset-x-0 bottom-0 z-30 h-20 bg-white text-gray-800 flex items-center justify-around border-t border-gray-200 shadow-[0_-4px_12px_rgba(0,0,0,0.06)]">
-        {/* List */}
-        <Link
-          href="/list"
-          className="flex flex-col items-center justify-center text-xs gap-1"
+      {/* Bottom nav (unchanged behavior, light theme) */}
+      <nav className="absolute inset-x-0 bottom-0 z-30 h-16 bg-white text-zinc-900 flex items-center justify-around border-t border-zinc-200">
+        <button
+          type="button"
+          className="flex flex-col items-center justify-center text-[11px] gap-0.5 opacity-80"
         >
-          <NotebookPen className="w-6 h-6" />
-          <span className="text-[11px]">List</span>
-        </Link>
-
-        {/* Search */}
-        <Link
-          href="/search"
-          className="flex flex-col items-center justify-center text-xs gap-1"
+          <NotebookPen className="w-5 h-5" />
+          <span>List</span>
+        </button>
+        <button
+          type="button"
+          className="flex flex-col items-center justify-center text-[11px] gap-0.5 opacity-80"
         >
-          <Search className="w-6 h-6" />
-          <span className="text-[11px]">Search</span>
-        </Link>
-
-        {/* Scan (current tab) */}
-        <Link
-          href="/scan"
-          className="flex flex-col items-center justify-center text-xs gap-1"
+          <Search className="w-5 h-5" />
+          <span>Search</span>
+        </button>
+        <button
+          type="button"
+          className="flex flex-col items-center justify-center text-[11px] gap-0.5"
         >
-          <div className="rounded-full bg-emerald-500 text-black w-12 h-12 flex items-center justify-center shadow-[0_0_18px_rgba(16,185,129,0.8)]">
-            <ScanLine className="w-6 h-6" />
+          <div className="rounded-full bg-emerald-500 text-black w-11 h-11 flex items-center justify-center shadow-[0_0_18px_rgba(16,185,129,0.8)]">
+            <ScanLine className="w-5 h-5" />
           </div>
-          <span className="text-[11px] font-semibold text-emerald-600">
-            Scan
-          </span>
-        </Link>
-
-        {/* Market */}
-        <Link
-          href="/market"
-          className="flex flex-col items-center justify-center text-xs gap-1"
+          <span className="mt-[1px]">Scan</span>
+        </button>
+        <button
+          type="button"
+          className="flex flex-col items-center justify-center text-[11px] gap-0.5 opacity-80"
         >
-          <Store className="w-6 h-6" />
-          <span className="text-[11px]">Market</span>
-        </Link>
-
-        {/* You */}
-        <Link
-          href="/you"
-          className="flex flex-col items-center justify-center text-xs gap-1"
+          <Store className="w-5 h-5" />
+          <span>Market</span>
+        </button>
+        <button
+          type="button"
+          className="flex flex-col items-center justify-center text-[11px] gap-0.5 opacity-80"
         >
-          <User className="w-6 h-6" />
-          <span className="text-[11px]">You</span>
-        </Link>
+          <User className="w-5 h-5" />
+          <span>You</span>
+        </button>
       </nav>
 
       {cameraError && (
         <div className="absolute inset-x-0 top-16 z-40 px-4">
-          <p className="text-xs text-red-700 text-center bg-red-50 px-3 py-2 rounded-xl border border-red-200">
+          <p className="text-xs text-red-400 text-center bg-black/80 px-3 py-2 rounded-xl">
             Camera error: {cameraError}
           </p>
         </div>

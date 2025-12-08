@@ -1,82 +1,67 @@
 // lib/scanner/scanditEngine.ts
-// ScannerEngine implementation that wraps the Scandit Web SDK.
-//
-// It:
-// - creates a DataCaptureContext & Camera
-// - sets up BarcodeCapture with Scandit
-// - adds Scandit’s default BarcodeCaptureOverlay (bounding boxes)
-// - emits ScanResult objects back to your React code
-
-import type { ScanKind, ScanResult, ScannerEngine } from "./types";
+import type { ScannerEngine, ScannerStartOptions, ScanResult } from "./types";
 
 import {
   DataCaptureContext,
+  DataCaptureView,
   Camera,
   FrameSourceState,
-  DataCaptureView,
 } from "@scandit/web-datacapture-core";
 
 import {
-  barcodeCaptureLoader,
-  BarcodeCaptureSettings,
   BarcodeCapture,
   BarcodeCaptureOverlay,
+  BarcodeCaptureSettings,
   Symbology,
-  type BarcodeCaptureListener,
+  barcodeCaptureLoader,
   type BarcodeCaptureSession,
-  type Barcode,
 } from "@scandit/web-datacapture-barcode";
-
-const SCANDIT_LICENSE_KEY =
-  process.env.NEXT_PUBLIC_SCANDIT_LICENSE_KEY ?? "";
-
-// IMPORTANT: set this to your installed Scandit version (check package.json)
-const SCANDIT_VERSION = "8.0.0"; // <- update if needed
-
-const LIBRARY_LOCATION = `https://cdn.jsdelivr.net/npm/@scandit/web-datacapture-barcode@${SCANDIT_VERSION}/sdc-lib/`;
-
-type ResultCallback = (result: ScanResult) => void;
 
 export class ScanditBarcodeEngine implements ScannerEngine {
   private context: DataCaptureContext | null = null;
-  private camera: Camera | null = null;
   private view: DataCaptureView | null = null;
-  private barcodeCapture: BarcodeCapture | null = null;
+  private capture: BarcodeCapture | null = null;
+  private containerEl: HTMLElement | null = null;
 
-  private resultCallback: ResultCallback | null = null;
-  private initialized = false;
-  private running = false;
+  private resultListener: ((result: ScanResult) => void) | null = null;
 
-  private async initIfNeeded(): Promise<void> {
-    if (this.initialized) return;
+  async start(options: ScannerStartOptions): Promise<void> {
+    const container = options.videoElement as HTMLElement | null;
+    if (!container) {
+      throw new Error("ScanditBarcodeEngine.start: container element missing");
+    }
+    this.containerEl = container;
 
-    if (!SCANDIT_LICENSE_KEY) {
+    const licenseKey = process.env.NEXT_PUBLIC_SCANDIT_LICENSE_KEY;
+    if (!licenseKey) {
       throw new Error(
         "Missing NEXT_PUBLIC_SCANDIT_LICENSE_KEY. Add it to .env.local."
       );
     }
 
-    console.log("[ScanditEngine] Initializing…");
+    // 1) Create context directly with the license key
+    this.context = await DataCaptureContext.forLicenseKey(licenseKey, {
+      libraryLocation:
+        "https://cdn.jsdelivr.net/npm/@scandit/web-datacapture-barcode@8.0.0/sdc-lib/",
+      moduleLoaders: [barcodeCaptureLoader()],
+    });
 
-    // 1) Create context & load Scandit engine
-    const context = await DataCaptureContext.forLicenseKey(
-      SCANDIT_LICENSE_KEY,
-      {
-        libraryLocation: LIBRARY_LOCATION,
-        moduleLoaders: [barcodeCaptureLoader()],
-      }
-    );
-    this.context = context;
+    // 2) Attach a view to the container (Scandit will render video + overlay)
+    this.view = await DataCaptureView.forContext(this.context);
+    this.view.connectToElement(container);
 
-    // 2) Set up camera
-    const camera = Camera.pickBestGuess();
-    this.camera = camera;
-
+    // 3) Configure camera
     const cameraSettings = BarcodeCapture.recommendedCameraSettings;
+    const camera = Camera.pickBestGuess();
     await camera.applySettings(cameraSettings);
-    await context.setFrameSource(camera);
+    await this.context.setFrameSource(camera);
 
-    // 3) Configure symbologies
+    const frameSource = this.context.frameSource;
+    if (frameSource) {
+      await frameSource.switchToDesiredState(FrameSourceState.On);
+    }
+
+    // 4) Barcode capture settings
     const settings = new BarcodeCaptureSettings();
     settings.enableSymbologies([
       Symbology.EAN13UPCA,
@@ -87,117 +72,65 @@ export class ScanditBarcodeEngine implements ScannerEngine {
       Symbology.QR,
     ]);
 
-    const barcodeCapture = await BarcodeCapture.forContext(context, settings);
-    this.barcodeCapture = barcodeCapture;
+    this.capture = await BarcodeCapture.forContext(this.context, settings);
 
-    const listener: BarcodeCaptureListener = {
+    // 5) Overlay – use Scandit’s built-in viewfinder + styling
+    await BarcodeCaptureOverlay.withBarcodeCaptureForView(
+      this.capture,
+      this.view
+    );
+
+    // 6) Forward Scandit events into our ScanResult shape
+    this.capture.addListener({
       didScan: async (
-        mode: BarcodeCapture,
+        _barcodeCapture: BarcodeCapture,
         session: BarcodeCaptureSession
       ) => {
-        const barcode: Barcode | null = session.newlyRecognizedBarcode;
+        const barcode = session.newlyRecognizedBarcode;
         if (!barcode || !barcode.data) return;
 
-        console.log(
-          "[ScanditEngine] didScan:",
-          barcode.data,
-          "symbology:",
-          barcode.symbology
-        );
-
-        const payload: ScanResult = {
+        const result: ScanResult = {
           kind: "barcode",
           value: barcode.data,
           raw: barcode,
           timestamp: Date.now(),
         };
 
-        if (this.resultCallback) {
-          this.resultCallback(payload);
+        if (this.resultListener) {
+          this.resultListener(result);
         }
-
-        // Temporarily stop scanning after a successful read.
-        await mode.setEnabled(false);
       },
-    };
+    });
 
-    barcodeCapture.addListener(listener);
-
-    this.initialized = true;
-    console.log("[ScanditEngine] Initialized");
-  }
-
-  // -------- ScannerEngine interface --------
-
-  onResult(cb: ResultCallback): void {
-    this.resultCallback = cb;
-  }
-
-  offResult(cb: ResultCallback): void {
-    if (this.resultCallback === cb) {
-      this.resultCallback = null;
-    }
-  }
-
-  async start(opts: { videoElement: HTMLVideoElement; kind: ScanKind }) {
-    if (opts.kind !== "barcode") {
-      throw new Error("ScanditBarcodeEngine only supports kind === 'barcode'");
-    }
-    if (this.running) return;
-
-    if (typeof window === "undefined" || typeof document === "undefined") {
-      throw new Error("ScanditBarcodeEngine must run in the browser");
-    }
-
-    await this.initIfNeeded();
-
-    const context = this.context;
-    if (!context || !this.camera || !this.barcodeCapture) {
-      throw new Error("Scandit context/camera not initialized");
-    }
-
-    // Attach Scandit DataCaptureView into the same container as your <video>.
-    const container =
-      opts.videoElement.parentElement ?? document.body;
-
-    if (!this.view) {
-      const view = await DataCaptureView.forContext(context);
-      this.view = view;
-      view.connectToElement(container);
-
-      // Add Scandit’s default overlay (bounding boxes / feedback)
-      await BarcodeCaptureOverlay.withBarcodeCaptureForView(
-        this.barcodeCapture,
-        view
-      );
-    } else {
-      await this.view.setContext(context);
-    }
-
-    console.log("[ScanditEngine] Starting camera / capture…");
-
-    await context.frameSource?.switchToDesiredState(FrameSourceState.On);
-    await this.barcodeCapture.setEnabled(true);
-
-    this.running = true;
-    console.log("[ScanditEngine] Running");
+    await this.capture.setEnabled(true);
   }
 
   async stop(): Promise<void> {
-    if (!this.running) return;
-
-    console.log("[ScanditEngine] Stopping…");
-
-    if (this.barcodeCapture) {
-      await this.barcodeCapture.setEnabled(false);
+    // Gracefully stop scanning without blowing away the UI every time
+    try {
+      if (this.capture) {
+        await this.capture.setEnabled(false);
+      }
+      if (this.context?.frameSource) {
+        await this.context.frameSource.switchToDesiredState(
+          FrameSourceState.Off
+        );
+      }
+    } finally {
+      this.capture = null;
+      this.context = null;
+      this.view = null;
+      this.containerEl = null;
+      this.resultListener = null;
     }
-    if (this.context?.frameSource) {
-      await this.context.frameSource.switchToDesiredState(
-        FrameSourceState.Off
-      );
-    }
+  }
 
-    this.running = false;
-    console.log("[ScanditEngine] Stopped");
+  onResult(cb: (result: ScanResult) => void): void {
+    this.resultListener = cb;
+  }
+
+  offResult(_cb: (result: ScanResult) => void): void {
+    // Single listener is enough for our use-case
+    this.resultListener = null;
   }
 }
