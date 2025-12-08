@@ -66,13 +66,15 @@ export class ZXingBarcodeEngine implements ScannerEngine {
     );
   }
 
-  stop(): void {
+  async stop(): Promise<void> {
     this.running = false;
 
     if (this.controls) {
       this.controls.stop();
       this.controls = null;
     }
+
+    return; // satisfies Promise<void>
   }
 
   onResult(handler: (result: ScanResult) => void): void {
