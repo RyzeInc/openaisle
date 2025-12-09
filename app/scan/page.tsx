@@ -154,26 +154,17 @@ export default function ScanPage() {
     window.setTimeout(() => setBarcodeLockFlash(false), 220);
   }, []);
 
-  const handlePriceResult = useCallback((result: ScanResult) => {
-    if (result.kind !== "price") return;
-    if (phaseRef.current !== "scanningPrice") return;
+const handlePriceResult = useCallback((result: ScanResult) => {
+  if (result.kind !== "price") return;
+  if (phaseRef.current !== "scanningPrice") return;
 
-    const now = Date.now();
-    const value = result.value;
+  // Smart Label is already high-confidence. Lock immediately.
+  const value = result.value;
+  dispatch({ type: "PRICE_LOCKED", value });
 
-    if (lastPriceValueRef.current === value) {
-      const firstSeen = lastPriceSeenAtRef.current ?? now;
-      if (now - firstSeen >= PRICE_STABILITY_MS) {
-        dispatch({ type: "PRICE_LOCKED", value });
-        triggerHaptic(false);
-        lastPriceValueRef.current = null;
-        lastPriceSeenAtRef.current = null;
-      }
-    } else {
-      lastPriceValueRef.current = value;
-      lastPriceSeenAtRef.current = now;
-    }
-  }, []);
+  // Optional: vibrate or whatever you like here; Scandit itself already
+  // played its default feedback in the engine.
+}, []);
 
   // ---------- Start barcode scanning (Scandit) ----------
 
@@ -211,34 +202,31 @@ export default function ScanPage() {
     void startScanning();
   }, [startScanning]);
 
-  // ---------- Manage price OCR (still using our Tesseract engine) ---------- 12.8.2025 Switching to Scandit OCR
+ // ---------- Manage price capture via Scandit Smart Label ----------
+useEffect(() => {
+  const shouldRunPrice = state.phase === "scanningPrice";
 
-  useEffect(() => {
-    const shouldRunPrice = state.phase === "scanningPrice";
+  if (shouldRunPrice && scanContainerRef.current) {
+    if (!priceEngineRef.current) {
+      const engineKind: ScanKind = "price";
+      const engine = createScannerEngine("scandit-label", engineKind);
+      priceEngineRef.current = engine;
+      engine.onResult(handlePriceResult);
 
-    if (shouldRunPrice && scanContainerRef.current) {
-      if (!priceEngineRef.current) {
-        const engineKind: ScanKind = "price";
-        const engine = createScannerEngine("scandit-label", engineKind);
-        priceEngineRef.current = engine;
-        engine.onResult(handlePriceResult);
-
-        engine
-          .start({
-            videoElement: scanContainerRef.current as any,
-            kind: engineKind,
-          })
-          .catch((err) => {
-            console.error("Error starting price OCR", err);
-          });
-      }
+      engine
+        .start({
+          containerElement: scanContainerRef.current,
+          kind: engineKind,
+        })
+        .catch((err) => {
+          console.error("Error starting Smart Label price capture", err);
+        });
     }
-
-    if (!shouldRunPrice && priceEngineRef.current) {
-      void priceEngineRef.current.stop();
-      priceEngineRef.current = null;
-    }
-  }, [state.phase, handlePriceResult]);
+  } else if (!shouldRunPrice && priceEngineRef.current) {
+    void priceEngineRef.current.stop();
+    priceEngineRef.current = null;
+  }
+}, [state.phase, handlePriceResult]);
 
   // ---------- Cleanup ----------
 

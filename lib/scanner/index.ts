@@ -6,22 +6,25 @@ import { ScanditLabelPriceEngine } from "./scanditLabelEngine";
 
 export * from "./types";
 
-// Factory to create a scanner engine by name
+/**
+ * Engine factory.
+ *
+ * Right now we only support:
+ *  - "scandit"       → barcode scanning
+ *  - "scandit-label" → Smart Label price capture
+ */
 export function createScannerEngine(
   engineName: EngineName,
-  _kind: ScanKind
+  kind: ScanKind
 ): ScannerEngine {
   switch (engineName) {
     case "scandit": {
-      // Scandit barcode engine (UPCs, etc.)
       return new ScanditBarcodeEngine();
     }
     case "scandit-label": {
-      // Scandit label/price engine (stub for now)
       return new ScanditLabelPriceEngine();
     }
     default: {
-      // Exhaustiveness check: if TypeScript complains, you forgot a case
       const _exhaustive: never = engineName;
       throw new Error(`Unsupported engine: ${_exhaustive}`);
     }
