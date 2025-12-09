@@ -124,6 +124,10 @@ export default function ScanPage() {
 
   const [sheetOpen, setSheetOpen] = useState(false);
 
+  const [priceScanActive, setPriceScanActive] = useState(false);
+  const [priceLockFlash, setPriceLockFlash] = useState(false);
+
+
   const phaseRef = useRef<ScanPhase>(state.phase);
   useEffect(() => {
     phaseRef.current = state.phase;
@@ -158,12 +162,16 @@ const handlePriceResult = useCallback((result: ScanResult) => {
   if (result.kind !== "price") return;
   if (phaseRef.current !== "scanningPrice") return;
 
-  // Smart Label is already high-confidence. Lock immediately.
+  console.log("[ScanPage] Price from Smart Label:", result.value);
+
+  // Lock immediately — Smart Label already does heavy confidence work.
   const value = result.value;
   dispatch({ type: "PRICE_LOCKED", value });
 
-  // Optional: vibrate or whatever you like here; Scandit itself already
-  // played its default feedback in the engine.
+  // Stop the “scanning” animation and flash once to confirm
+  setPriceScanActive(false);
+  setPriceLockFlash(true);
+  window.setTimeout(() => setPriceLockFlash(false), 250);
 }, []);
 
   // ---------- Start barcode scanning (Scandit) ----------
@@ -203,10 +211,13 @@ const handlePriceResult = useCallback((result: ScanResult) => {
   }, [startScanning]);
 
  // ---------- Manage price capture via Scandit Smart Label ----------
+// ---------- Manage price capture via Scandit Smart Label ----------
 useEffect(() => {
   const shouldRunPrice = state.phase === "scanningPrice";
 
   if (shouldRunPrice && scanContainerRef.current) {
+    setPriceScanActive(true);
+
     if (!priceEngineRef.current) {
       const engineKind: ScanKind = "price";
       const engine = createScannerEngine("scandit-label", engineKind);
@@ -220,9 +231,11 @@ useEffect(() => {
         })
         .catch((err) => {
           console.error("Error starting Smart Label price capture", err);
+          setPriceScanActive(false);
         });
     }
   } else if (!shouldRunPrice && priceEngineRef.current) {
+    setPriceScanActive(false);
     void priceEngineRef.current.stop();
     priceEngineRef.current = null;
   }

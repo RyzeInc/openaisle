@@ -155,46 +155,57 @@ export class ScanditLabelPriceEngine implements ScannerEngine {
     await overlay.setViewfinder(viewfinder);
 
     // 6) Listener: convert captured label → ScanResult(kind: "price")
-    const listener: LabelCaptureListener = {
-      didUpdateSession: async (
-        labelCapture: LabelCapture,
-        session: LabelCaptureSession
-      ) => {
-        if (!session.capturedLabels.length) return;
+const listener: LabelCaptureListener = {
+  didUpdateSession: async (
+    labelCapture: LabelCapture,
+    session: LabelCaptureSession
+  ) => {
+    if (!session.capturedLabels.length) return;
 
-        const lastLabel: CapturedLabel =
-          session.capturedLabels[session.capturedLabels.length - 1];
+    const lastLabel: CapturedLabel =
+      session.capturedLabels[session.capturedLabels.length - 1];
 
-        const priceField = lastLabel.fields.find(
-          (f) => f.name === "Total Price"
-        );
+    // 🔍 DEBUG: see what Smart Label is actually returning
+    console.log("[LabelEngine] capturedLabels:", session.capturedLabels);
+    console.log("[LabelEngine] lastLabel fields:", lastLabel.fields);
 
-        const rawText =
-          (priceField as any)?.text?.raw ??
-          (priceField as any)?.text?.formatted ??
-          (priceField as any)?.text ??
-          "";
+    const priceField = lastLabel.fields.find(
+      (f) => f.name === "Total Price"
+    );
 
-        if (!rawText) return;
+    const rawText =
+      (priceField as any)?.text?.raw ??
+      (priceField as any)?.text?.formatted ??
+      (priceField as any)?.text ??
+      "";
 
-        const normalized = normalizePriceText(String(rawText));
-        if (!normalized) return;
+    if (!rawText) {
+      console.log("[LabelEngine] No rawText on price field");
+      return;
+    }
 
-        // Emit unified ScanResult
-        const result: ScanResult = {
-          kind: "price",
-          value: normalized,
-          raw: {
-            label: lastLabel,
-            rawText,
-          },
-          timestamp: Date.now(),
-        };
+    const normalized = normalizePriceText(String(rawText));
+    console.log("[LabelEngine] rawText:", rawText, "normalized:", normalized);
 
-        // Disable mode so we don't re-fire endlessly
-        await labelCapture.setEnabled(false);
+    if (!normalized) return;
+
+    const result: ScanResult = {
+      kind: "price",
+      value: normalized,
+      raw: {
+        label: lastLabel,
+        rawText,
       },
+      timestamp: Date.now(),
     };
+
+    if (this.resultCallback) {
+      this.resultCallback(result);
+    }
+
+    await labelCapture.setEnabled(false);
+  },
+};
 
     this.listener = listener;
     this.labelCapture.addListener(listener);
