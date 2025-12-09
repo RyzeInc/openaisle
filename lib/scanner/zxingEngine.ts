@@ -1,87 +1,39 @@
 // lib/scanner/zxingEngine.ts
+//
+// Stub implementation of ZXingBarcodeEngine.
+// We no longer use ZXing now that barcode scanning is powered by Scandit,
+// but this class is kept so older imports/types still compile.
 
 import type {
-  ScanResult,
   ScannerEngine,
   ScannerStartOptions,
+  ScanResult,
 } from "./types";
-import type { IScannerControls } from "@zxing/browser";
-
-type ZXingModule = typeof import("@zxing/browser");
 
 export class ZXingBarcodeEngine implements ScannerEngine {
-  private zxing: ZXingModule | null = null;
-  private controls: IScannerControls | null = null;
-  private resultHandlers = new Set<(result: ScanResult) => void>();
-  private running = false;
+  private listener: ((result: ScanResult) => void) | null = null;
 
-  private async ensureZXingLoaded(): Promise<ZXingModule> {
-    if (!this.zxing) {
-      this.zxing = await import("@zxing/browser");
-    }
-    return this.zxing;
+  onResult(cb: (result: ScanResult) => void): void {
+    this.listener = cb;
   }
 
-  async start(options: ScannerStartOptions): Promise<void> {
-    const { kind, videoElement } = options;
-
-    if (kind !== "barcode") {
-      // ZXing is barcode-only in this setup; ignore price OCR requests.
-      return;
+  offResult(cb: (result: ScanResult) => void): void {
+    if (this.listener === cb) {
+      this.listener = null;
     }
+  }
 
-    if (this.running) return;
-    this.running = true;
-
-    const zxing = await this.ensureZXingLoaded();
-
-    const reader = new zxing.BrowserMultiFormatReader();
-
-    this.controls = await reader.decodeFromVideoDevice(
-      undefined, // <-- use undefined instead of null to satisfy TS
-      videoElement,
-      (result, error, controls) => {
-        // Save controls so we can stop later even if start() hasn't finished.
-        if (!this.controls && controls) {
-          this.controls = controls;
-        }
-
-        if (result) {
-          const text = result.getText();
-          if (!text) return;
-
-          const scanResult: ScanResult = {
-            kind: "barcode",
-            value: text,
-            raw: result,
-            timestamp: Date.now(),
-          };
-
-          this.resultHandlers.forEach((handler) => handler(scanResult));
-        }
-
-        // Ignore errors in normal flow — user might move camera, etc.
-        void error; // avoid unused variable warnings if you have noUnusedLocals on
-      }
-    );
+  // We don’t actually start any ZXing logic anymore.
+  async start(_options: ScannerStartOptions): Promise<void> {
+    if (process.env.NODE_ENV === "development") {
+      console.warn(
+        "[ZXingBarcodeEngine] start() called, but ZXing is now disabled in favor of Scandit."
+      );
+    }
   }
 
   async stop(): Promise<void> {
-    this.running = false;
-
-    if (this.controls) {
-      this.controls.stop();
-      this.controls = null;
-    }
-
-    return; // satisfies Promise<void>
-  }
-
-  onResult(handler: (result: ScanResult) => void): void {
-    this.resultHandlers.add(handler);
-  }
-
-  offResult(handler: (result: ScanResult) => void): void {
-    this.resultHandlers.delete(handler);
+    // Nothing to clean up in the stub.
+    this.listener = null;
   }
 }
