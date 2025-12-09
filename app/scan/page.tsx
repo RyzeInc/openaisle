@@ -1,8 +1,12 @@
-import dynamic from "next/dynamic";
+export const metadata = {
+  title: "Scan | OpenAisle",
+};
 
-const ScanClient = dynamic(() => import("./ScanClient"), {
-  ssr: false,
-});
+export const viewport = {
+  themeColor: "#000000",
+};
+
+import ScanClient from "./ScanClient";
 
 export default function ScanPage() {
   return <ScanClient />;
