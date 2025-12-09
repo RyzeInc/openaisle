@@ -9,18 +9,16 @@ import {
   RectangularViewfinderStyle,
 } from "@scandit/web-datacapture-core";
 
-import { barcodeCaptureLoader } from "@scandit/web-datacapture-barcode";
-
 import {
+  labelCaptureLoader,
   LabelCapture,
-  LabelCaptureBasicOverlay,
-  LabelCaptureListener,
-  LabelCaptureSession,
   LabelCaptureSettingsBuilder,
   LabelDefinitionBuilder,
   TotalPriceTextBuilder,
-  CapturedLabel,
-  // ❌ remove LabelCaptureFeedback
+  LabelCaptureBasicOverlay,
+  type LabelCaptureListener,
+  type LabelCaptureSession,
+  type CapturedLabel,
 } from "@scandit/web-datacapture-label";
 
 import type {
@@ -32,25 +30,18 @@ import type {
 const SCANDIT_LICENSE_KEY =
   process.env.NEXT_PUBLIC_SCANDIT_LICENSE_KEY || "";
 
-// You can tune this if you self-host the sdc-lib files.
-// For now we'll use "library/engine/" as in the docs, which assumes
-// those files are reachable at /library/engine/ in your built app.
+// Where Scandit’s WASM/engine files live.
+// You should have this folder available under /public/library/engine in your Next app.
 const SCANDIT_LIBRARY_LOCATION = new URL(
   "library/engine/",
   typeof document !== "undefined" ? document.baseURI : "http://localhost"
 ).toString();
 
-/**
- * Extract a price-like string ("3.99", "12.49", "0.99") from whatever
- * text the label returns.
- */
+/** Extract a price-like string ("3.99", "12.49") from arbitrary text. */
 function normalizePriceText(text: string): string | null {
-  // Strip currency symbols and spaces
   const cleaned = text.replace(/[^0-9.,]/g, "").trim();
-
   if (!cleaned) return null;
 
-  // Replace comma with dot if needed, then keep at most two decimals
   const normalized = cleaned.replace(",", ".");
   const match = normalized.match(/\d+(\.\d{1,2})?/);
   return match ? match[0] : null;
@@ -59,7 +50,7 @@ function normalizePriceText(text: string): string | null {
 /**
  * ScanditLabelPriceEngine
  *
- * Uses Smart Label Capture to detect shelf price on a price tag
+ * Uses Scandit Smart Label Capture to detect a "Total Price" field
  * and emits ScanResult with kind: "price".
  */
 export class ScanditLabelPriceEngine implements ScannerEngine {
@@ -90,148 +81,143 @@ export class ScanditLabelPriceEngine implements ScannerEngine {
       );
     }
 
-    this.containerEl = container;
-
     if (!SCANDIT_LICENSE_KEY) {
       throw new Error(
         "[ScanditLabelPriceEngine] NEXT_PUBLIC_SCANDIT_LICENSE_KEY is not set"
       );
     }
 
-    // 1) Create context if needed
+    this.containerEl = container;
+
+    // 1) Create context – THIS is where the DataCaptureWorker is created.
+    //    We pass labelCaptureLoader so the label module (incl. TotalPriceTextBuilder)
+    //    has its worker correctly initialized.
     if (!this.context) {
       this.context = await DataCaptureContext.forLicenseKey(
         SCANDIT_LICENSE_KEY,
         {
           libraryLocation: SCANDIT_LIBRARY_LOCATION,
-          moduleLoaders: [barcodeCaptureLoader()],
+          moduleLoaders: [labelCaptureLoader()],
         }
       );
     }
 
-    // 2) Create DataCaptureView and attach to container
+    // 2) DataCaptureView attached to our container
     if (!this.view) {
       this.view = new DataCaptureView();
       this.view.connectToElement(container);
       await this.view.setContext(this.context);
     }
 
-    // 3) Create camera if needed
+    // 3) Camera setup
     if (!this.camera) {
       this.camera = Camera.pickBestGuess();
       await this.context.setFrameSource(this.camera);
 
       const cameraSettings =
-        await LabelCapture.createRecommendedCameraSettings();
+        LabelCapture.createRecommendedCameraSettings();
       await this.camera.applySettings(cameraSettings);
     }
 
-    // 4) Configure label definition to include a price text
-    const priceLabel = await new LabelDefinitionBuilder()
-      .addTotalPriceText(
-        await new TotalPriceTextBuilder()
-          .isOptional(false)
-          .build("Total Price")
-      )
+    // 4) Build label definition with a "Total Price" field
+    const totalPriceText = await new TotalPriceTextBuilder()
+      .isOptional(false)
+      .build("Total Price");
+
+    const labelDefinition = await new LabelDefinitionBuilder()
+      .addTotalPriceText(totalPriceText)
       .build("OpenAisle Price Label");
 
     const settings = await new LabelCaptureSettingsBuilder()
-      .addLabel(priceLabel)
+      .addLabel(labelDefinition)
       .build();
 
     // 5) Create LabelCapture mode
     this.labelCapture = await LabelCapture.forContext(this.context, settings);
 
-    // Overlay so user sees what’s happening
+    // 6) Basic overlay + viewfinder so user sees what Smart Label is doing
     const overlay = await LabelCaptureBasicOverlay.withLabelCapture(
       this.labelCapture
     );
     await this.view.addOverlay(overlay);
 
-    // Simple square viewfinder
     const viewfinder = new RectangularViewfinder(
       RectangularViewfinderStyle.Square
     );
     await overlay.setViewfinder(viewfinder);
 
-    // 6) Listener: convert captured label → ScanResult(kind: "price")
-const listener: LabelCaptureListener = {
-  didUpdateSession: async (
-    labelCapture: LabelCapture,
-    session: LabelCaptureSession
-  ) => {
-    if (!session.capturedLabels.length) return;
+    // 7) Listener → emit ScanResult(kind: "price")
+    const self = this;
 
-    const lastLabel: CapturedLabel =
-      session.capturedLabels[session.capturedLabels.length - 1];
+    const listener: LabelCaptureListener = {
+      async didUpdateSession(
+        labelCapture: LabelCapture,
+        session: LabelCaptureSession
+      ) {
+        if (!session.capturedLabels.length) return;
 
-    // 🔍 DEBUG: see what Smart Label is actually returning
-    console.log("[LabelEngine] capturedLabels:", session.capturedLabels);
-    console.log("[LabelEngine] lastLabel fields:", lastLabel.fields);
+        const lastLabel: CapturedLabel =
+          session.capturedLabels[session.capturedLabels.length - 1];
 
-    const priceField = lastLabel.fields.find(
-      (f) => f.name === "Total Price"
-    );
+        const priceField = lastLabel.fields.find(
+          (f) => f.name === "Total Price"
+        );
 
-    const rawText =
-      (priceField as any)?.text?.raw ??
-      (priceField as any)?.text?.formatted ??
-      (priceField as any)?.text ??
-      "";
+        const rawText =
+          (priceField as any)?.text?.raw ??
+          (priceField as any)?.text?.formatted ??
+          (priceField as any)?.text ??
+          "";
 
-    if (!rawText) {
-      console.log("[LabelEngine] No rawText on price field");
-      return;
-    }
+        if (!rawText) {
+          console.log("[LabelEngine] No rawText on price field");
+          return;
+        }
 
-    const normalized = normalizePriceText(String(rawText));
-    console.log("[LabelEngine] rawText:", rawText, "normalized:", normalized);
+        const normalized = normalizePriceText(String(rawText));
+        console.log(
+          "[LabelEngine] raw price text:",
+          rawText,
+          "normalized:",
+          normalized
+        );
 
-    if (!normalized) return;
+        if (!normalized) return;
 
-    const result: ScanResult = {
-      kind: "price",
-      value: normalized,
-      raw: {
-        label: lastLabel,
-        rawText,
+        const result: ScanResult = {
+          kind: "price",
+          value: normalized,
+          raw: { label: lastLabel, rawText },
+          timestamp: Date.now(),
+        };
+
+        if (self.resultCallback) {
+          self.resultCallback(result);
+        }
+
+        // Stop Smart Label until the outer state machine restarts us
+        await labelCapture.setEnabled(false);
       },
-      timestamp: Date.now(),
     };
-
-    if (this.resultCallback) {
-      this.resultCallback(result);
-    }
-
-    await labelCapture.setEnabled(false);
-  },
-};
 
     this.listener = listener;
     this.labelCapture.addListener(listener);
 
-    // 7) Turn the camera ON
+    // 8) Start camera + Smart Label mode
     await this.camera.switchToDesiredState(FrameSourceState.On);
     await this.labelCapture.setEnabled(true);
   }
 
   async stop(): Promise<void> {
-    // Disable label mode, but we don't necessarily have to kill camera;
-    // we leave that decision to the barcode engine / outer flow.
+    if (this.labelCapture && this.listener) {
+      this.labelCapture.removeListener(this.listener);
+    }
     if (this.labelCapture) {
-      if (this.listener) {
-        this.labelCapture.removeListener(this.listener);
-      }
       await this.labelCapture.setEnabled(false);
-      this.labelCapture = null;
-      this.listener = null;
     }
 
-    // Optional: if you want to fully stop the camera here too, uncomment:
-    // if (this.camera) {
-    //   await this.camera.switchToDesiredState(FrameSourceState.Off);
-    // }
-
-    // NOTE: we keep context & view alive so re-starts are cheaper
+    this.labelCapture = null;
+    this.listener = null;
+    // we intentionally keep context/view/camera alive
   }
 }

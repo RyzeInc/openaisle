@@ -25,8 +25,8 @@ export function createScannerEngine(
       return new ScanditLabelPriceEngine();
     }
     default: {
-      const _exhaustive: never = engineName;
-      throw new Error(`Unsupported engine: ${_exhaustive}`);
+      const _never: never = engineName;
+      throw new Error(`Unsupported engine: ${_never}`);
     }
   }
 }
