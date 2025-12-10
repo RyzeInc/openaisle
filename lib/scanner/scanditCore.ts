@@ -7,12 +7,9 @@ const SCANDIT_LICENSE_KEY = process.env.NEXT_PUBLIC_SCANDIT_LICENSE_KEY!;
 
 // Guard against SSR – don't touch `document` on the server
 function getLibLocation() {
-  if (typeof document === "undefined") {
-    // This value is never actually used on the server; just needs to be valid-ish.
-    return "/sdc-lib/";
-  }
-  // Adjust this to wherever you’re serving the copied sdc-lib folder
-  return new URL("sdc-lib/", document.baseURI).toString();
+  // In a Next.js app, anything under /public is served from the root.
+  // We copied sdc-lib into public/sdc-lib, so the public URL is "/sdc-lib/".
+  return "/sdc-lib/";
 }
 
 let contextPromise: Promise<DataCaptureContext> | null = null;
