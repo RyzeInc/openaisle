@@ -1,7 +1,7 @@
 // lib/scanner/index.ts
 
 import type { EngineName, ScanKind, ScannerEngine } from "./types";
-import { ScanditBarcodeEngine } from "./scanditEngine";
+import { ScanditBarcodeEngine } from "./scanditBarcodeEngine";
 import { ScanditLabelPriceEngine } from "./scanditLabelEngine";
 
 export * from "./types";
