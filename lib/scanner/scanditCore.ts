@@ -1,50 +1,64 @@
 // lib/scanner/scanditCore.ts
+"use client";
+
 import { DataCaptureContext } from "@scandit/web-datacapture-core";
 import { barcodeCaptureLoader } from "@scandit/web-datacapture-barcode";
 import { labelCaptureLoader } from "@scandit/web-datacapture-label";
 
-const SCANDIT_LICENSE_KEY = process.env.NEXT_PUBLIC_SCANDIT_LICENSE_KEY!;
+const SCANDIT_LICENSE_KEY = process.env.NEXT_PUBLIC_SCANDIT_LICENSE_KEY;
+
 if (!SCANDIT_LICENSE_KEY) {
-  // This will surface VERY clearly in the browser / console if env is misconfigured.
-  // And prevents us from ever returning an "undefined" context.
+  // Fail loudly and clearly if env is missing
   throw new Error(
-    "NEXT_PUBLIC_SCANDIT_LICENSE_KEY is missing. Set it in your env."
+    "NEXT_PUBLIC_SCANDIT_LICENSE_KEY is missing. Set it in your .env.local"
   );
 }
 
-// Guard against SSR – don't touch `document` on the server
-function getLibLocation() {
-  if (typeof document === "undefined") {
-    // This is only used during SSR, but the value must still be a valid-ish string.
+/**
+ * Compute the path where the Scandit engine JS/WASM files live.
+ *
+ * Your repo has them in: public/sdc-lib/...
+ * In Next.js, /public/sdc-lib/... is served at /sdc-lib/...
+ */
+function getLibLocation(): string {
+  if (typeof window === "undefined") {
+    // On the server we don't touch window/document at all.
     return "/sdc-lib/";
   }
 
-  // This must match where you copied the Scandit .js/.wasm files:
-  // public/sdc-lib/...
-  return new URL("sdc-lib/", document.baseURI).toString();
+  return new URL("/sdc-lib/", window.location.origin).toString();
 }
 
+// Singleton context promise – only created once per tab
 let contextPromise: Promise<DataCaptureContext> | null = null;
 
 export function getScanditContext(): Promise<DataCaptureContext> {
   if (!contextPromise) {
-    console.log("[ScanditCore] Creating DataCaptureContext");
+    const libraryLocation = getLibLocation();
+    console.log("[ScanditCore] Using libraryLocation:", libraryLocation);
 
-    contextPromise = DataCaptureContext.forLicenseKey(SCANDIT_LICENSE_KEY, {
-      libraryLocation: getLibLocation(),
-      moduleLoaders: [
-        barcodeCaptureLoader(), // for BarcodeCapture
-        labelCaptureLoader(),   // for LabelCapture
-      ],
-    }).then((ctx) => {
-      console.log("[ScanditCore] DataCaptureContext ready", ctx);
-      return ctx;
-    }).catch((err) => {
-      console.error("[ScanditCore] FAILED to create DataCaptureContext", err);
-      // Very important: don't cache a failed promise as "the" context
-      contextPromise = null;
-      throw err;
-    });
+    contextPromise = DataCaptureContext.forLicenseKey(SCANDIT_LICENSE_KEY!, {
+      libraryLocation,
+      moduleLoaders: [barcodeCaptureLoader(), labelCaptureLoader()],
+    })
+      .then((ctx) => {
+        console.log("[ScanditCore] DataCaptureContext ready", ctx);
+        return ctx;
+      })
+      .catch((err) => {
+        console.error(
+          "[ScanditCore] FAILED to create DataCaptureContext",
+          err
+        );
+        // Don't cache a failed promise
+        contextPromise = null;
+
+        const error =
+          err instanceof Error
+            ? err
+            : new Error("Failed to create DataCaptureContext");
+        throw error;
+      });
   }
 
   return contextPromise;

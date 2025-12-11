@@ -27,71 +27,69 @@ export default function ScanClient() {
 
   const [items, setItems] = useState<TripItem[]>([]);
 
-  // Init Scandit once
-  useEffect(() => {
-    let cancelled = false;
+// Init Scandit once
+useEffect(() => {
+  let cancelled = false;
 
-    async function init() {
-      const container = cameraContainerRef.current;
-      if (!container) {
-        console.error("[ScanClient] camera container not ready yet");
-        return;
-      }
-
-      setIsStarting(true);
-      setError(null);
-
-      try {
-        await getScanditBootstrap(container, {
-          onProductBarcodeScanned: (code) => {
-            if (cancelled) return;
-            setLastBarcode(code);
-            // After barcode → switch to price-label phase
-            setPhase("PRICE_LABEL");
-          },
-          onPriceLabelScanned: ({ unitPrice }) => {
-            if (cancelled) return;
-            setLastPrice(unitPrice);
-
-            setItems((prev) => [
-              {
-                id: `${Date.now()}-${prev.length}`,
-                barcode: lastBarcode,
-                unitPrice: unitPrice,
-                totalPrice: null,
-                createdAt: Date.now(),
-              },
-              ...prev,
-            ]);
-
-            // After capturing a price, go back to barcode mode
-            setPhase("PRODUCT_BARCODE");
-          },
-        });
-      } catch (err: any) {
-        console.error("[ScanClient] Failed to init Scandit", err);
-        if (err && typeof err === "object" && "message" in err) {
-          setError(String(err.message));
-        } else if (typeof err === "string") {
-          setError(err);
-        } else {
-          setError("Failed to initialize scanner – see console logs.");
-        }
-      } finally {
-        if (!cancelled) {
-          setIsStarting(false);
-        }
-      }
+  async function init() {
+    const container = cameraContainerRef.current;
+    if (!container) {
+      console.error("[ScanClient] camera container not ready yet");
+      return;
     }
 
-    init();
+    setIsStarting(true);
+    setError(null);
 
-    return () => {
-      cancelled = true;
-    };
-  }, []);
+    try {
+      await getScanditBootstrap(container, {
+        onProductBarcodeScanned: (code) => {
+          if (cancelled) return;
+          setLastBarcode(code);
+          setPhase("PRICE_LABEL");
+        },
+        onPriceLabelScanned: ({ unitPrice }) => {
+          if (cancelled) return;
+          setLastPrice(unitPrice);
 
+          setItems((prev) => [
+            {
+              id: `${Date.now()}-${prev.length}`,
+              barcode: lastBarcode,
+              unitPrice: unitPrice,
+              totalPrice: null,
+              createdAt: Date.now(),
+            },
+            ...prev,
+          ]);
+
+          setPhase("PRODUCT_BARCODE");
+        },
+      });
+    } catch (err: any) {
+      console.error("[ScanClient] Failed to init Scandit", err);
+      if (err && typeof err === "object" && "message" in err) {
+        setError(String(err.message));
+      } else if (typeof err === "string") {
+        setError(err);
+      } else {
+        setError("Failed to initialize scanner – see console logs.");
+      }
+    } finally {
+      if (!cancelled) {
+        setIsStarting(false);
+      }
+    }
+  }
+
+  init();
+
+  return () => {
+    cancelled = true;
+  };
+}, []); // <— must be [] here
   // Keep Scandit phase in sync with React state
+  
   useEffect(() => {
     async function syncPhase() {
       const container = cameraContainerRef.current;
