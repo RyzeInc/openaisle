@@ -203,72 +203,76 @@ export default function ScanClient() {
     return "Ready to start scanner";
   })();
 
-  return (
-    <div className="flex flex-col h-[100svh] bg-black text-white">
-      {/* Camera region */}
+return (
+  <div className="flex flex-col h-[100svh] bg-black text-white">
+    {/* Camera wrapper */}
+    <div className="relative flex-1 bg-black">
+      {/* Scandit container – React does NOT put children inside this */}
       <div
         ref={cameraContainerRef}
-        className="relative flex-1 bg-black"
-      >
-        {!isRunning && (
-          <div className="absolute inset-0 flex items-center justify-center text-sm text-gray-300">
-            {statusText}
-          </div>
-        )}
-      </div>
+        className="absolute inset-0"
+      />
 
-      {/* Bottom control + last results */}
-      <div className="border-t border-zinc-800 bg-zinc-900 p-3 space-y-2">
-        <div className="flex justify-between text-xs text-gray-300">
-          <div>
-            <div className="font-semibold text-[11px] uppercase tracking-wide text-gray-400">
-              Last barcode
-            </div>
-            <div className="text-sm">
-              {lastBarcode ?? <span className="text-gray-500">—</span>}
-            </div>
-          </div>
-          <div className="text-right">
-            <div className="font-semibold text-[11px] uppercase tracking-wide text-gray-400">
-              Last unit price
-            </div>
-            <div className="text-sm">
-              {lastPrice ?? <span className="text-gray-500">—</span>}
-            </div>
-          </div>
+      {/* Status overlay lives in a sibling, not inside Scandit’s element */}
+      {!isRunning && (
+        <div className="absolute inset-0 flex items-center justify-center text-sm text-gray-300 pointer-events-none">
+          {statusText}
         </div>
-
-        <div className="flex gap-2">
-          <button
-            type="button"
-            onClick={startBarcode}
-            className={`flex-1 rounded-full px-3 py-2 text-sm font-medium border ${
-              mode === "barcode"
-                ? "bg-emerald-500 border-emerald-500 text-black"
-                : "bg-zinc-800 border-zinc-700 text-gray-100"
-            }`}
-          >
-            Barcode
-          </button>
-          <button
-            type="button"
-            onClick={startLabel}
-            className={`flex-1 rounded-full px-3 py-2 text-sm font-medium border ${
-              mode === "label"
-                ? "bg-amber-400 border-amber-400 text-black"
-                : "bg-zinc-800 border-zinc-700 text-gray-100"
-            }`}
-          >
-            Label price
-          </button>
-        </div>
-
-        {error && (
-          <p className="text-xs text-red-400 mt-1">
-            {error}
-          </p>
-        )}
-      </div>
+      )}
     </div>
-  );
+
+    {/* Bottom control + last results */}
+    <div className="border-t border-zinc-800 bg-zinc-900 p-3 space-y-2">
+      <div className="flex justify-between text-xs text-gray-300">
+        <div>
+          <div className="font-semibold text-[11px] uppercase tracking-wide text-gray-400">
+            Last barcode
+          </div>
+          <div className="text-sm">
+            {lastBarcode ?? <span className="text-gray-500">—</span>}
+          </div>
+        </div>
+        <div className="text-right">
+          <div className="font-semibold text-[11px] uppercase tracking-wide text-gray-400">
+            Last unit price
+          </div>
+          <div className="text-sm">
+            {lastPrice ?? <span className="text-gray-500">—</span>}
+          </div>
+        </div>
+      </div>
+
+      <div className="flex gap-2">
+        <button
+          type="button"
+          onClick={startBarcode}
+          className={`flex-1 rounded-full px-3 py-2 text-sm font-medium border ${
+            mode === "barcode"
+              ? "bg-emerald-500 border-emerald-500 text-black"
+              : "bg-zinc-800 border-zinc-700 text-gray-100"
+          }`}
+        >
+          Barcode
+        </button>
+        <button
+          type="button"
+          onClick={startLabel}
+          className={`flex-1 rounded-full px-3 py-2 text-sm font-medium border ${
+            mode === "label"
+              ? "bg-amber-400 border-amber-400 text-black"
+              : "bg-zinc-800 border-zinc-700 text-gray-100"
+          }`}
+        >
+          Label price
+        </button>
+      </div>
+
+      {error && (
+        <p className="text-xs text-red-400 mt-1">
+          {error}
+        </p>
+      )}
+    </div>
+  </div>
+);
 }
