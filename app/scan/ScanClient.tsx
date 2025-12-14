@@ -47,27 +47,29 @@ export default function ScanClient() {
           onLabelCaptured: (data: ParsedLabelData) => {
             if (cancelled) return;
 
+            // Phase 1: treat scan as "product barcode"
             if (phase === "PRODUCT_BARCODE") {
-              // Treat this as the product scan step
               setLastBarcode(data.productCode);
               setPhase("PRICE_LABEL");
-            } else {
-              // PRICE_LABEL phase – treat this as the shelf price label
-              setLastUnitPrice(data.unitPrice);
-
-              setItems((prev) => [
-                {
-                  id: `${Date.now()}-${prev.length}`,
-                  barcode: lastBarcode ?? data.productCode,
-                  unitPrice: data.unitPrice,
-                  totalPrice: data.totalPrice,
-                  createdAt: Date.now(),
-                },
-                ...prev,
-              ]);
-
-              setPhase("PRODUCT_BARCODE");
+              return;
             }
+
+            // Phase 2: treat scan as "price label"
+            setLastUnitPrice(data.unitPrice);
+
+            setItems((prev) => [
+              {
+                id: `${Date.now()}-${prev.length}`,
+                barcode: lastBarcode ?? data.productCode,
+                unitPrice: data.unitPrice,
+                totalPrice: data.totalPrice,
+                createdAt: Date.now(),
+              },
+              ...prev,
+            ]);
+
+            // Go back to product phase for the next item
+            setPhase("PRODUCT_BARCODE");
           },
         });
       } catch (err: any) {
@@ -113,14 +115,16 @@ export default function ScanClient() {
   }, [phase]);
 
   const statusText =
-    isStarting
-      ? "Starting camera..."
-      : phase === "PRODUCT_BARCODE"
-        ? "Point at the product barcode"
-        : "Now point at the shelf price label";
+    error
+      ? error
+      : isStarting
+        ? "Starting camera…"
+        : phase === "PRODUCT_BARCODE"
+          ? "Step 1: Center the product barcode in the frame"
+          : "Step 2: Center the shelf price label in the frame";
 
   return (
-    <div className="flex flex-col h-full bg-black text-white">
+    <div className="flex flex-col min-h-screen bg-black text-white">
       {/* Top bar */}
       <header className="p-3 border-b border-zinc-800 flex items-center justify-between">
         <span className="font-semibold text-sm">Scan</span>
@@ -148,17 +152,25 @@ export default function ScanClient() {
         </div>
       </header>
 
-      {/* Camera view */}
-      <div className="relative flex-1 bg-black">
-        <div
-          ref={cameraContainerRef}
-          className="absolute inset-0 overflow-hidden"
-        />
+      {/* Camera view area */}
+      <div className="flex-1 flex items-center justify-center bg-black">
+        <div className="relative w-full max-w-md aspect-[9/16] bg-black">
+          {/* Scandit attaches its canvas into this container */}
+          <div
+            ref={cameraContainerRef}
+            className="absolute inset-0 overflow-hidden"
+          />
 
-        {/* Status overlay */}
-        <div className="absolute inset-0 flex items-end justify-center pb-8 pointer-events-none">
-          <div className="bg-black/60 text-xs px-3 py-1 rounded-full text-gray-100">
-            {statusText}
+          {/* Custom viewfinder overlay */}
+          <div className="pointer-events-none absolute inset-0 flex items-center justify-center">
+            <div className="w-3/4 h-1/3 border-2 border-emerald-400 rounded-xl shadow-[0_0_20px_rgba(16,185,129,0.7)]" />
+          </div>
+
+          {/* Status text overlay */}
+          <div className="pointer-events-none absolute inset-x-0 bottom-6 flex justify-center px-4">
+            <div className="bg-black/70 text-xs px-3 py-2 rounded-full text-gray-100 text-center">
+              {statusText}
+            </div>
           </div>
         </div>
       </div>
@@ -217,12 +229,6 @@ export default function ScanClient() {
             </ul>
           )}
         </div>
-
-        {error && (
-          <p className="text-xs text-red-400 mt-1">
-            {error}
-          </p>
-        )}
       </section>
     </div>
   );
