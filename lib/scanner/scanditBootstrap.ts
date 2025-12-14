@@ -21,6 +21,8 @@ import {
 } from "@scandit/web-datacapture-label";
 
 import { getScanditContext } from "./scanditCore";
+import { Symbology } from "@scandit/web-datacapture-barcode";
+
 
 export type ScanPhase = "PRODUCT_BARCODE" | "PRICE_LABEL";
 
@@ -73,11 +75,15 @@ export async function getScanditBootstrap(
     await camera.switchToDesiredState(FrameSourceState.On);
     console.log("[ScanditBootstrap] camera ON");
 
-    // 3) LabelCapture – one mode for everything (barcode + price text)
+    // 3) LabelCapture – definitions for product-only + shelf label
+
+    // Barcode field – explicitly request UPC/EAN style codes
     const productBarcodeField = await new CustomBarcodeBuilder()
-      .isOptional(true) // allow labels without barcode (e.g., some shelf tags)
+      .setSymbology(Symbology.EAN13UPCA)  // <-- UPC-A + EAN-13
+      .isOptional(false)
       .build("ProductBarcode");
 
+    // We’ll reuse this field in both definitions
     const unitPriceField = await new UnitPriceTextBuilder()
       .isOptional(true)
       .build("UnitPrice");
@@ -86,51 +92,75 @@ export async function getScanditBootstrap(
       .isOptional(true)
       .build("TotalPrice");
 
-    const labelDefinition = await new LabelDefinitionBuilder()
+    // 1) Product-only “label”: essentially “any UPC/EAN barcode”
+    const productOnlyLabelDef = await new LabelDefinitionBuilder()
       .addCustomBarcode(productBarcodeField)
+      .build("ProductBarcodeOnly");
+
+    // 2) Shelf label: barcode + price fields
+    const shelfLabelDef = await new LabelDefinitionBuilder()
+      .addCustomBarcode(
+        // same field, but we allow it to be optional *on the shelf label*
+        await new CustomBarcodeBuilder()
+          .setSymbology(Symbology.EAN13UPCA)
+          .isOptional(true)
+          .build("ProductBarcode")
+      )
       .addUnitPriceText(unitPriceField)
       .addTotalPriceText(totalPriceField)
-      .build("GroceryLabel");
+      .build("ShelfPriceLabel");
 
+    // Settings include both label layouts
     const labelSettings = await new LabelCaptureSettingsBuilder()
-      .addLabel(labelDefinition)
+      .addLabel(productOnlyLabelDef)
+      .addLabel(shelfLabelDef)
       .build();
 
     const labelCapture = await LabelCapture.forContext(context, labelSettings);
 
-    const labelListener: LabelCaptureListener = {
-      didUpdateSession: (_mode: LabelCapture, session: LabelCaptureSession) => {
-        if (!session.capturedLabels.length) return;
+      const labelListener: LabelCaptureListener = {
+        didUpdateSession: (_mode: LabelCapture, session: LabelCaptureSession) => {
+          if (!session.capturedLabels.length) return;
 
-        const captured: CapturedLabel = session.capturedLabels[0];
+          const captured: CapturedLabel = session.capturedLabels[0];
 
-        const barcodeField = captured.fields.find(
-          (f) => f.name === "ProductBarcode"
-        );
-        const unitField = captured.fields.find(
-          (f) => f.name === "UnitPrice"
-        );
-        const totalField = captured.fields.find(
-          (f) => f.name === "TotalPrice"
-        );
+          console.log(
+            "[ScanditBootstrap] RAW captured fields:",
+            captured.fields.map((f) => ({
+              name: f.name,
+              text: f.text,
+              hasBarcode: !!f.barcode,
+              barcodeData: f.barcode?.data ?? null,
+            }))
+          );
 
-        const productCode = barcodeField?.barcode?.data ?? null;
-        const unitPrice = unitField?.text ?? null;
-        const totalPrice = totalField?.text ?? null;
+          const barcodeField = captured.fields.find(
+            (f) => f.name === "ProductBarcode"
+          );
+          const unitField = captured.fields.find(
+            (f) => f.name === "UnitPrice"
+          );
+          const totalField = captured.fields.find(
+            (f) => f.name === "TotalPrice"
+          );
 
-        console.log("[ScanditBootstrap] label captured", {
-          productCode,
-          unitPrice,
-          totalPrice,
-        });
+          const productCode = barcodeField?.barcode?.data ?? null;
+          const unitPrice = unitField?.text ?? null;
+          const totalPrice = totalField?.text ?? null;
 
-        onLabelCaptured({
-          productCode,
-          unitPrice,
-          totalPrice,
-        });
-      },
-    };
+          console.log("[ScanditBootstrap] parsed label data", {
+            productCode,
+            unitPrice,
+            totalPrice,
+          });
+
+          onLabelCaptured({
+            productCode,
+            unitPrice,
+            totalPrice,
+          });
+        },
+      };
 
     labelCapture.addListener(labelListener);
 

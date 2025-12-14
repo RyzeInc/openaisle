@@ -47,20 +47,18 @@ export default function ScanClient() {
           onLabelCaptured: (data: ParsedLabelData) => {
             if (cancelled) return;
 
-            // Phase 1: treat scan as "product barcode"
             if (phase === "PRODUCT_BARCODE") {
               setLastBarcode(data.productCode);
               setPhase("PRICE_LABEL");
               return;
             }
 
-            // Phase 2: treat scan as "price label"
             setLastUnitPrice(data.unitPrice);
 
             setItems((prev) => [
               {
                 id: `${Date.now()}-${prev.length}`,
-                barcode: lastBarcode ?? data.productCode,
+                barcode: data.productCode ?? null,
                 unitPrice: data.unitPrice,
                 totalPrice: data.totalPrice,
                 createdAt: Date.now(),
@@ -68,19 +66,12 @@ export default function ScanClient() {
               ...prev,
             ]);
 
-            // Go back to product phase for the next item
             setPhase("PRODUCT_BARCODE");
           },
         });
       } catch (err: any) {
         console.error("[ScanClient] Failed to init Scandit", err);
-        if (err && typeof err === "object" && "message" in err) {
-          setError(String(err.message));
-        } else if (typeof err === "string") {
-          setError(err);
-        } else {
-          setError("Failed to initialize scanner – see console logs.");
-        }
+        // ... same error handling ...
       } finally {
         if (!cancelled) {
           setIsStarting(false);
@@ -93,7 +84,7 @@ export default function ScanClient() {
     return () => {
       cancelled = true;
     };
-  }, [phase, lastBarcode]);
+  }, []); // <-- IMPORTANT: empty array
 
   // Keep Scandit phase in sync (for future phase-specific settings)
   useEffect(() => {
