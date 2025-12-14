@@ -5,6 +5,7 @@ import React, { useEffect, useRef, useState } from "react";
 import {
   getScanditBootstrap,
   type ScanPhase,
+  type ParsedLabelData,
 } from "@/lib/scanner/scanditBootstrap";
 
 type TripItem = {
@@ -23,73 +24,76 @@ export default function ScanClient() {
   const [error, setError] = useState<string | null>(null);
 
   const [lastBarcode, setLastBarcode] = useState<string | null>(null);
-  const [lastPrice, setLastPrice] = useState<string | null>(null);
+  const [lastUnitPrice, setLastUnitPrice] = useState<string | null>(null);
 
   const [items, setItems] = useState<TripItem[]>([]);
 
-// Init Scandit once
-useEffect(() => {
-  let cancelled = false;
+  // Init Scandit once
+  useEffect(() => {
+    let cancelled = false;
 
-  async function init() {
-    const container = cameraContainerRef.current;
-    if (!container) {
-      console.error("[ScanClient] camera container not ready yet");
-      return;
+    async function init() {
+      const container = cameraContainerRef.current;
+      if (!container) {
+        console.error("[ScanClient] camera container not ready yet");
+        return;
+      }
+
+      setIsStarting(true);
+      setError(null);
+
+      try {
+        await getScanditBootstrap(container, {
+          onLabelCaptured: (data: ParsedLabelData) => {
+            if (cancelled) return;
+
+            if (phase === "PRODUCT_BARCODE") {
+              // Treat this as the product scan step
+              setLastBarcode(data.productCode);
+              setPhase("PRICE_LABEL");
+            } else {
+              // PRICE_LABEL phase – treat this as the shelf price label
+              setLastUnitPrice(data.unitPrice);
+
+              setItems((prev) => [
+                {
+                  id: `${Date.now()}-${prev.length}`,
+                  barcode: lastBarcode ?? data.productCode,
+                  unitPrice: data.unitPrice,
+                  totalPrice: data.totalPrice,
+                  createdAt: Date.now(),
+                },
+                ...prev,
+              ]);
+
+              setPhase("PRODUCT_BARCODE");
+            }
+          },
+        });
+      } catch (err: any) {
+        console.error("[ScanClient] Failed to init Scandit", err);
+        if (err && typeof err === "object" && "message" in err) {
+          setError(String(err.message));
+        } else if (typeof err === "string") {
+          setError(err);
+        } else {
+          setError("Failed to initialize scanner – see console logs.");
+        }
+      } finally {
+        if (!cancelled) {
+          setIsStarting(false);
+        }
+      }
     }
 
-    setIsStarting(true);
-    setError(null);
+    init();
 
-    try {
-      await getScanditBootstrap(container, {
-        onProductBarcodeScanned: (code) => {
-          if (cancelled) return;
-          setLastBarcode(code);
-          setPhase("PRICE_LABEL");
-        },
-        onPriceLabelScanned: ({ unitPrice }) => {
-          if (cancelled) return;
-          setLastPrice(unitPrice);
+    return () => {
+      cancelled = true;
+    };
+  }, [phase, lastBarcode]);
 
-          setItems((prev) => [
-            {
-              id: `${Date.now()}-${prev.length}`,
-              barcode: lastBarcode,
-              unitPrice: unitPrice,
-              totalPrice: null,
-              createdAt: Date.now(),
-            },
-            ...prev,
-          ]);
-
-          setPhase("PRODUCT_BARCODE");
-        },
-      });
-    } catch (err: any) {
-      console.error("[ScanClient] Failed to init Scandit", err);
-      if (err && typeof err === "object" && "message" in err) {
-        setError(String(err.message));
-      } else if (typeof err === "string") {
-        setError(err);
-      } else {
-        setError("Failed to initialize scanner – see console logs.");
-      }
-    } finally {
-      if (!cancelled) {
-        setIsStarting(false);
-      }
-    }
-  }
-
-  init();
-
-  return () => {
-    cancelled = true;
-  };
-}, []); // <— must be [] here
-  // Keep Scandit phase in sync with React state
-  
+  // Keep Scandit phase in sync (for future phase-specific settings)
   useEffect(() => {
     async function syncPhase() {
       const container = cameraContainerRef.current;
@@ -97,9 +101,7 @@ useEffect(() => {
 
       try {
         const boot = await getScanditBootstrap(container, {
-          // No-op callbacks here; real callbacks were attached during init()
-          onProductBarcodeScanned: () => {},
-          onPriceLabelScanned: () => {},
+          onLabelCaptured: () => {},
         });
         await boot.setPhase(phase);
       } catch (e) {
@@ -177,12 +179,12 @@ useEffect(() => {
               Last unit price
             </div>
             <div className="text-sm">
-              {lastPrice ?? <span className="text-gray-500">—</span>}
+              {lastUnitPrice ?? <span className="text-gray-500">—</span>}
             </div>
           </div>
         </div>
 
-        {/* Trip items list (local only for now) */}
+        {/* Trip items list */}
         <div className="mt-2 max-h-40 overflow-y-auto text-xs">
           {items.length === 0 ? (
             <p className="text-gray-500">

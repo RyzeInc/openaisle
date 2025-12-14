@@ -4,23 +4,17 @@
 import {
   DataCaptureView,
   Camera,
+  CameraSettings,
   FrameSourceState,
 } from "@scandit/web-datacapture-core";
-import {
-  BarcodeCapture,
-  BarcodeCaptureSettings,
-  BarcodeCaptureOverlay,
-  Symbology,
-  type BarcodeCaptureListener,
-  type BarcodeCaptureSession,
-  type Barcode,
-} from "@scandit/web-datacapture-barcode";
 import {
   LabelCapture,
   LabelCaptureBasicOverlay,
   LabelCaptureSettingsBuilder,
   LabelDefinitionBuilder,
+  CustomBarcodeBuilder,
   UnitPriceTextBuilder,
+  TotalPriceTextBuilder,
   type LabelCaptureSession,
   type LabelCaptureListener,
   type CapturedLabel,
@@ -30,34 +24,31 @@ import { getScanditContext } from "./scanditCore";
 
 export type ScanPhase = "PRODUCT_BARCODE" | "PRICE_LABEL";
 
+export interface ParsedLabelData {
+  productCode: string | null;
+  unitPrice: string | null;
+  totalPrice: string | null;
+}
+
 export interface ScanditBootstrap {
   view: DataCaptureView;
   camera: Camera;
-  barcodeCapture: BarcodeCapture;
   labelCapture: LabelCapture;
   setPhase: (phase: ScanPhase) => Promise<void>;
 }
 
-// singleton per browser tab
 let bootstrapPromise: Promise<ScanditBootstrap> | null = null;
 
 export async function getScanditBootstrap(
   container: HTMLElement,
   {
-    onProductBarcodeScanned,
-    onPriceLabelScanned,
+    onLabelCaptured,
   }: {
-    onProductBarcodeScanned: (code: string) => void;
-    onPriceLabelScanned: (data: {
-      productCode: string | null;
-      unitPrice: string | null;
-      totalPrice: string | null;
-    }) => void;
+    onLabelCaptured: (data: ParsedLabelData) => void;
   }
 ): Promise<ScanditBootstrap> {
   if (bootstrapPromise) {
     const boot = await bootstrapPromise;
-    // make sure view is attached to the latest container
     boot.view.connectToElement(container);
     return boot;
   }
@@ -66,7 +57,7 @@ export async function getScanditBootstrap(
     const context = await getScanditContext();
     console.log("[ScanditBootstrap] got shared context", context);
 
-    // 1) View (Web SDK: construct, then setContext)
+    // 1) View
     const view = new DataCaptureView();
     view.connectToElement(container);
     await view.setContext(context);
@@ -74,54 +65,32 @@ export async function getScanditBootstrap(
 
     // 2) Camera
     const camera = Camera.pickBestGuess();
-    const barcodeCameraSettings = BarcodeCapture.recommendedCameraSettings;
-    await camera.applySettings(barcodeCameraSettings);
     await context.setFrameSource(camera);
+
+    const cameraSettings = new CameraSettings();
+    await camera.applySettings(cameraSettings);
+
     await camera.switchToDesiredState(FrameSourceState.On);
     console.log("[ScanditBootstrap] camera ON");
 
-    // 3) BarcodeCapture mode
-    const barcodeSettings = new BarcodeCaptureSettings();
-    barcodeSettings.enableSymbologies([
-      Symbology.EAN13UPCA,
-      Symbology.Code128,
-      Symbology.Code39,
-      Symbology.QR,
-    ]);
+    // 3) LabelCapture – one mode for everything (barcode + price text)
+    const productBarcodeField = await new CustomBarcodeBuilder()
+      .isOptional(true) // allow labels without barcode (e.g., some shelf tags)
+      .build("ProductBarcode");
 
-    const barcodeCapture = await BarcodeCapture.forContext(
-      context,
-      barcodeSettings
-    );
-
-    const barcodeListener: BarcodeCaptureListener = {
-      didScan: (_mode, session: BarcodeCaptureSession) => {
-        const newlyRecognized: Barcode | null = session.newlyRecognizedBarcode;
-        if (!newlyRecognized) return;
-
-        const code = newlyRecognized.data ?? "";
-        if (!code) return;
-
-        console.log("[ScanditBootstrap] barcode scanned", code);
-        onProductBarcodeScanned(code);
-      },
-    };
-    barcodeCapture.addListener(barcodeListener);
-
-    const barcodeOverlay = await BarcodeCaptureOverlay.withBarcodeCaptureForView(
-      barcodeCapture,
-      view
-    );
-    console.log("[ScanditBootstrap] barcode overlay", barcodeOverlay);
-
-    // 4) LabelCapture (price labels)
-    const unitPrice = await new UnitPriceTextBuilder()
-      .isOptional(false)
+    const unitPriceField = await new UnitPriceTextBuilder()
+      .isOptional(true)
       .build("UnitPrice");
 
+    const totalPriceField = await new TotalPriceTextBuilder()
+      .isOptional(true)
+      .build("TotalPrice");
+
     const labelDefinition = await new LabelDefinitionBuilder()
-      .addUnitPriceText(unitPrice)
-      .build("PriceLabel");
+      .addCustomBarcode(productBarcodeField)
+      .addUnitPriceText(unitPriceField)
+      .addTotalPriceText(totalPriceField)
+      .build("GroceryLabel");
 
     const labelSettings = await new LabelCaptureSettingsBuilder()
       .addLabel(labelDefinition)
@@ -132,20 +101,33 @@ export async function getScanditBootstrap(
     const labelListener: LabelCaptureListener = {
       didUpdateSession: (_mode: LabelCapture, session: LabelCaptureSession) => {
         if (!session.capturedLabels.length) return;
+
         const captured: CapturedLabel = session.capturedLabels[0];
 
+        const barcodeField = captured.fields.find(
+          (f) => f.name === "ProductBarcode"
+        );
         const unitField = captured.fields.find(
           (f) => f.name === "UnitPrice"
         );
+        const totalField = captured.fields.find(
+          (f) => f.name === "TotalPrice"
+        );
 
-        const unitPriceText = unitField?.text ?? null;
+        const productCode = barcodeField?.barcode?.data ?? null;
+        const unitPrice = unitField?.text ?? null;
+        const totalPrice = totalField?.text ?? null;
 
-        console.log("[ScanditBootstrap] label captured", captured);
+        console.log("[ScanditBootstrap] label captured", {
+          productCode,
+          unitPrice,
+          totalPrice,
+        });
 
-        onPriceLabelScanned({
-          productCode: null, // extend later when you add label barcodes
-          unitPrice: unitPriceText,
-          totalPrice: null,
+        onLabelCaptured({
+          productCode,
+          unitPrice,
+          totalPrice,
         });
       },
     };
@@ -159,24 +141,22 @@ export async function getScanditBootstrap(
       );
     console.log("[ScanditBootstrap] label overlay", labelOverlay);
 
-    // Initial state: only barcode enabled
-    await barcodeCapture.setEnabled(true);
-    await labelCapture.setEnabled(false);
+    // Always enabled – we let the React UI decide "phase"
+    await labelCapture.setEnabled(true);
 
     let currentPhase: ScanPhase = "PRODUCT_BARCODE";
 
     async function setPhase(phase: ScanPhase) {
       currentPhase = phase;
       console.log("[ScanditBootstrap] setPhase", phase);
-
-      await barcodeCapture.setEnabled(phase === "PRODUCT_BARCODE");
-      await labelCapture.setEnabled(phase === "PRICE_LABEL");
+      // For now, phase is only used by UI – label settings stay the same.
+      // Later, we can vary settings per phase if needed.
+      return;
     }
 
     return {
       view,
       camera,
-      barcodeCapture,
       labelCapture,
       setPhase,
     };
