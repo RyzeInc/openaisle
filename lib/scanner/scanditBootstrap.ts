@@ -39,16 +39,23 @@ export interface ScanditBootstrap {
   setPhase: (phase: ScanPhase) => Promise<void>;
 }
 
-// singleton per browser tab
 let bootstrapPromise: Promise<ScanditBootstrap> | null = null;
+
+function extractFields(captured: any) {
+  const barcodeField = captured.fields?.find((f: any) => f.name === "ProductBarcode");
+  const unitField = captured.fields?.find((f: any) => f.name === "UnitPrice");
+  const totalField = captured.fields?.find((f: any) => f.name === "TotalPrice");
+
+  return {
+    productCode: barcodeField?.barcode?.data ?? null,
+    unitPrice: unitField?.text ?? null,
+    totalPrice: totalField?.text ?? null,
+  };
+}
 
 export async function getScanditBootstrap(
   container: HTMLElement,
-  {
-    onLabelCaptured,
-  }: {
-    onLabelCaptured: (data: ParsedLabelData) => void;
-  }
+  { onLabelCaptured }: { onLabelCaptured: (data: ParsedLabelData) => void }
 ): Promise<ScanditBootstrap> {
   if (bootstrapPromise) {
     const boot = await bootstrapPromise;
@@ -76,9 +83,10 @@ export async function getScanditBootstrap(
     await camera.switchToDesiredState(FrameSourceState.On);
     console.log("[ScanditBootstrap] camera ON");
 
-    // 3) LabelCapture – two definitions:
-    //    A) Product barcode only (UPC/EAN)
-    //    B) Shelf label price (TotalPrice required; UnitPrice optional; barcode optional)
+    // 3) LabelCapture definitions
+    // We keep BOTH definitions, but we do NOT make “price” required.
+    // We enforce the step behavior in the listener instead.
+
     const productBarcodeRequired = await new CustomBarcodeBuilder()
       .setSymbology(Symbology.EAN13UPCA) // UPC-A + EAN-13
       .isOptional(false)
@@ -89,22 +97,20 @@ export async function getScanditBootstrap(
       .isOptional(true)
       .build("ProductBarcode");
 
-    const totalPriceField = await new TotalPriceTextBuilder()
-      .isOptional(false) // we want price text from shelf label; total is the most reliable
-      .build("TotalPrice");
-
     const unitPriceField = await new UnitPriceTextBuilder()
-      .isOptional(true) // unit is often missing/format varies
+      .isOptional(true)
       .build("UnitPrice");
 
-    // A) Product-only (barcode)
+    const totalPriceField = await new TotalPriceTextBuilder()
+      .isOptional(true) // IMPORTANT: optional here; we'll require it in PRICE_LABEL phase logic
+      .build("TotalPrice");
+
     const productOnlyLabelDef = await new LabelDefinitionBuilder()
       .addCustomBarcode(productBarcodeRequired)
       .build("ProductBarcodeOnly");
 
-    // B) Shelf price label (price text; barcode optional)
     const shelfLabelDef = await new LabelDefinitionBuilder()
-      .addCustomBarcode(productBarcodeOptional)
+      .addCustomBarcode(productBarcodeOptional) // shelf tags may or may not have a readable barcode
       .addTotalPriceText(totalPriceField)
       .addUnitPriceText(unitPriceField)
       .build("ShelfPriceLabel");
@@ -116,61 +122,59 @@ export async function getScanditBootstrap(
 
     const labelCapture = await LabelCapture.forContext(context, labelSettings);
 
-    // Phase is enforced in our listener (not by Scandit)
+    // Phase enforcement happens here
     let currentPhase: ScanPhase = "PRODUCT_BARCODE";
 
     const labelListener: LabelCaptureListener = {
       didUpdateSession: (_mode: LabelCapture, session: LabelCaptureSession) => {
-        if (!session.capturedLabels.length) return;
+        const labels = (session as any).capturedLabels as CapturedLabel[] | undefined;
+        if (!labels || labels.length === 0) return;
 
-        const captured: CapturedLabel = session.capturedLabels[0];
-
-        // Pull fields
-        const barcodeField = captured.fields.find(
-          (f: any) => f.name === "ProductBarcode"
-        );
-        const totalField = captured.fields.find(
-          (f: any) => f.name === "TotalPrice"
-        );
-        const unitField = captured.fields.find(
-          (f: any) => f.name === "UnitPrice"
-        );
-
-        const productCode = (barcodeField as any)?.barcode?.data ?? null;
-        const totalPrice = (totalField as any)?.text ?? null;
-        const unitPrice = (unitField as any)?.text ?? null;
-
-        // Helpful debug
-        console.log("[LabelCapture] phase:", currentPhase);
+        // Debug: show all labels & what we extracted
         console.log(
-          "[LabelCapture] fields:",
-          captured.fields.map((f: any) => ({
-            name: f.name,
-            text: f.text ?? null,
-            barcode: f.barcode?.data ?? null,
-          }))
+          "[LabelCapture] phase:",
+          currentPhase,
+          "labels:",
+          labels.map((c: any) => {
+            const e = extractFields(c);
+            return {
+              // some SDKs expose labelName/label/name; we log what exists
+              labelName: c.labelName ?? c.label?.name ?? c.label?.identifier ?? null,
+              ...e,
+            };
+          })
         );
-        console.log("[LabelCapture] parsed:", { productCode, totalPrice, unitPrice });
 
-        // Enforce your desired behavior:
-        // 1) PRODUCT_BARCODE phase => ONLY emit productCode (ignore prices)
         if (currentPhase === "PRODUCT_BARCODE") {
-          if (!productCode) return; // don't advance unless we got a barcode
+          // Pick ANY captured label that contains a product barcode
+          const match = labels
+            .map((c: any) => ({ c, e: extractFields(c) }))
+            .find(({ e }) => !!e.productCode);
+
+          if (!match) return;
+
+          // Enforce: product step emits barcode ONLY
           onLabelCaptured({
-            productCode,
+            productCode: match.e.productCode,
             unitPrice: null,
             totalPrice: null,
           });
           return;
         }
 
-        // 2) PRICE_LABEL phase => ONLY emit price text (barcode optional; ignore if no total price)
         if (currentPhase === "PRICE_LABEL") {
-          if (!totalPrice && !unitPrice) return; // require some price signal; total preferred
+          // Pick ANY captured label that contains price text (total preferred; unit okay)
+          const match = labels
+            .map((c: any) => ({ c, e: extractFields(c) }))
+            .find(({ e }) => !!e.totalPrice || !!e.unitPrice);
+
+          if (!match) return;
+
+          // Enforce: shelf step emits price ONLY (ignore barcode by design)
           onLabelCaptured({
-            productCode: null, // IMPORTANT: ignore barcode here by design
-            unitPrice: unitPrice ?? null,
-            totalPrice: totalPrice ?? null,
+            productCode: null,
+            unitPrice: match.e.unitPrice,
+            totalPrice: match.e.totalPrice,
           });
           return;
         }
@@ -178,9 +182,7 @@ export async function getScanditBootstrap(
     };
 
     labelCapture.addListener(labelListener);
-
     await LabelCaptureBasicOverlay.withLabelCaptureForView(labelCapture, view);
-    console.log("[ScanditBootstrap] label overlay ready");
 
     await labelCapture.setEnabled(true);
 
@@ -189,12 +191,7 @@ export async function getScanditBootstrap(
       console.log("[ScanditBootstrap] setPhase", phase);
     }
 
-    return {
-      view,
-      camera,
-      labelCapture,
-      setPhase,
-    };
+    return { view, camera, labelCapture, setPhase };
   })();
 
   return bootstrapPromise;
