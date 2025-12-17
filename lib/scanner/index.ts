@@ -1,32 +1,30 @@
 // lib/scanner/index.ts
 
 import type { EngineName, ScanKind, ScannerEngine } from "./types";
-import { ScanditBarcodeEngine } from "./scanditBarcodeEngine";
-import { ScanditLabelPriceEngine } from "./scanditLabelEngine";
+import { ZXingBarcodeEngine } from "./zxingEngine";
+import { TesseractPriceEngine } from "./tesseractEngine";
+import { ScanditPlaceholderEngine } from "./scanditEngine";
 
 export * from "./types";
 
-/**
- * Engine factory.
- *
- * Right now we only support:
- *  - "scandit"       → barcode scanning
- *  - "scandit-label" → Smart Label price capture
- */
 export function createScannerEngine(
   engineName: EngineName,
   kind: ScanKind
 ): ScannerEngine {
   switch (engineName) {
-    case "scandit": {
-      return new ScanditBarcodeEngine();
+    case "zxing": {
+      return new ZXingBarcodeEngine();
     }
-    case "scandit-label": {
-      return new ScanditLabelPriceEngine();
+    case "tesseract": {
+      return new TesseractPriceEngine();
+    }
+    case "scandit-placeholder": {
+      return new ScanditPlaceholderEngine();
     }
     default: {
-      const _never: never = engineName;
-      throw new Error(`Unsupported engine: ${_never}`);
+      // Exhaustiveness check — if TypeScript complains here, you forgot to handle a new engine.
+      const _exhaustive: never = engineName;
+      throw new Error(`Unsupported engine: ${_exhaustive}`);
     }
   }
 }

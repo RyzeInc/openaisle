@@ -2,49 +2,49 @@
 
 export type ScanKind = "barcode" | "price";
 
-/**
- * Which underlying engine implementation to use.
- * Right now we only use Scandit:
- *  - "scandit"        → barcode capture
- *  - "scandit-label"  → Smart Label price capture
- */
-export type EngineName = "scandit" | "scandit-label";
-
 export interface ScanResult {
   kind: ScanKind;
+  /** Parsed value, e.g. UPC ("012345678905") or price ("3.49") */
   value: string;
-  /**
-   * Engine-specific raw object (Scandit barcode, Scandit label, etc.)
-   */
+  /** Raw library-specific payload (ZXing/Tesseract/Scandit) if you want to inspect it */
   raw?: unknown;
-  /**
-   * When this result was produced (ms since epoch).
-   */
+  /** 0-1 or 0-100 depending on engine; treat as "hint", not gospel */
+  confidence?: number;
+  /** When this result was produced (ms since epoch) */
   timestamp: number;
 }
 
-/**
- * Options passed to ScannerEngine.start().
- *
- * We support both:
- *  - videoElement: for hand-rolled camera streams
- *  - containerElement: for Scandit DataCaptureView
- *
- * Engines just use what they need.
- */
 export interface ScannerStartOptions {
-  videoElement?: HTMLVideoElement | null;
-  containerElement?: HTMLElement | null;
+  /** The <video> element showing the live camera feed */
+  videoElement: HTMLVideoElement;
+  /** What we’re trying to detect on this run */
   kind: ScanKind;
 }
 
 /**
- * Unified scanner engine interface.
+ * Minimal engine interface that all scanners (ZXing, Tesseract, Scandit)
+ * must implement. Your React components & state machine only depend on this.
  */
 export interface ScannerEngine {
+  /** Initialize any internal resources and start scanning frames. */
   start(options: ScannerStartOptions): Promise<void>;
-  stop(): Promise<void>;
 
-  onResult(cb: (result: ScanResult) => void): void;
-  offResult(cb: (result: ScanResult) => void): void;
+  /**
+   * Stop scanning and release resources.
+   * Must be safe to call multiple times.
+   */
+  stop(): void;
+
+  /**
+   * Subscribe to results. Engine calls handler whenever it detects something.
+   * Caller is responsible for debouncing / stabilization / lock-in.
+   */
+  onResult(handler: (result: ScanResult) => void): void;
+
+  /**
+   * Unsubscribe a handler registered with onResult.
+   */
+  offResult(handler: (result: ScanResult) => void): void;
 }
+
+export type EngineName = "zxing" | "tesseract" | "scandit-placeholder";
