@@ -1,10 +1,6 @@
 // lib/scanner/tesseractEngine.ts
 
-import type {
-  ScanResult,
-  ScannerEngine,
-  ScannerStartOptions,
-} from "./types";
+import type { ScanResult, ScannerEngine, ScannerStartOptions } from "./types";
 
 type TesseractModule = typeof import("tesseract.js");
 
@@ -13,6 +9,8 @@ export class TesseractPriceEngine implements ScannerEngine {
   private resultHandlers = new Set<(result: ScanResult) => void>();
   private running = false;
   private intervalId: number | null = null;
+
+  private inFlight = false;
 
   private async ensureTesseractLoaded(): Promise<TesseractModule> {
     if (!this.tesseract) {
@@ -23,12 +21,7 @@ export class TesseractPriceEngine implements ScannerEngine {
 
   async start(options: ScannerStartOptions): Promise<void> {
     const { kind, videoElement } = options;
-
-    if (kind !== "price") {
-      // This engine is only for OCR price extraction.
-      return;
-    }
-
+    if (kind !== "price") return;
     if (this.running) return;
     this.running = true;
 
@@ -36,39 +29,81 @@ export class TesseractPriceEngine implements ScannerEngine {
 
     const canvas = document.createElement("canvas");
     const ctx = canvas.getContext("2d");
-
-    if (!ctx) {
-      throw new Error("Unable to get 2D context for OCR canvas");
-    }
+    if (!ctx) throw new Error("Unable to get 2D context for OCR canvas");
 
     const scanFrame = async () => {
       if (!this.running) return;
-      if (videoElement.readyState < HTMLMediaElement.HAVE_CURRENT_DATA) {
-        return;
+      if (this.inFlight) return;
+
+      if (videoElement.readyState < HTMLMediaElement.HAVE_CURRENT_DATA) return;
+
+      const vw = videoElement.videoWidth;
+      const vh = videoElement.videoHeight;
+      if (!vw || !vh) return;
+
+      const dw = videoElement.clientWidth;
+      const dh = videoElement.clientHeight;
+      if (!dw || !dh) return;
+
+      // ----- ROI matches your viewfinder: w-3/4 max-w-xs (320px) and h-32 (128px) -----
+      const roiDisplayW = Math.min(dw * 0.75, 320);
+      const roiDisplayH = 128;
+      const roiDisplayX = (dw - roiDisplayW) / 2;
+      const roiDisplayY = (dh - roiDisplayH) / 2;
+
+      // ----- Map display ROI -> source video coords (because video is object-cover) -----
+      const scale = Math.max(dw / vw, dh / vh);
+      const drawW = vw * scale;
+      const drawH = vh * scale;
+      const offsetX = (dw - drawW) / 2;
+      const offsetY = (dh - drawH) / 2;
+
+      let srcX = (roiDisplayX - offsetX) / scale;
+      let srcY = (roiDisplayY - offsetY) / scale;
+      let srcW = roiDisplayW / scale;
+      let srcH = roiDisplayH / scale;
+
+      // Clamp to video bounds
+      if (srcX < 0) {
+        srcW += srcX;
+        srcX = 0;
       }
+      if (srcY < 0) {
+        srcH += srcY;
+        srcY = 0;
+      }
+      if (srcX + srcW > vw) srcW = vw - srcX;
+      if (srcY + srcH > vh) srcH = vh - srcY;
 
-      const width = videoElement.videoWidth;
-      const height = videoElement.videoHeight;
+      if (srcW <= 0 || srcH <= 0) return;
 
-      if (!width || !height) return;
+      canvas.width = Math.max(1, Math.floor(srcW));
+      canvas.height = Math.max(1, Math.floor(srcH));
 
-      canvas.width = width;
-      canvas.height = height;
+      ctx.drawImage(
+        videoElement,
+        srcX,
+        srcY,
+        srcW,
+        srcH,
+        0,
+        0,
+        canvas.width,
+        canvas.height,
+      );
 
-      // v0: OCR the full frame. Later we crop to a guide box.
-      ctx.drawImage(videoElement, 0, 0, width, height);
-
+      this.inFlight = true;
       try {
         const result = await tesseract.recognize(canvas, "eng");
 
         const text = result.data.text ?? "";
         const normalized = text.replace(/\s+/g, " ");
 
-        // Simple price pattern: $3.49 or 3.49
-        const match = normalized.match(/\$?\s*(\d+\.\d{2})/);
+        // Match $3.49 / 3.49 / 3,49
+        const match = normalized.match(/\$?\s*(\d+)[\.,](\d{2})/);
 
-        if (match && match[1]) {
-          const value = match[1];
+        if (match) {
+          const value = `${match[1]}.${match[2]}`;
 
           const scanResult: ScanResult = {
             kind: "price",
@@ -82,11 +117,13 @@ export class TesseractPriceEngine implements ScannerEngine {
         }
       } catch (err) {
         console.error("Tesseract OCR error:", err);
+      } finally {
+        this.inFlight = false;
       }
     };
 
-    // Run OCR roughly once per second for v0 (tune later).
-    this.intervalId = window.setInterval(scanFrame, 1000);
+    // Faster than 1s, but safe because we prevent overlap with inFlight
+    this.intervalId = window.setInterval(scanFrame, 500);
   }
 
   stop(): void {
@@ -96,6 +133,8 @@ export class TesseractPriceEngine implements ScannerEngine {
       window.clearInterval(this.intervalId);
       this.intervalId = null;
     }
+
+    this.inFlight = false;
   }
 
   onResult(handler: (result: ScanResult) => void): void {
