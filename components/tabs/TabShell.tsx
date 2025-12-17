@@ -118,7 +118,7 @@ export function TabShell({
   return (
     <TabsContext.Provider value={ctxValue}>
       <div className="relative min-h-dvh">
-        <div className="relative min-h-dvh pb-14">
+        <div className="relative min-h-dvh pb-[calc(56px+env(safe-area-inset-bottom))]">
           <div className="relative min-h-dvh">
             <TabPane id="scan" activeTab={activeTab}>
               {tabs.scan}
