@@ -1,35 +1,35 @@
 "use client";
 
-import React, {
-  useCallback,
-  useEffect,
-  useReducer,
-  useRef,
-  useState,
-} from "react";
+import { useTabs } from "@/components/tabs/TabShell";
+import React, { useCallback, useEffect, useReducer, useRef, useState } from "react";
 
 import { createScannerEngine } from "../../lib/scanner";
-import type {
-  ScanResult,
-  ScannerEngine,
-  ScanKind,
-} from "../../lib/scanner";
+import type { ScanResult, ScannerEngine, ScanKind } from "../../lib/scanner";
 
 import { Button } from "@/components/ui/button";
-import {
-  Card,
-  CardHeader,
-  CardTitle,
-  CardContent,
-  CardFooter,
-} from "@/components/ui/card";
-import {
-  NotebookPen,
-  Search,
-  ScanLine,
-  Store,
-  User,
-} from "lucide-react";
+import { Card, CardHeader, CardTitle, CardContent, CardFooter } from "@/components/ui/card";
+
+// ---------- tiny beep on barcode lock ----------
+function playBeep() {
+  try {
+    const AudioCtx = (window.AudioContext || (window as any).webkitAudioContext) as typeof AudioContext;
+    const ctx = new AudioCtx();
+    const osc = ctx.createOscillator();
+    const gain = ctx.createGain();
+    osc.type = "square";
+    osc.frequency.value = 880;
+    gain.gain.value = 0.03;
+    osc.connect(gain);
+    gain.connect(ctx.destination);
+    osc.start();
+    window.setTimeout(() => {
+      osc.stop();
+      ctx.close().catch(() => {});
+    }, 70);
+  } catch {
+    // ignore
+  }
+}
 
 // ---------- State machine types ----------
 
@@ -51,6 +51,7 @@ type ScanEvent =
   | { type: "BARCODE_LOCKED"; value: string }
   | { type: "PRICE_LOCKED"; value: string }
   | { type: "RESET" }
+  | { type: "BACK" }
   | { type: "CONFIRM" };
 
 const initialState: ScanState = {
@@ -63,32 +64,37 @@ function scanReducer(state: ScanState, event: ScanEvent): ScanState {
   switch (event.type) {
     case "START":
       return { phase: "scanningBarcode", barcode: undefined, price: undefined };
+
     case "BARCODE_LOCKED":
       if (state.phase !== "scanningBarcode") return state;
-      return {
-        phase: "scanningPrice",
-        barcode: event.value,
-        price: state.price,
-      };
+      return { phase: "scanningPrice", barcode: event.value, price: undefined };
+
     case "PRICE_LOCKED":
       if (state.phase !== "scanningPrice") return state;
       return { ...state, phase: "priceLocked", price: event.value };
+
     case "CONFIRM":
       if (state.phase !== "priceLocked") return state;
       return { ...state, phase: "confirm" };
+
+    // Soft reset: go back to barcode phase without reloading the page/SDKs
     case "RESET":
-      return initialState;
+      return { phase: "scanningBarcode", barcode: undefined, price: undefined };
+
+    // Back: “uncapture” barcode and return to barcode phase
+    case "BACK":
+      return { phase: "scanningBarcode", barcode: undefined, price: undefined };
+
     default:
       return state;
   }
 }
 
 // ---------- Stabilization constants ----------
-
-//const BARCODE_STABILITY_MS = 400;
 const PRICE_STABILITY_MS = 200;
 
 export default function ScanTab() {
+  const { activeTab } = useTabs();
   const [state, dispatch] = useReducer(scanReducer, initialState);
 
   const videoRef = useRef<HTMLVideoElement | null>(null);
@@ -130,62 +136,57 @@ export default function ScanTab() {
 
   // ---------- Result handlers ----------
 
-const handleBarcodeResult = useCallback((result: ScanResult) => {
-  if (result.kind !== "barcode") return;
-  if (phaseRef.current !== "scanningBarcode") return;
+  const handleBarcodeResult = useCallback((result: ScanResult) => {
+    if (result.kind !== "barcode") return;
+    if (phaseRef.current !== "scanningBarcode") return;
 
-  const value = result.value;
+    const value = result.value;
 
-  // Debug log so we know ZXing is actually firing
-  console.log("ZXing barcode result:", value, result);
+    setLiveBarcode(value);
 
-  setLiveBarcode(value);
+    // Quick visual ping on the frame
+    setBarcodePing(true);
+    window.setTimeout(() => setBarcodePing(false), 150);
 
-  // Quick visual ping on the frame
-  setBarcodePing(true);
-  window.setTimeout(() => setBarcodePing(false), 150);
+    // Rough bounding box from ZXing result points (best-effort)
+    const raw: any = result.raw;
+    const videoEl = videoRef.current;
+    if (raw && typeof raw.getResultPoints === "function" && videoEl) {
+      const pts = raw.getResultPoints();
+      if (pts && pts.length) {
+        const xs = pts.map((p: any) => (typeof p.getX === "function" ? p.getX() : p.x));
+        const ys = pts.map((p: any) => (typeof p.getY === "function" ? p.getY() : p.y));
 
-  // Try to compute a rough bounding box from ZXing's result points
-  const raw: any = result.raw;
-  const videoEl = videoRef.current;
-  if (raw && typeof raw.getResultPoints === "function" && videoEl) {
-    const pts = raw.getResultPoints();
-    if (pts && pts.length) {
-      const xs = pts.map((p: any) =>
-        typeof p.getX === "function" ? p.getX() : p.x,
-      );
-      const ys = pts.map((p: any) =>
-        typeof p.getY === "function" ? p.getY() : p.y,
-      );
+        const minX = Math.min(...xs);
+        const maxX = Math.max(...xs);
+        const minY = Math.min(...ys);
+        const maxY = Math.max(...ys);
 
-      const minX = Math.min(...xs);
-      const maxX = Math.max(...xs);
-      const minY = Math.min(...ys);
-      const maxY = Math.max(...ys);
+        const vw = videoEl.videoWidth || 1;
+        const vh = videoEl.videoHeight || 1;
 
-      const vw = videoEl.videoWidth || 1;
-      const vh = videoEl.videoHeight || 1;
-
-      setBarcodeBox({
-        x: minX / vw,
-        y: minY / vh,
-        w: (maxX - minX) / vw,
-        h: (maxY - minY) / vh,
-      });
+        setBarcodeBox({
+          x: minX / vw,
+          y: minY / vh,
+          w: (maxX - minX) / vw,
+          h: (maxY - minY) / vh,
+        });
+      }
     }
-  }
 
-  // ⚡ Faster lock: second identical read locks immediately
-  if (lastBarcodeValueRef.current === value) {
-    dispatch({ type: "BARCODE_LOCKED", value });
-    lastBarcodeValueRef.current = null;
-    lastBarcodeSeenAtRef.current = null;
-  } else {
-    lastBarcodeValueRef.current = value;
-    lastBarcodeSeenAtRef.current = Date.now();
-  }
-}, []);
+    // ⚡ Faster lock: second identical read locks immediately
+    if (lastBarcodeValueRef.current === value) {
+      playBeep();
+      dispatch({ type: "BARCODE_LOCKED", value });
+      setSheetOpen(true);
 
+      lastBarcodeValueRef.current = null;
+      lastBarcodeSeenAtRef.current = null;
+    } else {
+      lastBarcodeValueRef.current = value;
+      lastBarcodeSeenAtRef.current = Date.now();
+    }
+  }, []);
 
   const handlePriceResult = useCallback((result: ScanResult) => {
     if (result.kind !== "price") return;
@@ -198,6 +199,8 @@ const handleBarcodeResult = useCallback((result: ScanResult) => {
       const firstSeen = lastPriceSeenAtRef.current ?? now;
       if (now - firstSeen >= PRICE_STABILITY_MS) {
         dispatch({ type: "PRICE_LOCKED", value });
+        setSheetOpen(true);
+
         lastPriceValueRef.current = null;
         lastPriceSeenAtRef.current = null;
       }
@@ -221,12 +224,19 @@ const handleBarcodeResult = useCallback((result: ScanResult) => {
 
     videoTrackRef.current = track;
     const anyTrack = track as any;
-    const caps =
-      typeof anyTrack.getCapabilities === "function"
-        ? anyTrack.getCapabilities()
-        : {};
-    if (caps && "torch" in caps) {
-      setTorchAvailable(true);
+    const caps = typeof anyTrack.getCapabilities === "function" ? anyTrack.getCapabilities() : {};
+    if (caps && "torch" in caps) setTorchAvailable(true);
+  }, []);
+
+  const turnTorchOff = useCallback(async () => {
+    const track = videoTrackRef.current as any;
+    if (!track?.applyConstraints) return;
+    try {
+      await track.applyConstraints({ advanced: [{ torch: false }] } as any);
+    } catch {
+      // ignore
+    } finally {
+      setTorchOn(false);
     }
   }, []);
 
@@ -238,9 +248,7 @@ const handleBarcodeResult = useCallback((result: ScanResult) => {
       const desired = !torchOn;
       const anyTrack = track as any;
       if (typeof anyTrack.applyConstraints === "function") {
-        await anyTrack.applyConstraints({
-          advanced: [{ torch: desired }],
-        } as any);
+        await anyTrack.applyConstraints({ advanced: [{ torch: desired }] } as any);
         setTorchOn(desired);
       }
     } catch (err) {
@@ -250,46 +258,61 @@ const handleBarcodeResult = useCallback((result: ScanResult) => {
     }
   };
 
-  // ---------- Start scanning (auto) ----------
+  // ---------- Start / resume barcode scanning (camera) ----------
 
-  const startScanning = useCallback(async () => {
-    if (!videoRef.current) return;
+  const ensureBarcodeScannerRunning = useCallback(
+    async (shouldSetPhaseToScanning: boolean) => {
+      if (!videoRef.current) return;
 
-    try {
-      setCameraError(null);
+      try {
+        setCameraError(null);
 
-      if (!barcodeEngineRef.current) {
-        const engineKind: ScanKind = "barcode";
-        const engine = createScannerEngine("zxing", engineKind);
-        barcodeEngineRef.current = engine;
-        engine.onResult(handleBarcodeResult);
+        if (!barcodeEngineRef.current) {
+          const engineKind: ScanKind = "barcode";
+          const engine = createScannerEngine("zxing", engineKind);
+          barcodeEngineRef.current = engine;
+          engine.onResult(handleBarcodeResult);
+        }
 
-        await engine.start({
+        await barcodeEngineRef.current.start({
           videoElement: videoRef.current,
-          kind: engineKind,
+          kind: "barcode",
         });
 
         initTorchFromVideo();
+
+        if (shouldSetPhaseToScanning) {
+          dispatch({ type: "START" });
+        }
+      } catch (err) {
+        console.error("Error starting barcode scanner", err);
+        setCameraError(err instanceof Error ? err.message : "Unable to access camera.");
       }
+    },
+    [handleBarcodeResult, initTorchFromVideo],
+  );
 
-      dispatch({ type: "START" });
-    } catch (err) {
-      console.error("Error starting barcode scanner", err);
-      setCameraError(
-        err instanceof Error ? err.message : "Unable to access camera.",
-      );
+  // ---------- Reduce CPU: stop camera/OCR when leaving Scan tab ----------
+
+  useEffect(() => {
+    if (activeTab !== "scan") {
+      priceEngineRef.current?.stop();
+      priceEngineRef.current = null;
+
+      barcodeEngineRef.current?.stop();
+
+      if (torchOn) void turnTorchOff();
+      return;
     }
-  }, [handleBarcodeResult, initTorchFromVideo]);
+
+    // Returning to Scan tab: resume camera; only auto-advance from idle.
+    void ensureBarcodeScannerRunning(state.phase === "idle");
+  }, [activeTab, ensureBarcodeScannerRunning, state.phase, torchOn, turnTorchOff]);
+
+  // ---------- Manage price OCR (only while on Scan tab) ----------
 
   useEffect(() => {
-    if (!videoRef.current) return;
-    void startScanning();
-  }, [startScanning]);
-
-  // ---------- Manage price OCR ----------
-
-  useEffect(() => {
-    const shouldRunPrice = state.phase === "scanningPrice";
+    const shouldRunPrice = activeTab === "scan" && state.phase === "scanningPrice";
 
     if (shouldRunPrice && videoRef.current) {
       if (!priceEngineRef.current) {
@@ -313,7 +336,7 @@ const handleBarcodeResult = useCallback((result: ScanResult) => {
       priceEngineRef.current.stop();
       priceEngineRef.current = null;
     }
-  }, [state.phase, handlePriceResult]);
+  }, [state.phase, activeTab, handlePriceResult]);
 
   // ---------- Cleanup ----------
 
@@ -321,19 +344,28 @@ const handleBarcodeResult = useCallback((result: ScanResult) => {
     return () => {
       barcodeEngineRef.current?.stop();
       priceEngineRef.current?.stop();
-      const track = videoTrackRef.current as any;
-      if (track?.applyConstraints) {
-        track
-          .applyConstraints({ advanced: [{ torch: false }] } as any)
-          .catch(() => {});
-      }
+      void turnTorchOff();
     };
-  }, []);
+  }, [turnTorchOff]);
 
   // ---------- UI helpers ----------
 
   const resetAll = () => {
     dispatch({ type: "RESET" });
+    lastBarcodeValueRef.current = null;
+    lastBarcodeSeenAtRef.current = null;
+    lastPriceValueRef.current = null;
+    lastPriceSeenAtRef.current = null;
+    setLiveBarcode(null);
+    setBarcodeBox(null);
+    setSheetOpen(false);
+  };
+
+  const backToBarcode = () => {
+    priceEngineRef.current?.stop();
+    priceEngineRef.current = null;
+
+    dispatch({ type: "BACK" });
     lastBarcodeValueRef.current = null;
     lastBarcodeSeenAtRef.current = null;
     lastPriceValueRef.current = null;
@@ -360,22 +392,16 @@ const handleBarcodeResult = useCallback((result: ScanResult) => {
     }
   })();
 
-  const frameLabel =
-    state.phase === "scanningBarcode" ? "Barcode" : "Price on shelf tag";
+  const frameLabel = state.phase === "scanningBarcode" ? "Barcode" : "Price on shelf tag";
 
   const frameBorderClasses = (() => {
     if (state.phase === "scanningBarcode") return "border-green-400";
     if (state.phase === "scanningPrice") return "border-blue-400";
-    if (state.phase === "priceLocked" || state.phase === "confirm")
-      return "border-emerald-400";
+    if (state.phase === "priceLocked" || state.phase === "confirm") return "border-emerald-400";
     return "border-white/20";
   })();
 
-  // Only show bottom sheet once barcode has been locked
-  const showBottomSheet =
-    state.phase === "scanningPrice" ||
-    state.phase === "priceLocked" ||
-    state.phase === "confirm";
+  const showBottomSheet = state.phase === "scanningPrice" || state.phase === "priceLocked" || state.phase === "confirm";
 
   return (
     <main className="h-screen w-screen overflow-hidden bg-black text-white relative">
@@ -389,10 +415,31 @@ const handleBarcodeResult = useCallback((result: ScanResult) => {
       />
 
       {/* Top overlay */}
-      <div className="absolute top-0 inset-x-0 flex items-center justify-between px-4 py-3 pointer-events-none">
-        <div className="flex flex-col gap-0.5 pointer-events-auto">
-          <span className="text-xs font-semibold">OpenAisle</span>
-          <span className="text-[10px] text-gray-300">Scan</span>
+      <div className="absolute top-0 inset-x-0 flex items-start justify-between px-4 py-3 pointer-events-none">
+        <div className="flex flex-col gap-2 pointer-events-auto">
+          <div className="flex flex-col gap-0.5">
+            <span className="text-xs font-semibold">OpenAisle</span>
+            <span className="text-[10px] text-gray-300">Scan</span>
+          </div>
+
+          <div className="flex gap-2">
+            {state.phase !== "idle" && state.phase !== "scanningBarcode" && (
+              <button
+                type="button"
+                onClick={backToBarcode}
+                className="px-3 py-2 rounded-full bg-black/60 border border-white/15 text-[11px]"
+              >
+                Back
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={resetAll}
+              className="px-3 py-2 rounded-full bg-black/60 border border-white/15 text-[11px]"
+            >
+              Reset
+            </button>
+          </div>
         </div>
 
         <div className="flex items-center gap-2 pointer-events-auto">
@@ -414,15 +461,24 @@ const handleBarcodeResult = useCallback((result: ScanResult) => {
         </div>
       </div>
 
-      {/* Central framing box + Yuka-style detected rect */}
+      {/* Frame label + status (moved up so the sheet never covers it) */}
+      <div className="absolute inset-x-0 top-20 px-4 flex flex-col items-center pointer-events-none">
+        <span className="text-[10px] uppercase tracking-wide text-gray-200 bg-black/60 px-2 py-1 rounded-full mb-2">
+          {frameLabel}
+        </span>
+        <p className="text-[11px] text-gray-200 text-center bg-black/40 px-3 py-1 rounded-full">
+          {statusText}
+        </p>
+      </div>
+
+      {/* Central framing box + detected rect */}
       <div className="absolute inset-0 flex items-center justify-center pointer-events-none">
         <div
           className={`w-3/4 max-w-xs h-32 rounded-xl border-2 transition-colors ${
-            barcodePing && state.phase === "scanningBarcode"
-              ? "border-green-300"
-              : frameBorderClasses
+            barcodePing && state.phase === "scanningBarcode" ? "border-green-300" : frameBorderClasses
           }`}
         />
+
         {state.phase === "scanningBarcode" && barcodeBox && (
           <div
             className="absolute border-2 border-green-300/80 rounded-lg"
@@ -436,72 +492,52 @@ const handleBarcodeResult = useCallback((result: ScanResult) => {
         )}
       </div>
 
-      {/* Frame label + status */}
-      <div className="absolute inset-x-0 bottom-28 px-4 flex flex-col items-center pointer-events-none">
-        <span className="text-[10px] uppercase tracking-wide text-gray-200 bg-black/60 px-2 py-1 rounded-full mb-2">
-          {frameLabel}
-        </span>
-        <p className="text-[11px] text-gray-200 text-center bg-black/40 px-3 py-1 rounded-full">
-          {statusText}
-        </p>
-      </div>
-
       {/* Bottom sheet (only after barcode step is done) */}
       {showBottomSheet && (
         <div
-          className={`absolute inset-x-0 bottom-14 transition-transform duration-300 ${
-            sheetOpen ? "translate-y-0" : "translate-y-[65%]"
+          className={`absolute inset-x-0 bottom-[calc(56px+env(safe-area-inset-bottom))] transition-transform duration-300 pointer-events-auto ${
+            sheetOpen ? "translate-y-0" : "translate-y-[68%]"
           }`}
         >
-          <div className="flex justify-center mb-1">
-            <button
-              type="button"
-              className="w-10 h-1.5 rounded-full bg-zinc-500/80"
-              onClick={() => setSheetOpen((open) => !open)}
-            />
-          </div>
-
-          <Card className="rounded-t-3xl border-t border-zinc-800 bg-zinc-900/95 text-white">
-            <CardHeader className="pb-2 pt-2 px-4 flex flex-row items-center justify-between">
-              <CardTitle className="text-sm">Captured data</CardTitle>
-              <span className="text-[10px] text-gray-400">
-                {sheetOpen ? "Tap handle to collapse" : "Tap handle to expand"}
-              </span>
+          <Card className="rounded-t-3xl rounded-b-none border-t border-zinc-800 bg-zinc-900/95 text-white overflow-hidden">
+            <CardHeader className="pt-2 pb-2 px-4">
+              <button
+                type="button"
+                onClick={() => setSheetOpen((o) => !o)}
+                className="w-full flex flex-col items-center gap-2"
+                aria-label="Toggle captured data"
+              >
+                <div className="h-1 w-10 rounded-full bg-zinc-500/80" />
+                <div className="w-full flex items-center justify-start">
+                  <CardTitle className="text-sm">Captured data</CardTitle>
+                </div>
+              </button>
             </CardHeader>
-            <CardContent className="px-4 pb-2 text-xs space-y-2">
+
+            <CardContent className="px-4 pb-2 text-xs space-y-3">
+              <div>
+                <p className="text-gray-400">Barcode</p>
+                <p className="font-mono">{state.barcode ?? "— not locked yet —"}</p>
+              </div>
+
               <div>
                 <p className="text-gray-400">Price</p>
-                <p className="font-mono">
-                  {state.price ? `$${state.price}` : "— not locked yet —"}
-                </p>
+                <p className="font-mono">{state.price ? `$${state.price}` : "— not locked yet —"}</p>
               </div>
             </CardContent>
+
             <CardFooter className="px-4 pb-4 flex justify-between gap-2">
               {state.phase === "priceLocked" ? (
                 <>
-                  <Button
-                    variant="outline"
-                    size="sm"
-                    className="flex-1"
-                    onClick={resetAll}
-                  >
+                  <Button variant="outline" size="sm" className="flex-1" onClick={resetAll}>
                     Reset
                   </Button>
-                  <Button
-                    size="sm"
-                    className="flex-1"
-                    onClick={() => dispatch({ type: "CONFIRM" })}
-                  >
+                  <Button size="sm" className="flex-1" onClick={() => dispatch({ type: "CONFIRM" })}>
                     Confirm
                   </Button>
                 </>
               ) : (
-                <Button
-                  variant="outline"
-                  size="sm"
-                  className="flex-1"
-                  onClick={resetAll}
-                >
+                <Button variant="outline" size="sm" className="flex-1" onClick={resetAll}>
                   Reset
                 </Button>
               )}
@@ -509,6 +545,7 @@ const handleBarcodeResult = useCallback((result: ScanResult) => {
           </Card>
         </div>
       )}
+
       {cameraError && (
         <div className="absolute inset-x-0 top-14 px-4">
           <p className="text-xs text-red-400 text-center bg-black/70 px-3 py-2 rounded-xl">
