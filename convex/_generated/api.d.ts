@@ -8,7 +8,11 @@
  * @module
  */
 
+import type * as debug from "../debug.js";
+import type * as index from "../index.js";
+import type * as items from "../items.js";
 import type * as messages from "../messages.js";
+import type * as posts from "../posts.js";
 
 import type {
   ApiFromModules,
@@ -17,7 +21,11 @@ import type {
 } from "convex/server";
 
 declare const fullApi: ApiFromModules<{
+  debug: typeof debug;
+  index: typeof index;
+  items: typeof items;
   messages: typeof messages;
+  posts: typeof posts;
 }>;
 
 /**
