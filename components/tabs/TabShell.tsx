@@ -39,13 +39,16 @@ function writeHashTab(tab: TabId) {
 function TabPane({
   id,
   activeTab,
+  setPaneRef,
   children,
 }: {
   id: TabId;
   activeTab: TabId;
+  setPaneRef: (id: TabId, el: HTMLDivElement | null) => void;
   children: React.ReactNode;
 }) {
   const active = activeTab === id;
+
   return (
     <section
       aria-hidden={!active}
@@ -57,7 +60,12 @@ function TabPane({
           : "opacity-0 translate-x-3 pointer-events-none",
       ].join(" ")}
     >
-      {children}
+      <div
+        ref={(el) => setPaneRef(id, el)}
+        className="h-full w-full overflow-y-auto overscroll-contain"
+      >
+        {children}
+      </div>
     </section>
   );
 }
@@ -73,15 +81,27 @@ export function TabShell({
 }) {
   const [activeTab, setActiveTabState] = useState<TabId>(initialTab);
 
-  // Preserve scroll position per tab (best-effort)
-  const lastScrollY = useRef<Record<TabId, number>>({
+  const paneRefs = useRef<Record<TabId, HTMLDivElement | null>>({
+    scan: null,
+    basket: null,
+    search: null,
+    posts: null,
+    menu: null,
+  });
+
+  const lastScrollTop = useRef<Record<TabId, number>>({
     scan: 0,
     basket: 0,
     search: 0,
     posts: 0,
     menu: 0,
   });
+
   const prevTab = useRef<TabId>(activeTab);
+
+  const setPaneRef = (id: TabId, el: HTMLDivElement | null) => {
+    paneRefs.current[id] = el;
+  };
 
   const setActiveTab = (t: TabId) => {
     if (t === activeTab) return;
@@ -104,12 +124,16 @@ export function TabShell({
 
   useEffect(() => {
     const prev = prevTab.current;
-    lastScrollY.current[prev] = window.scrollY || 0;
+    const prevPane = paneRefs.current[prev];
+    if (prevPane) lastScrollTop.current[prev] = prevPane.scrollTop;
+
     prevTab.current = activeTab;
 
     requestAnimationFrame(() => {
-      const y = lastScrollY.current[activeTab] ?? 0;
-      window.scrollTo(0, y);
+      const nextPane = paneRefs.current[activeTab];
+      if (!nextPane) return;
+      const y = lastScrollTop.current[activeTab] ?? 0;
+      nextPane.scrollTop = y;
     });
   }, [activeTab]);
 
@@ -118,21 +142,22 @@ export function TabShell({
   return (
     <TabsContext.Provider value={ctxValue}>
       <div className="relative min-h-dvh">
+        {/* Leave room for bottom nav + iOS home indicator */}
         <div className="relative min-h-dvh pb-[calc(56px+env(safe-area-inset-bottom))]">
           <div className="relative min-h-dvh">
-            <TabPane id="scan" activeTab={activeTab}>
+            <TabPane id="scan" activeTab={activeTab} setPaneRef={setPaneRef}>
               {tabs.scan}
             </TabPane>
-            <TabPane id="basket" activeTab={activeTab}>
+            <TabPane id="basket" activeTab={activeTab} setPaneRef={setPaneRef}>
               {tabs.basket}
             </TabPane>
-            <TabPane id="search" activeTab={activeTab}>
+            <TabPane id="search" activeTab={activeTab} setPaneRef={setPaneRef}>
               {tabs.search}
             </TabPane>
-            <TabPane id="posts" activeTab={activeTab}>
+            <TabPane id="posts" activeTab={activeTab} setPaneRef={setPaneRef}>
               {tabs.posts}
             </TabPane>
-            <TabPane id="menu" activeTab={activeTab}>
+            <TabPane id="menu" activeTab={activeTab} setPaneRef={setPaneRef}>
               {tabs.menu}
             </TabPane>
           </div>
