@@ -1,12 +1,16 @@
 "use client";
 
 import { useMemo, useState } from "react";
-import { Authenticated, Unauthenticated, useQuery } from "convex/react";
+import { useQuery } from "convex/react";
 import { api } from "@/convex/_generated/api";
-import { SignInButton, UserButton } from "@clerk/nextjs";
-import { SearchEngine, type SearchItem, type Filters, type SortOption } from "@/lib/searchEngine";
+import {
+  SearchEngine,
+  type SearchItem,
+  type Filters,
+  type SortOption,
+} from "@/lib/searchEngine";
 
-function SearchContent() {
+export default function SearchTab() {
   const rawItems = useQuery(api.items.list, {}) as SearchItem[] | undefined;
 
   const [query, setQuery] = useState("");
@@ -19,19 +23,21 @@ function SearchContent() {
   const filters: Filters = { category, brand };
   const results = engine.search(query, filters, sortBy);
 
-  const categories = Array.from(new Set((rawItems ?? []).map((i) => i.category)));
+  const categories = Array.from(
+    new Set((rawItems ?? []).map((i) => i.category))
+  );
   const brands = Array.from(new Set((rawItems ?? []).map((i) => i.brand)));
 
   return (
     <main className="min-h-dvh bg-zinc-50 text-zinc-950 p-4 max-w-3xl mx-auto flex flex-col gap-4">
-      <header className="flex items-center justify-between gap-4">
+      <header className="flex items-start justify-between gap-4">
         <div>
           <h1 className="text-2xl font-semibold">Search items</h1>
           <p className="text-sm text-gray-600">
-            Type anything you know: brand, flavor, department. We&apos;ll work around typos and word order.
+            Type brand, flavor, department. We&apos;ll work around typos and word
+            order.
           </p>
         </div>
-        <UserButton />
       </header>
 
       <form
@@ -95,7 +101,9 @@ function SearchContent() {
       </form>
 
       <p role="status" aria-live="polite" className="text-xs text-gray-600">
-        {rawItems === undefined ? "Loading items…" : `${results.length} result${results.length === 1 ? "" : "s"}`}
+        {rawItems === undefined
+          ? "Loading items…"
+          : `${results.length} result${results.length === 1 ? "" : "s"}`}
       </p>
 
       <section aria-label="Search results">
@@ -107,7 +115,10 @@ function SearchContent() {
 
         <ul className="space-y-2">
           {results.map((item) => (
-            <li key={item._id} className="border rounded p-3 flex flex-col gap-1 bg-white">
+            <li
+              key={item._id}
+              className="border rounded p-3 flex flex-col gap-1 bg-white"
+            >
               <div className="font-semibold">{item.name}</div>
               <div className="text-xs text-gray-700">
                 {item.brand} · {item.category} · {item.size}
@@ -115,7 +126,10 @@ function SearchContent() {
               <div className="text-sm">
                 ${item.price.toFixed(2)}
                 {item.pricePerUnit != null && (
-                  <span className="text-gray-600"> (${item.pricePerUnit.toFixed(2)}/unit)</span>
+                  <span className="text-gray-600">
+                    {" "}
+                    (${item.pricePerUnit.toFixed(2)}/unit)
+                  </span>
                 )}
               </div>
             </li>
@@ -123,25 +137,5 @@ function SearchContent() {
         </ul>
       </section>
     </main>
-  );
-}
-
-export default function SearchTab() {
-  return (
-    <>
-      <Authenticated>
-        <SearchContent />
-      </Authenticated>
-
-      <Unauthenticated>
-        <main className="min-h-dvh bg-zinc-50 text-zinc-950 p-4 max-w-3xl mx-auto flex flex-col justify-center gap-4">
-          <h1 className="text-2xl font-semibold">Sign in to search OpenAisle items</h1>
-          <p className="text-sm text-gray-600">
-            You need an account to search the crowdsourced item database.
-          </p>
-          <SignInButton />
-        </main>
-      </Unauthenticated>
-    </>
   );
 }

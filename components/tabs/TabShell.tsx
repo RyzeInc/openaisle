@@ -39,16 +39,13 @@ function writeHashTab(tab: TabId) {
 function TabPane({
   id,
   activeTab,
-  setPaneRef,
   children,
 }: {
   id: TabId;
   activeTab: TabId;
-  setPaneRef: (id: TabId, el: HTMLDivElement | null) => void;
   children: React.ReactNode;
 }) {
   const active = activeTab === id;
-
   return (
     <section
       aria-hidden={!active}
@@ -60,12 +57,7 @@ function TabPane({
           : "opacity-0 translate-x-3 pointer-events-none",
       ].join(" ")}
     >
-      <div
-        ref={(el) => setPaneRef(id, el)}
-        className="h-full w-full overflow-y-auto overscroll-contain"
-      >
-        {children}
-      </div>
+      {children}
     </section>
   );
 }
@@ -81,27 +73,15 @@ export function TabShell({
 }) {
   const [activeTab, setActiveTabState] = useState<TabId>(initialTab);
 
-  const paneRefs = useRef<Record<TabId, HTMLDivElement | null>>({
-    scan: null,
-    basket: null,
-    search: null,
-    posts: null,
-    menu: null,
-  });
-
-  const lastScrollTop = useRef<Record<TabId, number>>({
+  // Preserve scroll position per tab (best-effort)
+  const lastScrollY = useRef<Record<TabId, number>>({
     scan: 0,
     basket: 0,
     search: 0,
     posts: 0,
     menu: 0,
   });
-
   const prevTab = useRef<TabId>(activeTab);
-
-  const setPaneRef = (id: TabId, el: HTMLDivElement | null) => {
-    paneRefs.current[id] = el;
-  };
 
   const setActiveTab = (t: TabId) => {
     if (t === activeTab) return;
@@ -124,46 +104,83 @@ export function TabShell({
 
   useEffect(() => {
     const prev = prevTab.current;
-    const prevPane = paneRefs.current[prev];
-    if (prevPane) lastScrollTop.current[prev] = prevPane.scrollTop;
-
+    lastScrollY.current[prev] = window.scrollY || 0;
     prevTab.current = activeTab;
 
     requestAnimationFrame(() => {
-      const nextPane = paneRefs.current[activeTab];
-      if (!nextPane) return;
-      const y = lastScrollTop.current[activeTab] ?? 0;
-      nextPane.scrollTop = y;
+      const y = lastScrollY.current[activeTab] ?? 0;
+      window.scrollTo(0, y);
     });
   }, [activeTab]);
+
+  // ✅ Keep bottom tab bar UNDER the iOS keyboard (do NOT float above it)
+  useEffect(() => {
+    const root = document.documentElement;
+    const vv = window.visualViewport;
+
+    const setKbOffset = () => {
+      if (!vv) {
+        root.style.setProperty("--oa-kb-offset", "0px");
+        return;
+      }
+
+      // Amount of screen "covered" by keyboard in px (best-effort)
+      const keyboardPx = Math.max(
+        0,
+        window.innerHeight - (vv.height + vv.offsetTop)
+      );
+
+      // Push the tab bar DOWN by keyboard height so it ends up under the keyboard
+      root.style.setProperty("--oa-kb-offset", `${keyboardPx}px`);
+    };
+
+    setKbOffset();
+
+    if (!vv) return;
+
+    vv.addEventListener("resize", setKbOffset);
+    vv.addEventListener("scroll", setKbOffset);
+
+    return () => {
+      vv.removeEventListener("resize", setKbOffset);
+      vv.removeEventListener("scroll", setKbOffset);
+      root.style.removeProperty("--oa-kb-offset");
+    };
+  }, []);
 
   const ctxValue = useMemo(() => ({ activeTab, setActiveTab }), [activeTab]);
 
   return (
     <TabsContext.Provider value={ctxValue}>
       <div className="relative min-h-dvh">
-        {/* Leave room for bottom nav + iOS home indicator */}
+        {/* Content padding accounts for tabbar height + safe area */}
         <div className="relative min-h-dvh pb-[calc(56px+env(safe-area-inset-bottom))]">
           <div className="relative min-h-dvh">
-            <TabPane id="scan" activeTab={activeTab} setPaneRef={setPaneRef}>
+            <TabPane id="scan" activeTab={activeTab}>
               {tabs.scan}
             </TabPane>
-            <TabPane id="basket" activeTab={activeTab} setPaneRef={setPaneRef}>
+            <TabPane id="basket" activeTab={activeTab}>
               {tabs.basket}
             </TabPane>
-            <TabPane id="search" activeTab={activeTab} setPaneRef={setPaneRef}>
+            <TabPane id="search" activeTab={activeTab}>
               {tabs.search}
             </TabPane>
-            <TabPane id="posts" activeTab={activeTab} setPaneRef={setPaneRef}>
+            <TabPane id="posts" activeTab={activeTab}>
               {tabs.posts}
             </TabPane>
-            <TabPane id="menu" activeTab={activeTab} setPaneRef={setPaneRef}>
+            <TabPane id="menu" activeTab={activeTab}>
               {tabs.menu}
             </TabPane>
           </div>
         </div>
 
-        <div className="fixed bottom-0 left-0 right-0 z-50">
+        {/* Tab bar stays fixed, but is pushed UNDER the keyboard when it opens */}
+        <div
+          className="fixed bottom-0 left-0 right-0 z-50"
+          style={{
+            transform: "translateY(var(--oa-kb-offset, 0px))",
+          }}
+        >
           {renderTabBar()}
         </div>
       </div>

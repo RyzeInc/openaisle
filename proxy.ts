@@ -1,24 +1,31 @@
-import { clerkMiddleware, createRouteMatcher } from "@clerk/nextjs/server";
+import { clerkMiddleware } from "@clerk/nextjs/server";
 import { NextResponse } from "next/server";
 import type { NextRequest } from "next/server";
-
-const isPublicRoute = createRouteMatcher(["/sign-in(.*)", "/sign-up(.*)"]);
 
 export default clerkMiddleware(async (auth, req: NextRequest) => {
   const url = req.nextUrl.clone();
   const host = req.headers.get("host") ?? "";
 
-  const isScanHost = host.startsWith("scan.openaisle.app");
+  const isPwaHost = host === "scan.openaisle.app";
 
-  // Require auth for the PWA host (everything except sign-in/up)
-  if (isScanHost && !isPublicRoute(req)) {
-    await auth.protect();
-  }
+  // Allow Clerk routes through without forcing auth (otherwise sign-in breaks)
+  const isClerkRoute =
+    url.pathname.startsWith("/sign-in") ||
+    url.pathname.startsWith("/sign-up") ||
+    url.pathname.startsWith("/sso-callback") ||
+    url.pathname.startsWith("/clerk");
 
-  // If the request is to scan.openaisle.app at root, serve /scan
-  if (isScanHost && url.pathname === "/") {
-    url.pathname = "/scan";
-    return NextResponse.rewrite(url);
+  if (isPwaHost) {
+    // Require auth for everything on the PWA host except Clerk's own endpoints
+    if (!isClerkRoute) {
+      await auth.protect();
+    }
+
+    // Root of scan.openaisle.app should serve /scan
+    if (url.pathname === "/") {
+      url.pathname = "/scan";
+      return NextResponse.rewrite(url);
+    }
   }
 
   return NextResponse.next();

@@ -1,19 +1,12 @@
 "use client";
 
 import { useState, FormEvent } from "react";
-import {
-  Authenticated,
-  Unauthenticated,
-  useQuery,
-  useMutation,
-} from "convex/react";
+import { useQuery, useMutation } from "convex/react";
 import { api } from "@/convex/_generated/api";
-import { SignInButton, UserButton } from "@clerk/nextjs";
 
-function MessagesContent() {
+export default function MessagesTextPage() {
   const [text, setText] = useState("");
 
-  // These only run when inside <Authenticated>
   const messages = useQuery(api.messages.list, {});
   const sendMessage = useMutation(api.messages.send);
 
@@ -32,11 +25,7 @@ function MessagesContent() {
 
   return (
     <main style={{ padding: 24, maxWidth: 600, margin: "0 auto" }}>
-      <h1>Convex + Clerk messages test</h1>
-
-      <div style={{ marginBottom: 16 }}>
-        <UserButton />
-      </div>
+      <h1>Convex messages test</h1>
 
       <form onSubmit={handleSubmit} style={{ marginTop: 16, marginBottom: 24 }}>
         <input
@@ -66,24 +55,5 @@ function MessagesContent() {
         )}
       </section>
     </main>
-  );
-}
-
-export default function MessagesTextPage() {
-  return (
-    <>
-      {/* Only children of <Authenticated> are allowed to run Convex queries that require auth */}
-      <Authenticated>
-        <MessagesContent />
-      </Authenticated>
-
-      <Unauthenticated>
-        <main style={{ padding: 24, maxWidth: 600, margin: "0 auto" }}>
-          <h1>Convex + Clerk messages test</h1>
-          <p>You must be signed in to see and send messages.</p>
-          <SignInButton />
-        </main>
-      </Unauthenticated>
-    </>
   );
 }
