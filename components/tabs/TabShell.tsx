@@ -73,7 +73,7 @@ export function TabShell({
 }) {
   const [activeTab, setActiveTabState] = useState<TabId>(initialTab);
 
-  // Preserve scroll position per tab (best-effort)
+  // Preserve scroll per tab (best-effort)
   const lastScrollY = useRef<Record<TabId, number>>({
     scan: 0,
     basket: 0,
@@ -113,48 +113,24 @@ export function TabShell({
     });
   }, [activeTab]);
 
-  // ✅ Keep bottom tab bar UNDER the iOS keyboard (do NOT float above it)
-  useEffect(() => {
-    const root = document.documentElement;
-    const vv = window.visualViewport;
-
-    const setKbOffset = () => {
-      if (!vv) {
-        root.style.setProperty("--oa-kb-offset", "0px");
-        return;
-      }
-
-      // Amount of screen "covered" by keyboard in px (best-effort)
-      const keyboardPx = Math.max(
-        0,
-        window.innerHeight - (vv.height + vv.offsetTop)
-      );
-
-      // Push the tab bar DOWN by keyboard height so it ends up under the keyboard
-      root.style.setProperty("--oa-kb-offset", `${keyboardPx}px`);
-    };
-
-    setKbOffset();
-
-    if (!vv) return;
-
-    vv.addEventListener("resize", setKbOffset);
-    vv.addEventListener("scroll", setKbOffset);
-
-    return () => {
-      vv.removeEventListener("resize", setKbOffset);
-      vv.removeEventListener("scroll", setKbOffset);
-      root.style.removeProperty("--oa-kb-offset");
-    };
-  }, []);
-
   const ctxValue = useMemo(() => ({ activeTab, setActiveTab }), [activeTab]);
+
+  /**
+   * Reserve space for the fixed tab bar:
+   * - 72px bar height
+   * - + iOS safe area inset bottom
+   */
+  const TAB_BAR_HEIGHT = 72;
 
   return (
     <TabsContext.Provider value={ctxValue}>
-      <div className="relative min-h-dvh">
-        {/* Content padding accounts for tabbar height + safe area */}
-        <div className="relative min-h-dvh pb-[calc(56px+env(safe-area-inset-bottom))]">
+      <div className="relative min-h-dvh bg-[#F4EFE6]">
+        <div
+          className="relative min-h-dvh"
+          style={{
+            paddingBottom: `calc(${TAB_BAR_HEIGHT}px + env(safe-area-inset-bottom))`,
+          }}
+        >
           <div className="relative min-h-dvh">
             <TabPane id="scan" activeTab={activeTab}>
               {tabs.scan}
@@ -174,13 +150,7 @@ export function TabShell({
           </div>
         </div>
 
-        {/* Tab bar stays fixed, but is pushed UNDER the keyboard when it opens */}
-        <div
-          className="fixed bottom-0 left-0 right-0 z-50"
-          style={{
-            transform: "translateY(var(--oa-kb-offset, 0px))",
-          }}
-        >
+        <div className="fixed bottom-0 left-0 right-0 z-50">
           {renderTabBar()}
         </div>
       </div>

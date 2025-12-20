@@ -1,8 +1,7 @@
 "use client";
 
-import { useMemo, useState } from "react";
-import { useQuery } from "convex/react";
-import { Authenticated, Unauthenticated } from "convex/react";
+import { useState } from "react";
+import { useQuery, Authenticated, Unauthenticated } from "convex/react";
 import { api } from "@/convex/_generated/api";
 import type { Id } from "@/convex/_generated/dataModel";
 import PostItem from "@/components/posts/PostItem";
@@ -21,8 +20,27 @@ type PostResult = {
   commentCount: number;
 };
 
+function AuthedFeed({ onNewPost }: { onNewPost: () => void }) {
+  const posts = (useQuery(api.posts.getPosts, {}) ?? []) as PostResult[];
+
+  return (
+    <div>
+      {posts.length === 0 ? (
+        <div className="mt-6 text-sm text-gray-600">
+          No posts yet. Create the first one.
+        </div>
+      ) : (
+        <div className="space-y-3">
+          {posts.map((post) => (
+            <PostItem key={post._id} post={post} />
+          ))}
+        </div>
+      )}
+    </div>
+  );
+}
+
 export default function PostsTab() {
-  const posts = (useQuery(api.posts.getPosts) ?? []) as PostResult[];
   const [composerOpen, setComposerOpen] = useState(false);
 
   return (
@@ -51,16 +69,12 @@ export default function PostsTab() {
         </button>
 
         <Authenticated>
-          <div>
-            {posts.map((post) => (
-              <PostItem key={post._id.toString()} post={post} />
-            ))}
-          </div>
+          <AuthedFeed onNewPost={() => {}} />
         </Authenticated>
 
         <Unauthenticated>
-          <div className="mt-4 text-sm text-gray-600">
-            You must sign in to access the local feed.
+          <div className="mt-6 text-sm text-gray-600">
+            You’re signed out. Sign in from the Profile tab to use Posts.
           </div>
         </Unauthenticated>
       </div>
