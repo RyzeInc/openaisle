@@ -1,64 +1,108 @@
 "use client";
 
-import { useEffect, useMemo } from "react";
-import { useMutation, useQuery } from "convex/react";
+import React, { useEffect, useMemo, useState } from "react";
+import { useQuery, useMutation } from "convex/react";
 import { api } from "@/convex/_generated/api";
-import type { Id } from "@/convex/_generated/dataModel";
+
 import { useOwnerKey } from "@/lib/useOwnerKey";
 import { useLocalStoreIds } from "@/lib/useLocalStoreIds";
 
-function money(cents: number) {
+/**
+ * BasketTab (compile-safe version)
+ * - Does NOT require api.stores or api.baskets to exist yet.
+ * - Uses existing api.items.list to show something real.
+ * - Keeps "compare store" selection locally (until you expand useLocalStoreIds).
+ */
+
+function formatMoneyUSD(cents: number) {
   const sign = cents < 0 ? "-" : "";
   const abs = Math.abs(cents);
   return `${sign}$${(abs / 100).toFixed(2)}`;
 }
 
+type StoreChoice = {
+  id: string;
+  label: string;
+};
+
+const STORE_CHOICES: StoreChoice[] = [
+  { id: "publix", label: "Publix" },
+  { id: "wholefoods", label: "Whole Foods" },
+  { id: "walmart", label: "Walmart" },
+  { id: "target", label: "Target" },
+];
+
 export default function BasketTab() {
   const ownerKey = useOwnerKey();
-  const ensureSeeded = useMutation(api.stores.ensureSeeded);
+  const { currentStoreId, setCurrent } = useLocalStoreIds();
 
-  const { currentStoreId, compareStoreId, setCurrent, setCompare } = useLocalStoreIds();
+  // Local compare store (because your hook doesn't support it yet)
+  const [compareStoreId, setCompareStoreId] = useState<string>("");
+
+  // If you later add Convex stores/baskets modules, these will “just work”
+  // without breaking builds when they don't exist.
+  const ensureSeeded = useMutation((api as any).stores?.ensureSeeded);
+
+  // Existing query in your current Convex API: api.items.list
+  // We use it as a placeholder for "basket lines" until api.baskets exists.
+  const items = useQuery(api.items.list, {});
 
   useEffect(() => {
+    if (!ensureSeeded) return;
     ensureSeeded({}).catch(() => {});
   }, [ensureSeeded]);
 
-  const stores = useQuery(api.stores.listStores, {});
-  const view = useQuery(
-    api.baskets.getBasketView,
-    ownerKey
-      ? {
-          ownerKey,
-          currentStoreId: (currentStoreId as Id<"stores"> | null) ?? undefined,
-          compareStoreId: (compareStoreId as Id<"stores"> | null) ?? undefined,
-        }
-      : "skip"
-  );
+  // Simple totals using the existing "items" list.
+  // NOTE: This is not yet store-specific. It's an MVP scaffold.
+  const derived = useMemo(() => {
+    const list: any[] = items ?? [];
 
-  const storeOptions = useMemo(() => {
-    const list = stores ?? [];
-    // sort: chain_default first then alphabetically
-    return [...list].sort((a, b) => {
-      if (a.kind !== b.kind) return a.kind === "chain_default" ? -1 : 1;
-      return `${a.chainName} ${a.name}`.localeCompare(`${b.chainName} ${b.name}`);
+    // Your items schema uses `price` as a number (likely dollars).
+    // Convert to cents defensively.
+    const lines = list.map((it) => {
+      const priceDollars = typeof it.price === "number" ? it.price : 0;
+      const priceCents = Math.round(priceDollars * 100);
+      return {
+        id: String(it._id),
+        name: it.name ?? it.title ?? "Item",
+        brand: it.brand ?? "",
+        quantity: it.quantity ?? 1,
+        currentCents: priceCents,
+      };
     });
-  }, [stores]);
+
+    const totalCurrent = lines.reduce((sum, l) => sum + l.currentCents * (l.quantity ?? 1), 0);
+
+    // Comparison total is a placeholder until you have per-store pricing.
+    // For now show “—” unless compare store is chosen, then show the same total.
+    const totalCompare = compareStoreId ? totalCurrent : 0;
+    const delta = compareStoreId ? totalCompare - totalCurrent : 0;
+
+    return { lines, totalCurrent, totalCompare, delta };
+  }, [items, compareStoreId]);
 
   const currentLabel = useMemo(() => {
-    const s = storeOptions.find((x) => x._id === currentStoreId);
-    return s ? `${s.chainName}` : "Select store";
-  }, [storeOptions, currentStoreId]);
+    if (!currentStoreId) return "Select store";
+    const found = STORE_CHOICES.find((s) => s.id === currentStoreId);
+    return found?.label ?? "Selected store";
+  }, [currentStoreId]);
 
   const compareLabel = useMemo(() => {
-    const s = storeOptions.find((x) => x._id === compareStoreId);
-    return s ? `${s.chainName}` : "Compare to…";
-  }, [storeOptions, compareStoreId]);
+    if (!compareStoreId) return "Compare to…";
+    const found = STORE_CHOICES.find((s) => s.id === compareStoreId);
+    return found?.label ?? "Compare store";
+  }, [compareStoreId]);
 
   return (
     <main className="min-h-dvh bg-zinc-50 text-zinc-950 p-4 pb-28">
       <div className="max-w-xl mx-auto">
         <div className="flex items-center justify-between gap-3">
-          <h1 className="text-2xl font-semibold tracking-tight">Basket</h1>
+          <div>
+            <h1 className="text-2xl font-semibold tracking-tight">Basket</h1>
+            <p className="text-xs text-zinc-500 mt-1">
+              Owner: <span className="font-mono">{ownerKey || "…"}</span>
+            </p>
+          </div>
 
           <div className="flex gap-2">
             <select
@@ -68,23 +112,23 @@ export default function BasketTab() {
               aria-label="Current store"
             >
               <option value="">{currentLabel}</option>
-              {storeOptions.map((s) => (
-                <option key={s._id} value={s._id}>
-                  {s.chainName}{s.kind === "location" ? ` — ${s.name}` : ""}
+              {STORE_CHOICES.map((s) => (
+                <option key={s.id} value={s.id}>
+                  {s.label}
                 </option>
               ))}
             </select>
 
             <select
-              value={compareStoreId ?? ""}
-              onChange={(e) => setCompare(e.target.value || null)}
+              value={compareStoreId}
+              onChange={(e) => setCompareStoreId(e.target.value)}
               className="rounded-xl border border-black/10 bg-white px-3 py-2 text-sm"
               aria-label="Compare store"
             >
               <option value="">{compareLabel}</option>
-              {storeOptions.map((s) => (
-                <option key={s._id} value={s._id}>
-                  {s.chainName}{s.kind === "location" ? ` — ${s.name}` : ""}
+              {STORE_CHOICES.map((s) => (
+                <option key={s.id} value={s.id}>
+                  {s.label}
                 </option>
               ))}
             </select>
@@ -92,38 +136,42 @@ export default function BasketTab() {
         </div>
 
         <div className="mt-4 rounded-2xl border border-black/10 bg-white p-4 shadow-sm">
-          {!view ? (
+          {!items ? (
             <div className="text-sm text-zinc-500">Loading basket…</div>
           ) : (
             <div className="flex items-end justify-between gap-4">
               <div>
                 <div className="text-xs uppercase tracking-wide text-zinc-500">Total</div>
-                <div className="text-3xl font-semibold">{money(view.totals.current)}</div>
-                {compareStoreId && (
+                <div className="text-3xl font-semibold">{formatMoneyUSD(derived.totalCurrent)}</div>
+
+                {compareStoreId ? (
                   <div className="mt-1 text-sm text-zinc-600">
-                    Compare: {money(view.totals.compare)}{" "}
-                    <span className={view.totals.delta <= 0 ? "text-emerald-600" : "text-rose-600"}>
-                      ({view.totals.delta <= 0 ? "save " : "spend "} {money(Math.abs(view.totals.delta))})
+                    Compare: {formatMoneyUSD(derived.totalCompare)}{" "}
+                    <span className={derived.delta <= 0 ? "text-emerald-600" : "text-rose-600"}>
+                      ({derived.delta <= 0 ? "save " : "spend "}
+                      {formatMoneyUSD(Math.abs(derived.delta))})
                     </span>
                   </div>
+                ) : (
+                  <div className="mt-1 text-sm text-zinc-500">Choose a compare store to preview the layout.</div>
                 )}
               </div>
 
               <div className="text-xs text-zinc-500 text-right">
-                {currentStoreId ? "Store selected" : "Pick a store to total prices"}
+                {currentStoreId ? "Store selected" : "Pick a store to tag price observations later"}
               </div>
             </div>
           )}
         </div>
 
         <div className="mt-4">
-          {!view ? null : view.lines.length === 0 ? (
+          {!items ? null : derived.lines.length === 0 ? (
             <div className="rounded-2xl border border-black/10 bg-white p-6 text-sm text-zinc-600">
               Scan something to start building your basket.
             </div>
           ) : (
             <ul className="divide-y divide-black/5 rounded-2xl border border-black/10 bg-white">
-              {view.lines.map((line: any) => (
+              {derived.lines.map((line) => (
                 <li key={line.id} className="p-4">
                   <div className="flex items-start justify-between gap-3">
                     <div className="min-w-0">
@@ -134,15 +182,10 @@ export default function BasketTab() {
                     </div>
 
                     <div className="text-right shrink-0">
-                      <div className="text-sm font-semibold">{line.currentPrice ?? "—"}</div>
+                      <div className="text-sm font-semibold">{formatMoneyUSD(line.currentCents)}</div>
                       {compareStoreId && (
                         <div className="text-xs text-zinc-500">
-                          {line.comparePrice ?? "—"}{" "}
-                          {line.delta ? (
-                            <span className={String(line.delta).startsWith("-") ? "text-emerald-600" : "text-rose-600"}>
-                              ({line.delta})
-                            </span>
-                          ) : null}
+                          — <span className="text-zinc-400">(store pricing not wired yet)</span>
                         </div>
                       )}
                     </div>
@@ -154,7 +197,8 @@ export default function BasketTab() {
         </div>
 
         <p className="mt-4 text-xs text-zinc-500">
-          Note: unit-price items (like $/lb produce) will need quantity units (lb/ea) to total correctly — that’s the next step.
+          Next step: replace this placeholder basket view with a Convex-backed per-store basket view (prices by store +
+          unit-price handling for produce).
         </p>
       </div>
     </main>

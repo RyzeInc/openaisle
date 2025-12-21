@@ -52,7 +52,7 @@ export default function PostComments({ postId }: PostCommentsProps) {
               <span className="font-semibold text-gray-800">Shopper</span>
               <span>{formatRelativeTime(c.createdAt)}</span>
             </div>
-            <p className="text-gray-800 whitespace-pre-wrap break-words">{c.content}</p>
+            <p className="text-gray-800 whitespace-pre-wrap break-words">{c.body}</p>
           </div>
         ))}
         {comments.length === 0 && (
