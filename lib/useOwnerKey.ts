@@ -1,31 +1,29 @@
 "use client";
 
-import { useAuth } from "@clerk/nextjs";
 import { useEffect, useMemo, useState } from "react";
 
-const DEVICE_KEY = "oa.deviceId";
-
-/** Stable owner key for Convex rows: userId when signed in; otherwise deviceId. */
-export function useOwnerKey(): string | null {
-  const { userId } = useAuth();
-  const [deviceId, setDeviceId] = useState<string | null>(null);
+/**
+ * Stable owner key used to associate basket/scans when user isn't authenticated.
+ * Stored in localStorage. Safe to use in client components only.
+ */
+export function useOwnerKey() {
+  const [key, setKey] = useState<string>("");
 
   useEffect(() => {
-    if (userId) return;
-
     try {
-      const existing = window.localStorage.getItem(DEVICE_KEY);
-      if (existing) {
-        setDeviceId(existing);
-        return;
+      const storageKey = "oa_owner_key";
+      let existing = window.localStorage.getItem(storageKey);
+      if (!existing) {
+        // crypto.randomUUID is available in modern browsers
+        existing = `anon_${crypto.randomUUID()}`;
+        window.localStorage.setItem(storageKey, existing);
       }
-      const created = `device_${crypto.randomUUID()}`;
-      window.localStorage.setItem(DEVICE_KEY, created);
-      setDeviceId(created);
+      setKey(existing);
     } catch {
-      setDeviceId("device_fallback");
+      // Fallback (e.g., private mode restrictions)
+      setKey(`anon_${Date.now()}`);
     }
-  }, [userId]);
+  }, []);
 
-  return useMemo(() => userId ?? deviceId, [userId, deviceId]);
+  return useMemo(() => key, [key]);
 }

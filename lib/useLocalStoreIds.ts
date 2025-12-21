@@ -2,41 +2,34 @@
 
 import { useEffect, useState } from "react";
 
-const CURRENT_KEY = "oa.store.current";
-const COMPARE_KEY = "oa.store.compare";
+const STORAGE_KEY = "oa_store_ids";
 
-/**
- * Lightweight store state (localStorage-first).
- * Later you can sync this to Convex userStoreState for cross-device.
- */
 export function useLocalStoreIds() {
   const [currentStoreId, setCurrentStoreId] = useState<string | null>(null);
-  const [compareStoreId, setCompareStoreId] = useState<string | null>(null);
 
   useEffect(() => {
     try {
-      setCurrentStoreId(window.localStorage.getItem(CURRENT_KEY));
-      setCompareStoreId(window.localStorage.getItem(COMPARE_KEY));
+      const raw = localStorage.getItem(STORAGE_KEY);
+      if (raw) {
+        const parsed = JSON.parse(raw);
+        setCurrentStoreId(parsed.currentStoreId ?? null);
+      }
     } catch {
       // ignore
     }
   }, []);
 
-  function setCurrent(id: string | null) {
-    setCurrentStoreId(id);
+  const setCurrent = (storeId: string | null) => {
+    setCurrentStoreId(storeId);
     try {
-      if (id) window.localStorage.setItem(CURRENT_KEY, id);
-      else window.localStorage.removeItem(CURRENT_KEY);
-    } catch {}
-  }
+      localStorage.setItem(
+        STORAGE_KEY,
+        JSON.stringify({ currentStoreId: storeId })
+      );
+    } catch {
+      // ignore
+    }
+  };
 
-  function setCompare(id: string | null) {
-    setCompareStoreId(id);
-    try {
-      if (id) window.localStorage.setItem(COMPARE_KEY, id);
-      else window.localStorage.removeItem(COMPARE_KEY);
-    } catch {}
-  }
-
-  return { currentStoreId, compareStoreId, setCurrent, setCompare };
+  return { currentStoreId, setCurrent };
 }
