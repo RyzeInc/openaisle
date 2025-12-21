@@ -1,0 +1,293 @@
+diff --git a/app/scan/ScanTab.tsx b/app/scan/ScanTab.tsx
+index d5083d4..af091ae 100644
+--- a/app/scan/ScanTab.tsx
++++ b/app/scan/ScanTab.tsx
+@@ -2,6 +2,9 @@
+ 
+ import { useTabs } from "@/components/tabs/TabShell";
+ import React, { useCallback, useEffect, useReducer, useRef, useState } from "react";
++import { useAuth } from "@clerk/nextjs";
++import { useMutation, useQuery } from "convex/react";
++import { api } from "@/convex/_generated/api";
+ 
+ import { createScannerEngine } from "../../lib/scanner";
+ import type { ScanResult, ScannerEngine, ScanKind } from "../../lib/scanner";
+@@ -93,10 +96,32 @@ function scanReducer(state: ScanState, event: ScanEvent): ScanState {
+ // ---------- Stabilization constants ----------
+ const PRICE_STABILITY_MS = 200;
+ 
++function parsePriceToCents(input: string | undefined): number | null {
++  if (!input) return null;
++  const cleaned = input.replace(/[^0-9.]/g, "");
++  if (!cleaned) return null;
++  const val = Number.parseFloat(cleaned);
++  if (!Number.isFinite(val)) return null;
++  return Math.round(val * 100);
++}
++
+ export default function ScanTab() {
+-  const { activeTab } = useTabs();
++  const { activeTab, setActiveTab } = useTabs();
++  const { userId } = useAuth();
+   const [state, dispatch] = useReducer(scanReducer, initialState);
+ 
++  const ensureSeeded = useMutation(api.stores.ensureSeeded);
++  const confirmShelfScan = useMutation(api.scans.confirmShelfScan);
++  const setUserStoreState = useMutation(api.stores.setUserStoreState);
++  const chainStores = useQuery(api.stores.listChainStores);
++  const storeState = useQuery(api.stores.getUserStoreState, userId ? { userId } : "skip");
++
++  const [storeId, setStoreId] = useState<string | null>(null);
++  const [priceType, setPriceType] = useState<"total" | "unit">("total");
++  const [unit, setUnit] = useState<"ea" | "lb">("ea");
++  const [saveError, setSaveError] = useState<string | null>(null);
++  const [saving, setSaving] = useState(false);
++
+   const videoRef = useRef<HTMLVideoElement | null>(null);
+   const barcodeEngineRef = useRef<ScannerEngine | null>(null);
+   const priceEngineRef = useRef<ScannerEngine | null>(null);
+@@ -128,6 +153,16 @@ export default function ScanTab() {
+     }
+   }, [state.phase]);
+ 
++  useEffect(() => {
++    ensureSeeded({}).catch(() => {});
++  }, [ensureSeeded]);
++
++  useEffect(() => {
++    if (!userId) return;
++    const next = (storeState?.currentStoreId as any) ?? (chainStores?.[0]?.storeId as any) ?? null;
++    if (next && !storeId) setStoreId(String(next));
++  }, [userId, storeState, chainStores, storeId]);
++
+   const lastBarcodeValueRef = useRef<string | null>(null);
+   const lastBarcodeSeenAtRef = useRef<number | null>(null);
+ 
+@@ -386,7 +421,7 @@ export default function ScanTab() {
+       case "priceLocked":
+         return "Review the detected price and confirm.";
+       case "confirm":
+-        return "Data confirmed (hook this up to Convex).";
++        return "Save this scan to your basket.";
+       default:
+         return "";
+     }
+@@ -524,6 +559,59 @@ export default function ScanTab() {
+                 <p className="text-gray-400">Price</p>
+                 <p className="font-mono">{state.price ? `$${state.price}` : "— not locked yet —"}</p>
+               </div>
++
++              {state.phase === "confirm" && (
++                <div className="space-y-2">
++                  <div className="flex items-center justify-between gap-2">
++                    <label className="text-gray-400">Store</label>
++                    <select
++                      className="rounded-md bg-zinc-800 border border-zinc-700 px-2 py-1 text-xs"
++                      value={storeId ?? ""}
++                      onChange={(e) => {
++                        const v = e.target.value || null;
++                        setStoreId(v);
++                        if (userId && v) {
++                          setUserStoreState({ userId, currentStoreId: v as any }).catch(() => {});
++                        }
++                      }}
++                    >
++                      {(chainStores ?? []).map((s) => (
++                        <option key={String(s.storeId)} value={String(s.storeId)}>
++                          {s.name}
++                        </option>
++                      ))}
++                    </select>
++                  </div>
++
++                  <div className="flex items-center justify-between gap-2">
++                    <label className="text-gray-400">Price type</label>
++                    <select
++                      className="rounded-md bg-zinc-800 border border-zinc-700 px-2 py-1 text-xs"
++                      value={priceType}
++                      onChange={(e) => setPriceType(e.target.value as any)}
++                    >
++                      <option value="total">Total</option>
++                      <option value="unit">Unit</option>
++                    </select>
++                  </div>
++
++                  {priceType === "unit" && (
++                    <div className="flex items-center justify-between gap-2">
++                      <label className="text-gray-400">Unit</label>
++                      <select
++                        className="rounded-md bg-zinc-800 border border-zinc-700 px-2 py-1 text-xs"
++                        value={unit}
++                        onChange={(e) => setUnit(e.target.value as any)}
++                      >
++                        <option value="ea">Each</option>
++                        <option value="lb">Per lb</option>
++                      </select>
++                    </div>
++                  )}
++
++                  {saveError && <div className="text-red-300 text-[11px]">{saveError}</div>}
++                </div>
++              )}
+             </CardContent>
+ 
+             <CardFooter className="px-4 pb-4 flex justify-between gap-2">
+@@ -536,6 +624,44 @@ export default function ScanTab() {
+                     Confirm
+                   </Button>
+                 </>
++              ) : state.phase === "confirm" ? (
++                <>
++                  <Button variant="outline" size="sm" className="flex-1" onClick={backToBarcode}>
++                    Back
++                  </Button>
++                  <Button
++                    size="sm"
++                    className="flex-1"
++                    disabled={saving}
++                    onClick={async () => {
++                      try {
++                        setSaveError(null);
++                        if (!userId) throw new Error("You must be signed in to save scans.");
++                        if (!storeId) throw new Error("Pick a store.");
++                        const cents = parsePriceToCents(state.price);
++                        if (cents === null) throw new Error("Could not parse price.");
++                        if (!state.barcode) throw new Error("Missing barcode.");
++                        setSaving(true);
++                        await confirmShelfScan({
++                          userId,
++                          upc: state.barcode,
++                          priceCents: cents,
++                          priceType,
++                          unit: priceType === "unit" ? unit : undefined,
++                          storeId: storeId as any,
++                        });
++                        resetAll();
++                        setActiveTab("basket");
++                      } catch (err: any) {
++                        setSaveError(err?.message ?? "Failed to save.");
++                      } finally {
++                        setSaving(false);
++                      }
++                    }}
++                  >
++                    {saving ? "Saving…" : "Save"}
++                  </Button>
++                </>
+               ) : (
+                 <Button variant="outline" size="sm" className="flex-1" onClick={resetAll}>
+                   Reset
+diff --git a/app/scan/page.tsx b/app/scan/page.tsx
+index 8b9b517..fee2390 100644
+--- a/app/scan/page.tsx
++++ b/app/scan/page.tsx
+@@ -7,14 +7,7 @@ import ScanTab from "./ScanTab";
+ import PostsTab from "@/components/posts/PostsTab";
+ import SearchTab from "@/components/search/SearchTab";
+ import ProfileTab from "@/components/profile/ProfileTab";
+-
+-function BasketTab() {
+-  return (
+-    <main className="min-h-dvh bg-zinc-50 text-zinc-950 p-4">
+-      Basket (placeholder)
+-    </main>
+-  );
+-}
++import BasketTab from "@/components/basket/BasketTab";
+ 
+ export default function ScanRoot() {
+   return (
+diff --git a/convex/index.ts b/convex/index.ts
+index a3a3a07..85a095b 100644
+--- a/convex/index.ts
++++ b/convex/index.ts
+@@ -1,3 +1,7 @@
+ export * as messages from "./messages";
+ export * as posts from "./posts";
+ export * as items from "./items";
++export * as stores from "./stores";
++export * as products from "./products";
++export * as scans from "./scans";
++export * as baskets from "./baskets";
+diff --git a/convex/schema.ts b/convex/schema.ts
+index 1655288..052812f 100644
+--- a/convex/schema.ts
++++ b/convex/schema.ts
+@@ -8,6 +8,77 @@ const schema = defineSchema({
+     createdAt: v.number(),
+   }),
+ 
++  // ---- Price transparency foundations ----
++
++  storeChains: defineTable({
++    name: v.string(),
++    createdAt: v.number(),
++  }).index("by_name", ["name"]),
++
++  stores: defineTable({
++    chainId: v.id("storeChains"),
++    name: v.string(),
++    // "chain" = generic (no specific location); "location" = real place w/ coordinates
++    kind: v.union(v.literal("chain"), v.literal("location")),
++    address: v.optional(v.string()),
++    lat: v.optional(v.number()),
++    lng: v.optional(v.number()),
++    createdAt: v.number(),
++  })
++    .index("by_chain", ["chainId"])
++    .index("by_chain_kind", ["chainId", "kind"]),
++
++  userStoreState: defineTable({
++    userId: v.string(),
++    currentStoreId: v.optional(v.id("stores")),
++    compareStoreId: v.optional(v.id("stores")),
++    lastLat: v.optional(v.number()),
++    lastLng: v.optional(v.number()),
++    updatedAt: v.number(),
++  }).index("by_user", ["userId"]),
++
++  products: defineTable({
++    upc: v.string(),
++    name: v.optional(v.string()),
++    brand: v.optional(v.string()),
++    sizeText: v.optional(v.string()),
++    createdAt: v.number(),
++    updatedAt: v.number(),
++  }).index("by_upc", ["upc"]),
++
++  priceObservations: defineTable({
++    productId: v.id("products"),
++    storeId: v.id("stores"),
++    // cents
++    priceCents: v.number(),
++    // total = sticker price for the item; unit = $/lb, $/ea, etc.
++    priceType: v.union(v.literal("total"), v.literal("unit")),
++    unit: v.optional(v.union(v.literal("ea"), v.literal("lb"), v.literal("oz"), v.literal("kg"), v.literal("g"), v.literal("l"), v.literal("ml"))),
++    unitQuantity: v.optional(v.number()),
++    capturedAt: v.number(),
++    source: v.union(v.literal("scan"), v.literal("manual")),
++  })
++    .index("by_store_capturedAt", ["storeId", "capturedAt"])
++    .index("by_product_store_capturedAt", ["productId", "storeId", "capturedAt"]),
++
++  baskets: defineTable({
++    userId: v.string(),
++    name: v.string(),
++    isActive: v.boolean(),
++    createdAt: v.number(),
++    updatedAt: v.number(),
++  })
++    .index("by_user_active", ["userId", "isActive"])
++    .index("by_user_updatedAt", ["userId", "updatedAt"]),
++
++  basketItems: defineTable({
++    basketId: v.id("baskets"),
++    productId: v.id("products"),
++    quantity: v.number(),
++    createdAt: v.number(),
++    updatedAt: v.number(),
++  }).index("by_basket_product", ["basketId", "productId"]),
++
+   posts: defineTable({
+     authorId: v.string(),
+     content: v.string(),

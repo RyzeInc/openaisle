@@ -94,7 +94,17 @@ function scanReducer(state: ScanState, event: ScanEvent): ScanState {
 const PRICE_STABILITY_MS = 200;
 
 export default function ScanTab() {
-  const { activeTab } = useTabs();
+  const { activeTab, setActiveTab } = useTabs();
+  const ownerKey = useOwnerKey();
+  const ensureSeeded = useMutation(api.stores.ensureSeeded);
+  const confirmShelfScan = useMutation(api.scans.confirmShelfScan);
+  const stores = useQuery(api.stores.listStores, {});
+  const { currentStoreId, setCurrent } = useLocalStoreIds();
+
+  useEffect(() => {
+    ensureSeeded({}).catch(() => {});
+  }, [ensureSeeded]);
+
   const [state, dispatch] = useReducer(scanReducer, initialState);
 
   const videoRef = useRef<HTMLVideoElement | null>(null);
@@ -524,6 +534,71 @@ export default function ScanTab() {
                 <p className="text-gray-400">Price</p>
                 <p className="font-mono">{state.price ? `$${state.price}` : "— not locked yet —"}</p>
               </div>
+
+              {state.phase === "confirm" && (
+                <div className="pt-1 space-y-3">
+                  <div>
+                    <p className="text-gray-400 mb-1">Store</p>
+                    <select
+                      value={selectedStoreId ?? ""}
+                      onChange={(e) => setSelectedStoreId(e.target.value || null)}
+                      className="w-full rounded-xl border border-zinc-700 bg-zinc-950 px-3 py-2 text-sm text-white"
+                    >
+                      <option value="">Select store…</option>
+                      {(stores ?? []).map((s) => (
+                        <option key={s._id} value={s._id}>
+                          {s.chainName}{s.kind === "location" ? ` — ${s.name}` : ""}
+                        </option>
+                      ))}
+                    </select>
+                    <p className="mt-1 text-[11px] text-zinc-400">
+                      This is the store the shelf label was scanned at.
+                    </p>
+                  </div>
+
+                  <div>
+                    <p className="text-gray-400 mb-1">Interpretation</p>
+                    <div className="flex gap-2">
+                      <button
+                        type="button"
+                        onClick={() => setPriceTypeChoice("total")}
+                        className={`flex-1 rounded-xl border px-3 py-2 text-xs ${
+                          priceTypeChoice === "total" ? "border-emerald-500 bg-emerald-500/10" : "border-zinc-700 bg-zinc-950"
+                        }`}
+                      >
+                        Total price
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setPriceTypeChoice("unit")}
+                        className={`flex-1 rounded-xl border px-3 py-2 text-xs ${
+                          priceTypeChoice === "unit" ? "border-emerald-500 bg-emerald-500/10" : "border-zinc-700 bg-zinc-950"
+                        }`}
+                      >
+                        Unit price
+                      </button>
+                    </div>
+
+                    {priceTypeChoice === "unit" && (
+                      <div className="mt-2">
+                        <p className="text-gray-400 mb-1">Unit</p>
+                        <select
+                          value={unitChoice}
+                          onChange={(e) => setUnitChoice(e.target.value)}
+                          className="w-full rounded-xl border border-zinc-700 bg-zinc-950 px-3 py-2 text-sm text-white"
+                        >
+                          <option value="lb">$/lb</option>
+                          <option value="ea">$/each</option>
+                        </select>
+                      </div>
+                    )}
+
+                    <p className="mt-2 text-[11px] text-zinc-400">
+                      Produce and deli often use unit prices — saving this correctly now prevents bad comparisons later.
+                    </p>
+                  </div>
+                </div>
+              )}
             </CardContent>
 
             <CardFooter className="px-4 pb-4 flex justify-between gap-2">

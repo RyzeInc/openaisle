@@ -1,7 +1,13 @@
 import { defineSchema, defineTable } from "convex/server";
 import { v } from "convex/values";
 
+/**
+ * OpenAisle data model (MVP)
+ * - Keeps existing demo tables (messages/posts/items)
+ * - Adds foundations for scanning + store-to-store price comparisons
+ */
 const schema = defineSchema({
+  // ---- existing demo tables ----
   messages: defineTable({
     body: v.string(),
     userId: v.string(),
@@ -18,25 +24,18 @@ const schema = defineSchema({
     tags: v.array(v.string()),
   }).index("by_createdAt", ["createdAt"]),
 
-  comments: defineTable({
-    postId: v.id("posts"),
-    authorId: v.string(),
-    content: v.string(),
-    createdAt: v.number(),
-    pseudonym: v.string(),
-  }).index("by_post_createdAt", ["postId", "createdAt"]),
-
   likes: defineTable({
     postId: v.id("posts"),
     userId: v.string(),
-    createdAt: v.optional(v.number()),
+    createdAt: v.number(),
   }).index("by_post_user", ["postId", "userId"]),
 
-  userProfiles: defineTable({
+  comments: defineTable({
+    postId: v.id("posts"),
     userId: v.string(),
-    pseudonym: v.string(),
-    address: v.optional(v.string()),
-  }),
+    body: v.string(),
+    createdAt: v.number(),
+  }).index("by_post_createdAt", ["postId", "createdAt"]),
 
   items: defineTable({
     name: v.string(),
@@ -48,6 +47,106 @@ const schema = defineSchema({
     pricePerUnit: v.optional(v.number()),
     createdAt: v.number(),
   }),
+
+  // ---- price transparency foundations ----
+  storeChains: defineTable({
+    name: v.string(),
+    slug: v.string(),
+    createdAt: v.number(),
+  }).index("by_slug", ["slug"]),
+
+  stores: defineTable({
+    chainId: v.id("storeChains"),
+    name: v.string(),
+    // "chain_default" = chain-wide placeholder, "location" = real GPS store
+    kind: v.union(v.literal("chain_default"), v.literal("location")),
+    address: v.optional(v.string()),
+    lat: v.optional(v.number()),
+    lng: v.optional(v.number()),
+    createdAt: v.number(),
+  })
+    .index("by_chain", ["chainId"])
+    .index("by_kind", ["kind"]),
+
+  userStoreState: defineTable({
+    ownerKey: v.string(), // userId or deviceId
+    currentStoreId: v.optional(v.id("stores")),
+    compareStoreId: v.optional(v.id("stores")),
+    lastLat: v.optional(v.number()),
+    lastLng: v.optional(v.number()),
+    updatedAt: v.number(),
+  }).index("by_owner", ["ownerKey"]),
+
+  products: defineTable({
+    upc: v.string(),
+    name: v.optional(v.string()),
+    brand: v.optional(v.string()),
+    sizeText: v.optional(v.string()),
+    createdAt: v.number(),
+    updatedAt: v.number(),
+  }).index("by_upc", ["upc"]),
+
+  // Canonical concept for swap/equivalence ("Whole milk 1 gal", "Gala apples", etc.)
+  catalogItems: defineTable({
+    name: v.string(),
+    // Optional: for produce/deli concepts
+    defaultUnit: v.optional(v.string()), // "lb", "ea", etc
+    createdAt: v.number(),
+  }),
+
+  // Links a UPC product to a canonical concept (optionally chain-specific for store brands)
+  productCatalogLinks: defineTable({
+    productId: v.id("products"),
+    catalogItemId: v.id("catalogItems"),
+    chainId: v.optional(v.id("storeChains")),
+    isStoreBrand: v.boolean(),
+    createdAt: v.number(),
+    updatedAt: v.number(),
+  })
+    .index("by_product", ["productId"])
+    .index("by_catalog", ["catalogItemId"])
+    .index("by_catalog_chain", ["catalogItemId", "chainId"]),
+
+  priceObservations: defineTable({
+    ownerKey: v.string(),
+    storeId: v.id("stores"),
+    productId: v.optional(v.id("products")),
+    catalogItemId: v.optional(v.id("catalogItems")),
+
+    // Always store as integer cents
+    priceCents: v.number(),
+
+    // "total" = shelf total price, "unit" = price per unit (lb/ea/etc.)
+    priceType: v.union(v.literal("total"), v.literal("unit")),
+    unit: v.optional(v.string()), // e.g. "lb", "ea"
+    unitQuantity: v.optional(v.number()), // e.g. 2 lb if shelf says $5 / 2 lb
+
+    source: v.union(v.literal("scan"), v.literal("manual")),
+    observedAt: v.number(),
+  })
+    .index("by_store_product_time", ["storeId", "productId", "observedAt"])
+    .index("by_store_catalog_time", ["storeId", "catalogItemId", "observedAt"])
+    .index("by_owner", ["ownerKey"]),
+
+  baskets: defineTable({
+    ownerKey: v.string(),
+    name: v.string(),
+    createdAt: v.number(),
+    updatedAt: v.number(),
+  }).index("by_owner", ["ownerKey"]),
+
+  basketItems: defineTable({
+    basketId: v.id("baskets"),
+    productId: v.optional(v.id("products")),
+    catalogItemId: v.optional(v.id("catalogItems")),
+    quantity: v.number(),
+    // For produce later: "lb" or "ea". For now mostly "ea"
+    quantityUnit: v.optional(v.string()),
+    addedAt: v.number(),
+    updatedAt: v.number(),
+  })
+    .index("by_basket", ["basketId"])
+    .index("by_basket_product", ["basketId", "productId"]),
 });
 
 export default schema;
