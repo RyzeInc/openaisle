@@ -1,9 +1,14 @@
-export * as messages from "./messages";
-export * as posts from "./posts";
-export * as items from "./items";
+// convex/index.ts
+export * as messages from "./messages.js";
+export * as posts from "./posts.js";
+export * as items from "./items.js";
+export * as users from "./users.js";
 
 // price transparency foundations
-export * as stores from "./stores";
-export * as products from "./products";
-export * as scans from "./scans";
-export * as baskets from "./baskets";
+export * as stores from "./stores.js";
+export * as products from "./products.js";
+export * as scans from "./scans.js";
+export * as baskets from "./baskets.js";
+
+// optional (only if you actually use these as exported modules elsewhere)
+// export * as debug from "./debug.js";

@@ -7,6 +7,35 @@ import { v } from "convex/values";
  * - Adds foundations for scanning + store-to-store price comparisons
  */
 const schema = defineSchema({
+  // ---- identity / profile (pseudonymous) ----
+  users: defineTable({
+    clerkUserId: v.string(),
+    // Optional: set later once phone-first auth is in place.
+    phoneHash: v.optional(v.string()),
+    createdAt: v.number(),
+    status: v.union(v.literal("active"), v.literal("restricted"), v.literal("banned")),
+  }).index("by_clerkUserId", ["clerkUserId"]),
+
+  profiles: defineTable({
+    userId: v.id("users"),
+    screenName: v.string(),
+    avatarId: v.string(),
+    bio: v.string(),
+    // rename limits
+    screenNameChangedAt: v.optional(v.number()),
+    screenNameChangeCount: v.number(),
+  })
+    .index("by_userId", ["userId"])
+    .index("by_screenName", ["screenName"]),
+
+  userStats: defineTable({
+    userId: v.id("users"),
+    communityPoints: v.number(),
+    contributionsCount: v.number(),
+    streakDays: v.number(),
+    updatedAt: v.number(),
+  }).index("by_userId", ["userId"]),
+
   // ---- existing demo tables ----
   messages: defineTable({
     body: v.string(),
@@ -30,10 +59,12 @@ const schema = defineSchema({
     createdAt: v.number(),
   }).index("by_post_user", ["postId", "userId"]),
 
+  // NOTE: keep fields aligned with convex/posts.ts + components/posts/PostComments.tsx
   comments: defineTable({
     postId: v.id("posts"),
-    userId: v.string(),
-    body: v.string(),
+    authorId: v.string(),
+    content: v.string(),
+    pseudonym: v.string(),
     createdAt: v.number(),
   }).index("by_post_createdAt", ["postId", "createdAt"]),
 

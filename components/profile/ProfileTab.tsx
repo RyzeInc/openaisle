@@ -1,39 +1,172 @@
 "use client";
 
-import { SignedIn, SignedOut, SignInButton, UserButton } from "@clerk/nextjs";
+import { useMemo, useState } from "react";
+import { SignedIn, SignedOut, SignInButton, useClerk } from "@clerk/nextjs";
+import { useQuery } from "convex/react";
+import { api } from "@/convex/_generated/api";
+import ScreenNamePicker from "@/components/profile/ScreenNamePicker";
+import { ChevronRight, LogOut, Shield, Sparkles } from "lucide-react";
+
+function initials(name: string): string {
+  const parts = name.trim().split(/\s+/).filter(Boolean);
+  const a = parts[0]?.[0] ?? "?";
+  const b = parts[1]?.[0] ?? "";
+  return (a + b).toUpperCase();
+}
+
+function fmtInt(n: number) {
+  return Intl.NumberFormat().format(n);
+}
+
+function daysSince(ts: number) {
+  const d = Math.floor((Date.now() - ts) / (24 * 60 * 60 * 1000));
+  return Math.max(0, d);
+}
 
 export default function ProfileTab() {
-  return (
-    <div className="min-h-dvh px-4 py-6">
-      <h1 className="text-lg font-semibold text-white">Profile</h1>
+  const { signOut } = useClerk();
+  const me = useQuery(api.users.getMyProfile, {});
 
-      <div className="mt-4 rounded-2xl border border-white/10 bg-white/5 p-4">
-        <SignedIn>
-          <div className="flex items-center justify-between">
-            <div className="text-sm text-white/80">
-              Account
-            </div>
-            <UserButton afterSignOutUrl="/" />
+  const profile = me?.profile;
+  const stats = me?.stats;
+  const user = me?.user;
+
+  const screenName = profile?.screenName ?? "Loading…";
+  const [pickerOpen, setPickerOpen] = useState(false);
+
+  const accountAge = useMemo(
+    () => (user?.createdAt ? `${daysSince(user.createdAt)}d` : "—"),
+    [user?.createdAt],
+  );
+
+  return (
+    <div className="min-h-dvh px-4 py-6 bg-[#F4EFE6]">
+      <div className="mx-auto w-full max-w-xl">
+        <div className="flex items-center justify-between">
+          <div>
+            <div className="text-lg font-semibold text-black">Me</div>
+            <div className="text-xs text-black/60">Pseudonymous profile & progress</div>
           </div>
-        </SignedIn>
+        </div>
 
         <SignedOut>
-          <div className="text-sm text-white/80">
-            You’re signed out.
-          </div>
-          <div className="mt-3">
-            <SignInButton mode="modal">
-              <button className="rounded-xl bg-white/10 px-4 py-2 text-sm text-white">
-                Sign in
-              </button>
-            </SignInButton>
+          <div className="mt-4 rounded-3xl border border-black/10 bg-white/60 p-5">
+            <div className="text-sm font-semibold text-black">Sign in to build your profile</div>
+            <div className="mt-1 text-xs leading-relaxed text-black/60">
+              Your public identity is a screen name and avatar — no email/phone shown.
+            </div>
+            <div className="mt-4">
+              <SignInButton mode="modal">
+                <button className="w-full rounded-2xl bg-black px-4 py-3 text-sm font-semibold text-white">
+                  Sign in
+                </button>
+              </SignInButton>
+            </div>
           </div>
         </SignedOut>
+
+        <SignedIn>
+          <div className="mt-4 rounded-3xl border border-black/10 bg-white/70 p-5">
+            <div className="flex items-center gap-4">
+              <div className="h-16 w-16 shrink-0 rounded-2xl bg-black/10 flex items-center justify-center">
+                <div className="text-lg font-bold text-black/70">{initials(screenName)}</div>
+              </div>
+              <div className="min-w-0 flex-1">
+                <div className="truncate text-base font-semibold text-black">{screenName}</div>
+                <div className="mt-0.5 text-xs text-black/60">Community identity</div>
+              </div>
+              <button
+                type="button"
+                onClick={() => setPickerOpen(true)}
+                className="rounded-2xl border border-black/10 bg-white/80 px-3 py-2 text-xs font-semibold text-black/80 hover:bg-white"
+              >
+                Edit
+              </button>
+            </div>
+
+            <div className="mt-5 grid grid-cols-3 gap-3">
+              <div className="rounded-2xl border border-black/10 bg-white/60 p-3">
+                <div className="text-[11px] text-black/55">Points</div>
+                <div className="text-sm font-semibold text-black">
+                  {fmtInt(stats?.communityPoints ?? 0)}
+                </div>
+              </div>
+              <div className="rounded-2xl border border-black/10 bg-white/60 p-3">
+                <div className="text-[11px] text-black/55">Contribs</div>
+                <div className="text-sm font-semibold text-black">
+                  {fmtInt(stats?.contributionsCount ?? 0)}
+                </div>
+              </div>
+              <div className="rounded-2xl border border-black/10 bg-white/60 p-3">
+                <div className="text-[11px] text-black/55">Account age</div>
+                <div className="text-sm font-semibold text-black">{accountAge}</div>
+              </div>
+            </div>
+          </div>
+
+          <div className="mt-4 rounded-3xl border border-black/10 bg-white/70 p-5">
+            <div className="flex items-center justify-between">
+              <div className="text-sm font-semibold text-black">Achievements</div>
+              <button
+                type="button"
+                className="inline-flex items-center gap-1 text-xs font-semibold text-black/70 hover:text-black"
+                onClick={() => alert("Achievements page next")}
+              >
+                View all <ChevronRight className="h-4 w-4" />
+              </button>
+            </div>
+
+            <div className="mt-4 flex gap-3">
+              {Array.from({ length: 5 }).map((_, i) => (
+                <div
+                  key={i}
+                  className="h-14 w-14 rounded-full border border-black/10 bg-white/60 flex items-center justify-center"
+                  title="Locked"
+                >
+                  <Sparkles className="h-6 w-6 text-black/30" />
+                </div>
+              ))}
+            </div>
+
+            <div className="mt-3 text-xs text-black/55">
+              Coming soon: badges, streaks, and avatar cosmetics.
+            </div>
+          </div>
+
+          <div className="mt-4 rounded-3xl border border-black/10 bg-white/70 overflow-hidden">
+            <a href="/account" className="flex items-center justify-between px-5 py-4 hover:bg-black/[0.03]">
+              <div className="flex items-center gap-3">
+                <Shield className="h-5 w-5 text-black/60" />
+                <div>
+                  <div className="text-sm font-semibold text-black">Account & Security</div>
+                  <div className="text-xs text-black/55">Email, phone, sign-in methods</div>
+                </div>
+              </div>
+              <ChevronRight className="h-5 w-5 text-black/40" />
+            </a>
+
+            <button
+              type="button"
+              onClick={() => void signOut({ redirectUrl: "/" })}
+              className="w-full flex items-center justify-between px-5 py-4 border-t border-black/10 hover:bg-black/[0.03]"
+            >
+              <div className="flex items-center gap-3">
+                <LogOut className="h-5 w-5 text-black/60" />
+                <div className="text-sm font-semibold text-black">Sign out</div>
+              </div>
+              <ChevronRight className="h-5 w-5 text-black/40" />
+            </button>
+          </div>
+        </SignedIn>
       </div>
 
-      <div className="mt-6 text-sm text-white/50">
-        (Profile settings go here later)
-      </div>
+      <SignedIn>
+        <ScreenNamePicker
+          open={pickerOpen}
+          current={profile?.screenName ?? ""}
+          onClose={() => setPickerOpen(false)}
+        />
+      </SignedIn>
     </div>
   );
 }

@@ -4,6 +4,7 @@ import "./globals.css";
 import { ClerkProvider } from "@clerk/nextjs";
 import ConvexClientProvider from "@/components/ConvexClientProvider";
 import { PwaRegister } from "@/components/pwa-register";
+import UserBootstrap from "@/components/auth/UserBootstrap";
 
 const geistSans = Geist({
   variable: "--font-geist-sans",
@@ -41,7 +42,10 @@ export default function RootLayout({
         </head>
         <body className={`${geistSans.variable} ${geistMono.variable} antialiased`}>
           <PwaRegister />
-          <ConvexClientProvider>{children}</ConvexClientProvider>
+          <ConvexClientProvider>
+            <UserBootstrap />
+            {children}
+          </ConvexClientProvider>
         </body>
       </html>
     </ClerkProvider>

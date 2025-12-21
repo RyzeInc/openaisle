@@ -1,5 +1,59 @@
 import { query, mutation } from "./_generated/server";
 import { v } from "convex/values";
+import { makeScreenName } from "./usernames";
+
+async function getOrCreatePseudonym(ctx: any, clerkUserId: string): Promise<string> {
+  const user = await ctx.db
+    .query("users")
+    .withIndex("by_clerkUserId", (q: any) => q.eq("clerkUserId", clerkUserId))
+    .first();
+
+  if (user) {
+    const profile = await ctx.db
+      .query("profiles")
+      .withIndex("by_userId", (q: any) => q.eq("userId", user._id))
+      .first();
+    if (profile) return profile.screenName;
+  }
+
+  // Fallback: deterministic name; best-effort record creation
+  let variant = 0;
+  let pseudonym = makeScreenName(clerkUserId, variant);
+  while (
+    (await ctx.db
+      .query("profiles")
+      .withIndex("by_screenName", (q: any) => q.eq("screenName", pseudonym))
+      .first())
+  ) {
+    variant += 1;
+    pseudonym = makeScreenName(clerkUserId, variant);
+    if (variant > 50) break;
+  }
+
+  try {
+    const userId =
+      user?._id ??
+      (await ctx.db.insert("users", {
+        clerkUserId,
+        phoneHash: undefined,
+        createdAt: Date.now(),
+        status: "active",
+      }));
+
+    await ctx.db.insert("profiles", {
+      userId,
+      screenName: pseudonym,
+      avatarId: "default",
+      bio: "",
+      screenNameChangedAt: undefined,
+      screenNameChangeCount: 0,
+    });
+  } catch {
+    // ignore
+  }
+
+  return pseudonym;
+}
 
 function extractTags(content: string): string[] {
   const text = content.toLowerCase();
@@ -47,7 +101,7 @@ export const createPost = mutation({
 
     const userId = identity.subject;
     const tags = extractTags(content);
-    const pseudonym = "Shopper";
+    const pseudonym = await getOrCreatePseudonym(ctx, userId);
 
     return await ctx.db.insert("posts", {
       authorId: userId,
@@ -67,21 +121,15 @@ export const getPosts = query({
     const identity = await ctx.auth.getUserIdentity();
     const currentUserId = identity?.subject ?? null;
 
-    const posts = await ctx.db
-      .query("posts")
-      .withIndex("by_createdAt")
-      .order("desc")
-      .take(50);
+    const posts = await ctx.db.query("posts").withIndex("by_createdAt").order("desc").take(50);
 
     const results: any[] = [];
-
     for (const post of posts) {
       const likes = await ctx.db
         .query("likes")
         .withIndex("by_post_user", (q) => q.eq("postId", post._id))
         .collect();
 
-      const likesCount = likes.length;
       const likedByCurrent = !!currentUserId && likes.some((l) => l.userId === currentUserId);
 
       const comments = await ctx.db
@@ -89,9 +137,12 @@ export const getPosts = query({
         .withIndex("by_post_createdAt", (q) => q.eq("postId", post._id))
         .collect();
 
-      const commentCount = comments.length;
-
-      results.push({ ...post, likesCount, likedByCurrent, commentCount });
+      results.push({
+        ...post,
+        likesCount: likes.length,
+        likedByCurrent,
+        commentCount: comments.length,
+      });
     }
 
     return results;
@@ -128,7 +179,7 @@ export const createComment = mutation({
     if (!identity) throw new Error("Not authenticated");
 
     const userId = identity.subject;
-    const pseudonym = "Shopper";
+    const pseudonym = await getOrCreatePseudonym(ctx, userId);
 
     return await ctx.db.insert("comments", {
       postId,

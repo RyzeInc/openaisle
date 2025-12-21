@@ -61,7 +61,7 @@ export default function PostItem({ post }: PostProps) {
     }
   }
 
-  const displayName = "Shopper";
+  const displayName = post.pseudonym || "Shopper";
   const relativeTime = formatRelativeTime(post.createdAt);
 
   return (
@@ -71,11 +71,7 @@ export default function PostItem({ post }: PostProps) {
           <span className="text-sm font-semibold text-gray-900">{displayName}</span>
           <span className="text-xs text-gray-500">{relativeTime}</span>
         </div>
-        <button
-          type="button"
-          className="text-gray-400 hover:text-gray-600 px-2 py-1"
-          aria-label="Post options"
-        >
+        <button type="button" className="text-gray-400 hover:text-gray-600 px-2 py-1" aria-label="Post options">
           •••
         </button>
       </header>
@@ -106,21 +102,13 @@ export default function PostItem({ post }: PostProps) {
         )}
 
         <div className="flex items-center gap-6 text-sm text-gray-600">
-          <button
-            type="button"
-            onClick={handleLike}
-            className="flex items-center gap-1 hover:text-[#6c47ff] focus:outline-none"
-          >
+          <button type="button" onClick={handleLike} className="flex items-center gap-1 hover:text-[#6c47ff] focus:outline-none">
             <span>👍</span>
             <span>{post.likedByCurrent ? "Liked" : "Like"}</span>
             <span>({post.likesCount})</span>
           </button>
 
-          <button
-            type="button"
-            onClick={() => setShowComments((prev) => !prev)}
-            className="flex items-center gap-1 hover:text-[#6c47ff] focus:outline-none"
-          >
+          <button type="button" onClick={() => setShowComments((prev) => !prev)} className="flex items-center gap-1 hover:text-[#6c47ff] focus:outline-none">
             <span>💬</span>
             <span>Comments</span>
             <span>({post.commentCount})</span>

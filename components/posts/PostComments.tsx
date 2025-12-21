@@ -49,10 +49,10 @@ export default function PostComments({ postId }: PostCommentsProps) {
         {comments.map((c) => (
           <div key={c._id.toString()} className="text-sm">
             <div className="flex items-center justify-between text-gray-500 mb-0.5">
-              <span className="font-semibold text-gray-800">Shopper</span>
+              <span className="font-semibold text-gray-800">{c.pseudonym || "Shopper"}</span>
               <span>{formatRelativeTime(c.createdAt)}</span>
             </div>
-            <p className="text-gray-800 whitespace-pre-wrap break-words">{c.body}</p>
+            <p className="text-gray-800 whitespace-pre-wrap break-words">{c.content}</p>
           </div>
         ))}
         {comments.length === 0 && (
