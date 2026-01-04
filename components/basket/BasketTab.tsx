@@ -56,7 +56,7 @@ function BasketContent() {
       ? {
           ownerKey,
           currentStoreId: currentStoreId as Id<"stores"> | undefined,
-          compareStoreId: compareStoreId as Id<"stores"> | undefined,
+          compareStoreId: (compareStoreId ?? undefined) as Id<"stores"> | undefined,
         }
       : "skip"
   );

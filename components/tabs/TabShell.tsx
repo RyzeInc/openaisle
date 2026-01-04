@@ -93,11 +93,14 @@ export function TabShell({
   const setActiveTab = React.useCallback((t: TabId) => {
     setActiveTabState((prev) => {
       if (prev === t) return prev;
-      try {
-        writeHashTab(t);
-      } catch {
-        // ignore
-      }
+      // Schedule hash update after render to avoid side effects during render
+      queueMicrotask(() => {
+        try {
+          writeHashTab(t);
+        } catch {
+          // ignore
+        }
+      });
       return t;
     });
   }, []);
