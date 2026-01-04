@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useMemo, useState, useCallback } from "react";
-import { Authenticated, Unauthenticated, useQuery, useMutation } from "convex/react";
+import { Authenticated, Unauthenticated, AuthLoading, useQuery, useMutation } from "convex/react";
 import { api } from "@/convex/_generated/api";
 import type { Id } from "@/convex/_generated/dataModel";
 import { useLocalStoreIds } from "@/lib/useLocalStoreIds";
@@ -500,6 +500,29 @@ function SearchContent() {
   );
 }
 
+function AuthLoadingState() {
+  return (
+    <main className="min-h-dvh bg-zinc-50 text-zinc-950 pb-28">
+      <div className="max-w-3xl mx-auto">
+        {/* Header skeleton */}
+        <header className="sticky top-0 z-40 bg-zinc-50/95 backdrop-blur-sm px-4 pt-4 pb-2 border-b border-zinc-100">
+          <div className="h-12 bg-zinc-200 rounded-xl animate-pulse" />
+          <div className="mt-3 flex items-center gap-2">
+            <div className="h-8 w-32 bg-zinc-200 rounded-lg animate-pulse" />
+            <div className="flex-1" />
+            <div className="h-8 w-20 bg-zinc-200 rounded-lg animate-pulse" />
+          </div>
+        </header>
+        <div className="px-4 py-4 space-y-3">
+          {Array.from({ length: 5 }).map((_, i) => (
+            <SkeletonSearchRow key={i} />
+          ))}
+        </div>
+      </div>
+    </main>
+  );
+}
+
 export default function SearchTab() {
   return (
     <ErrorBoundary>
@@ -515,6 +538,11 @@ export default function SearchTab() {
           </p>
         </main>
       </Unauthenticated>
+
+      {/* Show loading state while Convex/Clerk determine auth status */}
+      <AuthLoading>
+        <AuthLoadingState />
+      </AuthLoading>
     </ErrorBoundary>
   );
 }
