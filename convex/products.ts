@@ -97,3 +97,45 @@ export const searchStoreProducts = query({
       .take(take);
   },
 });
+
+export const getProductById = query({
+  args: { productId: v.id("products") },
+  handler: async (ctx, { productId }) => {
+    const product = await ctx.db.get(productId);
+    if (!product) return null;
+    
+    // Get the first store product to get image/description if available
+    const storeProduct = await ctx.db
+      .query("storeProducts")
+      .withIndex("by_product", (q) => q.eq("productId", productId))
+      .first();
+    
+    return {
+      _id: product._id,
+      upc: product.upc,
+      name: product.name ?? storeProduct?.name ?? `Product ${product.upc}`,
+      brand: product.brand ?? storeProduct?.brand,
+      size: product.sizeText ?? storeProduct?.sizeText,
+      description: null, // Add description field to schema if needed
+      imageUrl: null, // Add imageUrl field to storeProducts schema if needed
+    };
+  },
+});
+
+export const getPriceObservationsForProduct = query({
+  args: { productId: v.id("products") },
+  handler: async (ctx, { productId }) => {
+    // Get all store products for this product
+    const storeProducts = await ctx.db
+      .query("storeProducts")
+      .withIndex("by_product", (q) => q.eq("productId", productId))
+      .collect();
+    
+    // Build observations from store products (they already have latest prices)
+    return storeProducts.map((sp) => ({
+      storeId: sp.storeId,
+      priceCents: sp.priceCents,
+      observedAt: sp.observedAt,
+    }));
+  },
+});

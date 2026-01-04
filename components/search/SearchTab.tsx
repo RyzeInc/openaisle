@@ -7,15 +7,19 @@ import type { Id } from "@/convex/_generated/dataModel";
 import { useLocalStoreIds } from "@/lib/useLocalStoreIds";
 import { useOwnerKey } from "@/lib/useOwnerKey";
 import { useRouter } from "next/navigation";
+import { Check } from "lucide-react";
+import { cn } from "@/lib/utils";
 
 // New UI components
 import { SearchInput } from "./SearchInput";
 import { SearchResultRow, SearchResultList, type SearchResultItem } from "./SearchResultRow";
-import { QuickFilters, SortChip, type FilterChip } from "./QuickFilters";
+import { QuickFilters, type FilterChip } from "./QuickFilters";
 import { SkeletonSearchRow } from "@/components/ui/skeleton";
 import { StoreLensSwitcher, type Store } from "@/components/basket/StoreLensSwitcher";
 import { useToast } from "@/components/ui/toast";
 import { ErrorBoundary } from "@/components/ui/error";
+import { VoiceInputOverlay } from "@/components/ui/voice-input";
+import { FilterDrawer, FilterTrigger, FilterSection, CheckboxFilter } from "@/components/ui/filter-drawer";
 
 type SortOption = "relevance" | "price_asc" | "price_desc";
 
@@ -145,6 +149,13 @@ function SearchContent() {
   const [debouncedQuery, setDebouncedQuery] = useState("");
   const [brand, setBrand] = useState<string | undefined>();
   const [sortBy, setSortBy] = useState<SortOption>("relevance");
+  
+  // Voice input state
+  const [isVoiceOpen, setIsVoiceOpen] = useState(false);
+  
+  // Filter drawer state
+  const [isFilterOpen, setIsFilterOpen] = useState(false);
+  const [selectedBrands, setSelectedBrands] = useState<Set<string>>(new Set());
 
   const { currentStoreId, setCurrent } = useLocalStoreIds();
   const stores = useQuery(api.stores.listStores, {});
@@ -251,9 +262,36 @@ function SearchContent() {
     router.push("/scan");
   };
 
+  const handleVoiceResult = (text: string) => {
+    setQuery(text);
+    setIsVoiceOpen(false);
+  };
+
+  const handleFilterApply = () => {
+    // Apply brand filter from selected brands
+    if (selectedBrands.size === 1) {
+      setBrand(Array.from(selectedBrands)[0]);
+    } else if (selectedBrands.size === 0) {
+      setBrand(undefined);
+    }
+    setIsFilterOpen(false);
+  };
+
+  const handleFilterReset = () => {
+    setSelectedBrands(new Set());
+    setBrand(undefined);
+  };
+
+  const handleBrandChange = (selected: string[]) => {
+    setSelectedBrands(new Set(selected));
+  };
+
+  const activeFilterCount = (brand ? 1 : 0) + (sortBy !== "relevance" ? 1 : 0);
+
   const handleFilterToggle = (filterId: string) => {
     if (filterId === "brand") {
       setBrand(undefined);
+      setSelectedBrands(new Set());
     }
   };
 
@@ -289,6 +327,7 @@ function SearchContent() {
             value={query}
             onChange={setQuery}
             onScan={handleScan}
+            onVoice={() => setIsVoiceOpen(true)}
             recentSearches={recentSearches}
             onClearRecent={clearRecentSearches}
             isLoading={isLoading && hasQuery}
@@ -305,10 +344,9 @@ function SearchContent() {
             
             <div className="flex-1" />
             
-            <SortChip
-              value={sortBy}
-              options={SORT_OPTIONS}
-              onChange={(v) => setSortBy(v as SortOption)}
+            <FilterTrigger
+              onClick={() => setIsFilterOpen(true)}
+              activeCount={activeFilterCount}
             />
           </div>
 
@@ -405,6 +443,59 @@ function SearchContent() {
           )}
         </div>
       </div>
+
+      {/* Voice Input Overlay */}
+      <VoiceInputOverlay
+        isOpen={isVoiceOpen}
+        onClose={() => setIsVoiceOpen(false)}
+        onResult={handleVoiceResult}
+      />
+
+      {/* Filter Drawer */}
+      <FilterDrawer
+        open={isFilterOpen}
+        onClose={() => setIsFilterOpen(false)}
+        onApply={handleFilterApply}
+        onReset={handleFilterReset}
+        title="Filters"
+        activeCount={activeFilterCount}
+      >
+        {brands.length > 0 && (
+          <FilterSection title="Brand" defaultOpen>
+            <CheckboxFilter
+              options={brands.map((b) => ({
+                id: b,
+                label: b,
+              }))}
+              selected={Array.from(selectedBrands)}
+              onChange={handleBrandChange}
+            />
+          </FilterSection>
+        )}
+        
+        <FilterSection title="Sort By" defaultOpen>
+          <div className="space-y-2">
+            {SORT_OPTIONS.map((option) => (
+              <button
+                key={option.value}
+                type="button"
+                onClick={() => setSortBy(option.value as SortOption)}
+                className={cn(
+                  "w-full flex items-center justify-between p-3 rounded-xl transition-colors",
+                  sortBy === option.value
+                    ? "bg-emerald-50 text-emerald-700"
+                    : "hover:bg-zinc-50"
+                )}
+              >
+                <span>{option.label}</span>
+                {sortBy === option.value && (
+                  <Check className="size-4 text-emerald-500" />
+                )}
+              </button>
+            ))}
+          </div>
+        </FilterSection>
+      </FilterDrawer>
     </main>
   );
 }

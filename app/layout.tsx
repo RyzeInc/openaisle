@@ -1,4 +1,4 @@
-import type { Metadata } from "next";
+import type { Metadata, Viewport } from "next";
 import { Geist, Geist_Mono } from "next/font/google";
 import "./globals.css";
 import { ClerkProvider } from "@clerk/nextjs";
@@ -18,11 +18,14 @@ const geistMono = Geist_Mono({
   subsets: ["latin"],
 });
 
+export const viewport: Viewport = {
+  themeColor: "#000000",
+};
+
 export const metadata: Metadata = {
   title: "OpenAisle",
   description: "Scan barcodes and shelf prices with OpenAisle.",
   manifest: "/manifest.webmanifest",
-  themeColor: "#000000",
   icons: {
     icon: "/icons/icon-192.png",
     apple: "/icons/icon-192.png",

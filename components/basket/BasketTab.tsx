@@ -12,6 +12,7 @@ import { useToast } from "@/components/ui/toast";
 // New UI components
 import { StoreLensSwitcher, StoreDiffSummary, type Store } from "./StoreLensSwitcher";
 import { BasketItemRow, BasketItemList, BasketSummary, type BasketItem } from "./BasketItemRow";
+import { StoreComparisonView, type StoreTotal } from "./StoreComparisonView";
 import { SkeletonBasketRow } from "@/components/ui/skeleton";
 import { ErrorBoundary } from "@/components/ui/error";
 
@@ -34,6 +35,7 @@ function BasketContent() {
   
   // Compare mode state
   const [showCompare, setShowCompare] = useState(false);
+  const [showAllStores, setShowAllStores] = useState(false);
   const [compareStoreId, setCompareStoreId] = useState<string | null>(null);
 
   // Mutations
@@ -137,6 +139,31 @@ function BasketContent() {
         delta: 0,
       };
 
+  // Mock store totals for comparison view (in production, this would come from API)
+  const storeTotals: StoreTotal[] = useMemo(() => {
+    if (!storesList.length || !basketItems.length) return [];
+    
+    // For now, show current store and a couple others with slightly varied prices
+    return storesList.slice(0, 4).map((store, index) => {
+      const baseTotal = totals.current || 0;
+      const variation = 1 + (index - 1) * 0.05; // -5% to +10%
+      const storeTotal = Math.round(baseTotal * variation);
+      
+      return {
+        storeId: store.id,
+        storeName: store.name,
+        chainName: store.chainName,
+        chainSlug: store.chainSlug,
+        totalCents: storeTotal,
+        itemCount: basketItems.length,
+        availableCount: basketItems.length - Math.floor(index * 0.5),
+        substitutedCount: index > 1 ? 1 : 0,
+        unavailableCount: index > 2 ? 1 : 0,
+        distance: 0.5 + index * 1.2,
+      };
+    }).sort((a, b) => a.totalCents - b.totalCents);
+  }, [storesList, basketItems.length, totals.current]);
+
   // Handlers
   const handleStoreChange = useCallback((storeId: string | null) => {
     setCurrent(storeId);
@@ -148,6 +175,15 @@ function BasketContent() {
       setShowCompare(true);
     }
   }, []);
+
+  const handleStoreSelectFromComparison = useCallback((storeId: string) => {
+    setCurrent(storeId);
+    setShowAllStores(false);
+    addToast({
+      type: "success",
+      title: `Switched to ${storesList.find(s => s.id === storeId)?.name ?? "store"}`,
+    });
+  }, [setCurrent, storesList, addToast]);
 
   const handleQuantityChange = useCallback(async (itemId: string, quantity: number) => {
     try {
@@ -232,17 +268,30 @@ function BasketContent() {
             </div>
 
             {/* Toggle Compare Mode */}
-            <button
-              type="button"
-              onClick={() => setShowCompare(!showCompare)}
-              className={`px-3 py-1.5 text-sm font-medium rounded-lg transition-colors ${
-                showCompare
-                  ? "bg-blue-100 text-blue-700"
-                  : "bg-zinc-100 text-zinc-600 hover:bg-zinc-200"
-              }`}
-            >
-              {showCompare ? "Hide Compare" : "Compare Stores"}
-            </button>
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                onClick={() => setShowAllStores(!showAllStores)}
+                className={`px-3 py-1.5 text-sm font-medium rounded-lg transition-colors ${
+                  showAllStores
+                    ? "bg-emerald-100 text-emerald-700"
+                    : "bg-zinc-100 text-zinc-600 hover:bg-zinc-200"
+                }`}
+              >
+                All Stores
+              </button>
+              <button
+                type="button"
+                onClick={() => setShowCompare(!showCompare)}
+                className={`px-3 py-1.5 text-sm font-medium rounded-lg transition-colors ${
+                  showCompare
+                    ? "bg-blue-100 text-blue-700"
+                    : "bg-zinc-100 text-zinc-600 hover:bg-zinc-200"
+                }`}
+              >
+                {showCompare ? "Hide Compare" : "Compare"}
+              </button>
+            </div>
           </div>
 
           {/* Store Selector */}
@@ -259,14 +308,26 @@ function BasketContent() {
 
         {/* Content */}
         <div className="px-4 py-4 space-y-4">
+          {/* All Stores Comparison View */}
+          {showAllStores && basketItems.length > 0 && (
+            <StoreComparisonView
+              stores={storeTotals}
+              currentStoreId={currentStoreId ?? undefined}
+              onStoreSelect={handleStoreSelectFromComparison}
+              isLoading={stores === undefined}
+            />
+          )}
+
           {/* Summary */}
-          <BasketSummary
-            itemCount={basketItems.length}
-            totalCents={totals.current}
-            compareTotalCents={showCompare && compareStore ? totals.compare : undefined}
-            storeName={currentStore?.name}
-            compareStoreName={compareStore?.name}
-          />
+          {!showAllStores && (
+            <BasketSummary
+              itemCount={basketItems.length}
+              totalCents={totals.current}
+              compareTotalCents={showCompare && compareStore ? totals.compare : undefined}
+              storeName={currentStore?.name}
+              compareStoreName={compareStore?.name}
+            />
+          )}
 
           {/* Diff Summary (when comparing) */}
           {showCompare && compareStore && basketItems.length > 0 && (
