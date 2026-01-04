@@ -5,6 +5,7 @@
 import React, { useCallback, useEffect, useMemo, useReducer, useRef, useState } from "react";
 import { useMutation, useQuery } from "convex/react";
 import { api } from "@/convex/_generated/api";
+import type { Id } from "@/convex/_generated/dataModel";
 
 import { useTabs } from "@/components/tabs/TabShell";
 import { Button } from "@/components/ui/button";
@@ -108,15 +109,12 @@ export default function ScanTab() {
   const ownerKey = useOwnerKey();
   const { currentStoreId, setCurrent } = useLocalStoreIds();
 
-  // Convex calls (cast to any so missing API entries don't hard-fail TS during iteration)
-  const ensureSeeded = useMutation((api as any).stores?.ensureSeeded);
-  const confirmShelfScan = useMutation((api as any).scans?.confirmShelfScan);
+  // Convex calls
+  const ensureSeeded = useMutation(api.stores.ensureSeeded);
+  const confirmShelfScan = useMutation(api.scans.confirmShelfScan);
 
-  // Prefer listStores if you implement it; fallback to listChainsAndDefaults (or nothing).
-  const storesList =
-    (useQuery as any)((api as any).stores?.listStores, {}) ??
-    (useQuery as any)((api as any).stores?.listChainsAndDefaults, {}) ??
-    null;
+  // Fetch stores list
+  const storesList = useQuery(api.stores.listStores, {});
 
   // Local UI state for confirm phase
   const [selectedStoreId, setSelectedStoreId] = useState<string | null>(currentStoreId ?? null);
@@ -429,24 +427,12 @@ export default function ScanTab() {
 
   // normalize stores data into a simple array of options
   const storeOptions: Array<{ id: string; label: string }> = useMemo(() => {
-    if (!storesList) return [];
-    // If listStores exists, assume it returns [{_id, chainName, name, kind}, ...]
-    if (Array.isArray(storesList) && storesList.length && storesList[0]?.chainName) {
-      return storesList.map((s: any) => ({
-        id: String(s._id),
-        label: `${s.chainName}${s.kind === "location" ? ` — ${s.name}` : ""}`,
-      }));
-    }
-    // If listChainsAndDefaults exists, assume it returns [{ chain, defaultStore }, ...]
-    if (Array.isArray(storesList) && storesList.length && storesList[0]?.chain?.name) {
-      return storesList
-        .map((row: any) => row?.defaultStore && row?.chain?.name
-          ? { id: String(row.defaultStore._id), label: String(row.chain.name) }
-          : null
-        )
-        .filter(Boolean) as Array<{ id: string; label: string }>;
-    }
-    return [];
+    if (!storesList || !Array.isArray(storesList)) return [];
+    
+    return storesList.map((s) => ({
+      id: String(s._id),
+      label: `${s.chainName}${s.kind === "location" ? ` — ${s.name}` : ""}`,
+    }));
   }, [storesList]);
 
   const onSave = async () => {
@@ -466,18 +452,16 @@ export default function ScanTab() {
       // persist local store selection
       setCurrent(storeId);
 
-      // Call Convex if available
-      if (confirmShelfScan) {
-        await confirmShelfScan({
-          userId: ownerKey || "anon",
-          upc,
-          storeId,
-          priceCents: cents,
-          priceType: priceTypeChoice,
-          unit: priceTypeChoice === "unit" ? unitChoice : undefined,
-          isStoreBrand,
-        });
-      }
+      // Call Convex
+      await confirmShelfScan({
+        ownerKey: ownerKey || "anon",
+        upc,
+        storeId: storeId as Id<"stores">,
+        priceCents: cents,
+        priceType: priceTypeChoice,
+        unit: priceTypeChoice === "unit" ? unitChoice : undefined,
+        isStoreBrand,
+      });
 
       // go to basket
       setActiveTab("basket");

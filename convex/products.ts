@@ -231,7 +231,7 @@ export const seedProducts = mutation({
 
     for (const item of sampleProducts) {
       // Check if product already exists (from our in-memory map)
-      let product = productByUpc.get(item.upc);
+      const product = productByUpc.get(item.upc);
       let productId = product?._id;
       
       if (!product) {
