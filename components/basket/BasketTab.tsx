@@ -15,6 +15,8 @@ import { BasketItemRow, BasketItemList, BasketSummary, type BasketItem } from ".
 import { StoreComparisonView, type StoreTotal } from "./StoreComparisonView";
 import { SkeletonBasketRow } from "@/components/ui/skeleton";
 import { ErrorBoundary } from "@/components/ui/error";
+import { useTabs } from "@/components/tabs/TabShell";
+import { EmptyBasketIllustration } from "@/components/ui/illustrations";
 
 /**
  * BasketTab - Modern grocery basket with store comparison
@@ -32,6 +34,7 @@ function BasketContent() {
   const ownerKey = useOwnerKey();
   const { currentStoreId, setCurrent } = useLocalStoreIds();
   const { addToast } = useToast();
+  const { setActiveTab } = useTabs();
   
   // Compare mode state
   const [showCompare, setShowCompare] = useState(false);
@@ -253,18 +256,13 @@ function BasketContent() {
   const isEmpty = !isLoading && basketItems.length === 0;
 
   return (
-    <main className="min-h-dvh bg-zinc-50 text-zinc-950 pb-28">
+    <main className="min-h-dvh bg-[#F4EFE6] text-zinc-950 pb-28">
       <div className="max-w-xl mx-auto">
         {/* Header */}
-        <header className="sticky top-0 z-40 bg-zinc-50/95 backdrop-blur-sm px-4 pt-4 pb-3 border-b border-zinc-100">
+        <header className="sticky top-0 z-40 bg-[#F4EFE6]/95 backdrop-blur-sm px-4 pt-4 pb-3 border-b border-black/10">
           <div className="flex items-center justify-between gap-3 mb-3">
             <div>
               <h1 className="text-2xl font-semibold tracking-tight">Basket</h1>
-              {ownerKey && (
-                <p className="text-xs text-zinc-400 mt-0.5 font-mono truncate max-w-[180px]">
-                  {ownerKey}
-                </p>
-              )}
             </div>
 
             {/* Toggle Compare Mode */}
@@ -350,18 +348,21 @@ function BasketContent() {
 
           {/* Empty State */}
           {isEmpty && (
-            <div className="rounded-2xl border border-zinc-200 bg-white p-8 text-center">
-              <div className="text-4xl mb-3">🛒</div>
+            <div className="rounded-2xl border border-black/10 bg-white/80 p-8 text-center">
+              <div className="flex justify-center mb-4">
+                <EmptyBasketIllustration />
+              </div>
               <h3 className="font-medium text-zinc-900 mb-1">Your basket is empty</h3>
               <p className="text-sm text-zinc-500 mb-4">
                 Scan products or search to add items to your basket
               </p>
-              <a
-                href="/search"
-                className="inline-flex items-center justify-center px-4 py-2 bg-blue-600 text-white text-sm font-medium rounded-lg hover:bg-blue-700 transition-colors"
+              <button
+                type="button"
+                onClick={() => setActiveTab("search")}
+                className="inline-flex items-center justify-center px-4 py-2 bg-black text-white text-sm font-medium rounded-xl hover:bg-black/90 transition-colors"
               >
                 Start Shopping
-              </a>
+              </button>
             </div>
           )}
 

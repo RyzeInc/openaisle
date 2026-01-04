@@ -6,6 +6,7 @@ import { api } from "@/convex/_generated/api";
 import type { Id } from "@/convex/_generated/dataModel";
 import PostItem from "@/components/posts/PostItem";
 import PostForm from "@/components/posts/PostForm";
+import { EmptyFeedIllustration } from "@/components/ui/illustrations";
 
 type PostResult = {
   _id: Id<"posts">;
@@ -26,8 +27,14 @@ function AuthedFeed() {
   return (
     <div>
       {posts.length === 0 ? (
-        <div className="mt-6 text-sm text-gray-600">
-          No posts yet. Create the first one.
+        <div className="text-center py-12">
+          <div className="flex justify-center mb-4">
+            <EmptyFeedIllustration />
+          </div>
+          <h3 className="font-medium text-zinc-900 mb-1">No posts yet</h3>
+          <p className="text-sm text-zinc-500">
+            Be the first to share something with the community
+          </p>
         </div>
       ) : (
         <div className="space-y-3">
@@ -44,7 +51,7 @@ export default function PostsTab() {
   const [composerOpen, setComposerOpen] = useState(false);
 
   return (
-    <main className="min-h-dvh bg-zinc-50 text-zinc-950">
+    <main className="min-h-dvh bg-[#F4EFE6] text-zinc-950">
       <div className="relative max-w-2xl mx-auto py-6 px-4">
         <div className="flex items-center justify-between mb-4">
           <div className="flex flex-col">

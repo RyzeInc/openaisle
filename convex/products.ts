@@ -139,3 +139,144 @@ export const getPriceObservationsForProduct = query({
     }));
   },
 });
+
+/**
+ * Seeds sample grocery products into the database for demo/dev purposes.
+ * Creates products in the `products` table and populates `storeProducts` 
+ * with prices at each seeded store.
+ */
+export const seedProducts = mutation({
+  args: {},
+  handler: async (ctx) => {
+    const now = Date.now();
+
+    // Sample grocery products with realistic UPCs and data
+    const sampleProducts = [
+      // Dairy
+      { upc: "078742000107", name: "Whole Milk", brand: "Great Value", sizeText: "1 gallon", basePriceCents: 348 },
+      { upc: "041130006159", name: "2% Reduced Fat Milk", brand: "Publix", sizeText: "1 gallon", basePriceCents: 379 },
+      { upc: "036632000019", name: "Large Eggs", brand: "Eggland's Best", sizeText: "12 ct", basePriceCents: 449 },
+      { upc: "049000050103", name: "Greek Yogurt", brand: "Chobani", sizeText: "5.3 oz", basePriceCents: 169 },
+      { upc: "021130099221", name: "Butter Salted", brand: "Kerrygold", sizeText: "8 oz", basePriceCents: 549 },
+      { upc: "070470000671", name: "Shredded Cheddar Cheese", brand: "Kraft", sizeText: "8 oz", basePriceCents: 399 },
+      
+      // Bread & Bakery
+      { upc: "073410013270", name: "White Bread", brand: "Nature's Own", sizeText: "20 oz", basePriceCents: 349 },
+      { upc: "072945620102", name: "Whole Wheat Bread", brand: "Dave's Killer Bread", sizeText: "21 oz", basePriceCents: 579 },
+      { upc: "014100044468", name: "English Muffins", brand: "Thomas'", sizeText: "6 ct", basePriceCents: 449 },
+      
+      // Produce (unit prices)
+      { upc: "000000004011", name: "Bananas", brand: null, sizeText: "per lb", basePriceCents: 59 },
+      { upc: "000000004065", name: "Green Grapes", brand: null, sizeText: "per lb", basePriceCents: 299 },
+      { upc: "000000003082", name: "Gala Apples", brand: null, sizeText: "per lb", basePriceCents: 179 },
+      { upc: "000000004664", name: "Roma Tomatoes", brand: null, sizeText: "per lb", basePriceCents: 199 },
+      { upc: "000000004060", name: "Broccoli Crowns", brand: null, sizeText: "per lb", basePriceCents: 249 },
+      { upc: "000000004068", name: "Yellow Onions", brand: null, sizeText: "per lb", basePriceCents: 129 },
+      
+      // Meat & Protein
+      { upc: "041130002632", name: "Chicken Breast Boneless", brand: "Publix", sizeText: "per lb", basePriceCents: 499 },
+      { upc: "074175451042", name: "Ground Beef 80/20", brand: "Certified Angus Beef", sizeText: "per lb", basePriceCents: 599 },
+      { upc: "023700012333", name: "Bacon", brand: "Oscar Mayer", sizeText: "16 oz", basePriceCents: 699 },
+      
+      // Pantry Staples
+      { upc: "051500246023", name: "Peanut Butter Creamy", brand: "Jif", sizeText: "16 oz", basePriceCents: 389 },
+      { upc: "051500255162", name: "Grape Jelly", brand: "Smucker's", sizeText: "18 oz", basePriceCents: 329 },
+      { upc: "021000658831", name: "Mayonnaise", brand: "Hellmann's", sizeText: "30 oz", basePriceCents: 649 },
+      { upc: "054400000078", name: "Ketchup", brand: "Heinz", sizeText: "38 oz", basePriceCents: 449 },
+      { upc: "041129474892", name: "Chicken Broth", brand: "Swanson", sizeText: "32 oz", basePriceCents: 299 },
+      { upc: "020000124285", name: "Pasta Spaghetti", brand: "Barilla", sizeText: "16 oz", basePriceCents: 169 },
+      { upc: "051000012517", name: "Pasta Sauce Marinara", brand: "Prego", sizeText: "24 oz", basePriceCents: 349 },
+      
+      // Beverages
+      { upc: "049000006346", name: "Coca-Cola", brand: "Coca-Cola", sizeText: "12 pack 12 oz cans", basePriceCents: 699 },
+      { upc: "012000161155", name: "Orange Juice", brand: "Tropicana", sizeText: "52 oz", basePriceCents: 449 },
+      { upc: "041303020807", name: "Sparkling Water", brand: "LaCroix", sizeText: "8 pack 12 oz cans", basePriceCents: 499 },
+      
+      // Snacks
+      { upc: "028400071420", name: "Potato Chips", brand: "Lay's", sizeText: "10 oz", basePriceCents: 449 },
+      { upc: "044000032182", name: "Oreo Cookies", brand: "Nabisco", sizeText: "14.3 oz", basePriceCents: 499 },
+    ];
+
+    // Get all seeded stores
+    const stores = await ctx.db.query("stores").collect();
+    if (stores.length === 0) {
+      throw new Error("No stores found. Run ensureSeeded first.");
+    }
+
+    // Price variation by chain (simulate different store pricing)
+    const chainPriceMultipliers: Record<string, number> = {
+      "publix": 1.0,
+      "whole-foods": 1.15,  // ~15% more expensive
+      "walmart": 0.92,      // ~8% cheaper
+      "target": 0.98,       // ~2% cheaper
+      "kroger": 0.95,       // ~5% cheaper
+    };
+
+    let productsCreated = 0;
+    let storeProductsCreated = 0;
+
+    for (const item of sampleProducts) {
+      // Check if product already exists
+      let product = await ctx.db.query("products").withIndex("by_upc", (q) => q.eq("upc", item.upc)).unique();
+      
+      if (!product) {
+        const productId = await ctx.db.insert("products", {
+          upc: item.upc,
+          name: item.name,
+          brand: item.brand ?? undefined,
+          sizeText: item.sizeText,
+          createdAt: now,
+          updatedAt: now,
+        });
+        product = await ctx.db.get(productId);
+        productsCreated++;
+      }
+
+      if (!product) continue;
+
+      // Create storeProducts entries for each store
+      for (const store of stores) {
+        // Check if storeProduct already exists
+        const existing = await ctx.db
+          .query("storeProducts")
+          .withIndex("by_store_product", (q) => q.eq("storeId", store._id).eq("productId", product!._id))
+          .unique();
+
+        if (existing) continue;
+
+        // Get chain slug to apply price multiplier
+        const chain = await ctx.db.get(store.chainId);
+        const multiplier = chainPriceMultipliers[chain?.slug ?? "publix"] ?? 1.0;
+        
+        // Add some random variance (+/- 5%)
+        const variance = 0.95 + Math.random() * 0.1;
+        const priceCents = Math.round(item.basePriceCents * multiplier * variance);
+
+        const searchText = [item.name, item.brand, item.upc].filter(Boolean).join(" ");
+
+        await ctx.db.insert("storeProducts", {
+          storeId: store._id,
+          productId: product._id,
+          upc: item.upc,
+          name: item.name,
+          brand: item.brand ?? undefined,
+          sizeText: item.sizeText,
+          searchText,
+          priceCents,
+          priceType: item.sizeText?.includes("per lb") ? "unit" : "total",
+          unit: item.sizeText?.includes("per lb") ? "lb" : undefined,
+          observedAt: now - Math.floor(Math.random() * 7 * 24 * 60 * 60 * 1000), // Random time in last 7 days
+          updatedAt: now,
+        });
+        storeProductsCreated++;
+      }
+    }
+
+    return { 
+      ok: true, 
+      productsCreated, 
+      storeProductsCreated,
+      message: `Created ${productsCreated} products and ${storeProductsCreated} store products`
+    };
+  },
+});

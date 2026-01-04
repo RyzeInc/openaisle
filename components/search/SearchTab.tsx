@@ -20,6 +20,7 @@ import { useToast } from "@/components/ui/toast";
 import { ErrorBoundary } from "@/components/ui/error";
 import { VoiceInputOverlay } from "@/components/ui/voice-input";
 import { FilterDrawer, FilterTrigger, FilterSection, CheckboxFilter } from "@/components/ui/filter-drawer";
+import { EmptySearchIllustration, SearchPromptIllustration } from "@/components/ui/illustrations";
 
 type SortOption = "relevance" | "price_asc" | "price_desc";
 
@@ -318,10 +319,10 @@ function SearchContent() {
   const hasQuery = debouncedQuery.length > 0;
 
   return (
-    <main className="min-h-dvh bg-zinc-50 text-zinc-950 pb-28">
+    <main className="min-h-dvh bg-[#F4EFE6] text-zinc-950 pb-28">
       <div className="max-w-3xl mx-auto">
         {/* Header */}
-        <header className="sticky top-0 z-40 bg-zinc-50/95 backdrop-blur-sm px-4 pt-4 pb-2 border-b border-zinc-100">
+        <header className="sticky top-0 z-40 bg-[#F4EFE6]/95 backdrop-blur-sm px-4 pt-4 pb-2 border-b border-black/10">
           {/* Search Input */}
           <SearchInput
             value={query}
@@ -408,7 +409,9 @@ function SearchContent() {
           {/* Empty State */}
           {!isLoading && !hasResults && hasQuery && (
             <div className="text-center py-12">
-              <div className="text-4xl mb-3">🔍</div>
+              <div className="flex justify-center mb-4">
+                <EmptySearchIllustration />
+              </div>
               <h3 className="font-medium text-zinc-900 mb-1">No items found</h3>
               <p className="text-sm text-zinc-500">
                 Try different words or check spelling
@@ -434,7 +437,9 @@ function SearchContent() {
           {/* Initial State */}
           {!isLoading && !hasQuery && (
             <div className="text-center py-12">
-              <div className="text-4xl mb-3">🛒</div>
+              <div className="flex justify-center mb-4">
+                <SearchPromptIllustration />
+              </div>
               <h3 className="font-medium text-zinc-900 mb-1">Search for products</h3>
               <p className="text-sm text-zinc-500">
                 Type a product name, brand, or scan a barcode
@@ -502,10 +507,10 @@ function SearchContent() {
 
 function AuthLoadingState() {
   return (
-    <main className="min-h-dvh bg-zinc-50 text-zinc-950 pb-28">
+    <main className="min-h-dvh bg-[#F4EFE6] text-zinc-950 pb-28">
       <div className="max-w-3xl mx-auto">
         {/* Header skeleton */}
-        <header className="sticky top-0 z-40 bg-zinc-50/95 backdrop-blur-sm px-4 pt-4 pb-2 border-b border-zinc-100">
+        <header className="sticky top-0 z-40 bg-[#F4EFE6]/95 backdrop-blur-sm px-4 pt-4 pb-2 border-b border-black/10">
           <div className="h-12 bg-zinc-200 rounded-xl animate-pulse" />
           <div className="mt-3 flex items-center gap-2">
             <div className="h-8 w-32 bg-zinc-200 rounded-lg animate-pulse" />
@@ -531,7 +536,7 @@ export default function SearchTab() {
       </Authenticated>
 
       <Unauthenticated>
-        <main className="min-h-dvh bg-zinc-50 text-zinc-950 p-4 max-w-3xl mx-auto flex flex-col justify-center gap-3">
+        <main className="min-h-dvh bg-[#F4EFE6] text-zinc-950 p-4 max-w-3xl mx-auto flex flex-col justify-center gap-3">
           <h1 className="text-xl font-semibold">You&apos;re signed out.</h1>
           <p className="text-sm text-gray-600">
             Sign in from the Profile tab to use Search.
