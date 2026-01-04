@@ -1,10 +1,11 @@
 "use client";
 
 import { useEffect, useMemo, useState, useCallback } from "react";
-import { Authenticated, Unauthenticated, useQuery } from "convex/react";
+import { Authenticated, Unauthenticated, useQuery, useMutation } from "convex/react";
 import { api } from "@/convex/_generated/api";
 import type { Id } from "@/convex/_generated/dataModel";
 import { useLocalStoreIds } from "@/lib/useLocalStoreIds";
+import { useOwnerKey } from "@/lib/useOwnerKey";
 import { useRouter } from "next/navigation";
 
 // New UI components
@@ -13,6 +14,8 @@ import { SearchResultRow, SearchResultList, type SearchResultItem } from "./Sear
 import { QuickFilters, SortChip, type FilterChip } from "./QuickFilters";
 import { SkeletonSearchRow } from "@/components/ui/skeleton";
 import { StoreLensSwitcher, type Store } from "@/components/basket/StoreLensSwitcher";
+import { useToast } from "@/components/ui/toast";
+import { ErrorBoundary } from "@/components/ui/error";
 
 type SortOption = "relevance" | "price_asc" | "price_desc";
 
@@ -68,31 +71,76 @@ function useRecentSearches() {
   return { recentSearches, addRecentSearch, clearRecentSearches };
 }
 
-// Mock basket state - will be replaced with Convex
-function useBasketState() {
-  const [basketItems, setBasketItems] = useState<Map<string, number>>(new Map());
+// Hook to get basket quantities for each product
+function useBasketState(ownerKey: string | null) {
+  const addItem = useMutation(api.baskets.addItem);
+  const updateQuantity = useMutation(api.baskets.updateQuantity);
 
-  const getQuantity = useCallback((productId: string) => {
-    return basketItems.get(productId) ?? 0;
-  }, [basketItems]);
+  // Fetch current basket to get quantities
+  const basketData = useQuery(
+    api.baskets.getBasketView,
+    ownerKey ? { ownerKey } : "skip"
+  );
 
-  const setQuantity = useCallback((productId: string, quantity: number) => {
-    setBasketItems((prev) => {
-      const next = new Map(prev);
-      if (quantity <= 0) {
-        next.delete(productId);
-      } else {
-        next.set(productId, quantity);
+  // Build a map of productId -> { itemId, quantity }
+  const basketMap = useMemo(() => {
+    const map = new Map<string, { itemId: Id<"basketItems">; quantity: number }>();
+    for (const line of basketData?.lines ?? []) {
+      // The line.id is the basketItem id, we need productId
+      // In the current schema, productId is what we search by
+      // We'll match by name for now since we don't have productId in the line directly
+      // Actually, let's use the itemId and match in a different way
+      // For now, we'll use the line.id as the product key
+      if (line.upc) {
+        map.set(line.upc, { itemId: line.id, quantity: line.quantity });
       }
-      return next;
-    });
-  }, []);
+    }
+    return map;
+  }, [basketData]);
 
-  return { getQuantity, setQuantity };
+  const getQuantity = useCallback(
+    (productId: string, upc?: string) => {
+      // Try by UPC first
+      if (upc) {
+        const byUpc = basketMap.get(upc);
+        if (byUpc) return byUpc.quantity;
+      }
+      return 0;
+    },
+    [basketMap]
+  );
+
+  const setQuantity = useCallback(
+    async (productId: string, quantity: number, upc?: string) => {
+      if (!ownerKey) return;
+
+      // Check if already in basket by UPC
+      const existing = upc ? basketMap.get(upc) : undefined;
+
+      if (existing) {
+        // Update existing item
+        await updateQuantity({
+          itemId: existing.itemId,
+          quantity,
+        });
+      } else if (quantity > 0) {
+        // Add new item
+        await addItem({
+          ownerKey,
+          productId: productId as Id<"products">,
+          quantity,
+        });
+      }
+    },
+    [ownerKey, basketMap, addItem, updateQuantity]
+  );
+
+  return { getQuantity, setQuantity, isLoading: basketData === undefined };
 }
 
 function SearchContent() {
   const router = useRouter();
+  const ownerKey = useOwnerKey();
   const [query, setQuery] = useState("");
   const [debouncedQuery, setDebouncedQuery] = useState("");
   const [brand, setBrand] = useState<string | undefined>();
@@ -105,7 +153,7 @@ function SearchContent() {
   );
 
   const { recentSearches, addRecentSearch, clearRecentSearches } = useRecentSearches();
-  const { getQuantity, setQuantity } = useBasketState();
+  const { getQuantity, setQuantity } = useBasketState(ownerKey);
 
   // Debounce search query
   useEffect(() => {
@@ -209,8 +257,22 @@ function SearchContent() {
     }
   };
 
-  const handleQuantityChange = (productId: string, quantity: number) => {
-    setQuantity(productId, quantity);
+  const { addToast } = useToast();
+
+  const handleQuantityChange = async (productId: string, quantity: number, upc: string) => {
+    try {
+      await setQuantity(productId, quantity, upc);
+      if (quantity > 0 && getQuantity(productId, upc) === 0) {
+        addToast({ type: "success", title: "Added to basket" });
+      }
+    } catch (error) {
+      console.error("Failed to update basket:", error);
+      addToast({
+        type: "error",
+        title: "Couldn't update basket",
+        message: "Please try again",
+      });
+    }
   };
 
   const isLoading = rawResults === undefined;
@@ -323,7 +385,7 @@ function SearchContent() {
                 <SearchResultRow
                   key={item._id}
                   item={item}
-                  basketQuantity={getQuantity(item.productId)}
+                  basketQuantity={getQuantity(item.productId, item.upc)}
                   onQuantityChange={handleQuantityChange}
                   showStore={!storeId}
                 />
@@ -349,7 +411,7 @@ function SearchContent() {
 
 export default function SearchTab() {
   return (
-    <>
+    <ErrorBoundary>
       <Authenticated>
         <SearchContent />
       </Authenticated>
@@ -362,6 +424,6 @@ export default function SearchTab() {
           </p>
         </main>
       </Unauthenticated>
-    </>
+    </ErrorBoundary>
   );
 }

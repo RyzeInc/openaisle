@@ -30,7 +30,7 @@ interface SearchResultRowProps {
   /** Current quantity in basket (0 = not in basket) */
   basketQuantity?: number;
   /** Called when add/quantity changes */
-  onQuantityChange?: (productId: string, quantity: number) => void;
+  onQuantityChange?: (productId: string, quantity: number, upc: string) => void;
   /** Whether to show store info (when viewing "all stores") */
   showStore?: boolean;
   /** Compact mode for smaller screens */
@@ -71,7 +71,7 @@ export function SearchResultRow({
   const unitPriceLabel = formatUnitPrice(item);
 
   const handleQuantityChange = (quantity: number) => {
-    onQuantityChange?.(item.productId, quantity);
+    onQuantityChange?.(item.productId, quantity, item.upc);
   };
 
   return (

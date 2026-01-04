@@ -1,17 +1,19 @@
 "use client";
 
 import React, { useMemo, useState, useCallback } from "react";
-import { useQuery } from "convex/react";
+import { useQuery, useMutation } from "convex/react";
 import { api } from "@/convex/_generated/api";
 import type { Id } from "@/convex/_generated/dataModel";
 
 import { useOwnerKey } from "@/lib/useOwnerKey";
 import { useLocalStoreIds } from "@/lib/useLocalStoreIds";
+import { useToast } from "@/components/ui/toast";
 
 // New UI components
 import { StoreLensSwitcher, StoreDiffSummary, type Store } from "./StoreLensSwitcher";
 import { BasketItemRow, BasketItemList, BasketSummary, type BasketItem } from "./BasketItemRow";
 import { SkeletonBasketRow } from "@/components/ui/skeleton";
+import { ErrorBoundary } from "@/components/ui/error";
 
 /**
  * BasketTab - Modern grocery basket with store comparison
@@ -22,29 +24,29 @@ import { SkeletonBasketRow } from "@/components/ui/skeleton";
  * - Inline quantity editing with stepper
  * - Match badges when items differ between stores
  * - Skeleton loading states
+ * - Toast notifications for errors
  */
 
-// Helper to parse price strings like "$4.99" to cents
-function parsePriceToCents(priceStr: string): number {
-  const match = priceStr.match(/\$?([\d.]+)/);
-  if (!match) return 0;
-  return Math.round(parseFloat(match[1]) * 100);
-}
-
-export default function BasketTab() {
+function BasketContent() {
   const ownerKey = useOwnerKey();
   const { currentStoreId, setCurrent } = useLocalStoreIds();
+  const { addToast } = useToast();
   
   // Compare mode state
   const [showCompare, setShowCompare] = useState(false);
   const [compareStoreId, setCompareStoreId] = useState<string | null>(null);
 
+  // Mutations
+  const updateQuantity = useMutation(api.baskets.updateQuantity);
+  const removeItem = useMutation(api.baskets.removeItem);
+  const clearBasket = useMutation(api.baskets.clearBasket);
+
   // Fetch stores from Convex
   const stores = useQuery(api.stores.listStores, {});
   
-  // Fetch basket data using the Convex basket query
+  // Fetch detailed basket data with full price info
   const basketData = useQuery(
-    api.baskets.getBasketView,
+    api.baskets.getDetailedBasketView,
     ownerKey
       ? {
           ownerKey,
@@ -76,15 +78,16 @@ export default function BasketTab() {
     if (basketData?.lines) {
       return basketData.lines.map((line) => ({
         id: line.id,
-        productId: line.id,
+        productId: line.productId ?? line.id,
         upc: line.upc ?? undefined,
         name: line.name,
         brand: line.brand ?? undefined,
+        sizeText: line.sizeText ?? undefined,
         quantity: line.quantity,
-        currentPriceCents: line.currentPrice ? parsePriceToCents(line.currentPrice) : undefined,
-        comparePriceCents: line.comparePrice ? parsePriceToCents(line.comparePrice) : undefined,
-        observedAt: line.updatedAt,
-        matchType: "exact" as const,
+        currentPriceCents: line.currentPriceCents ?? undefined,
+        comparePriceCents: line.comparePriceCents ?? undefined,
+        observedAt: line.currentObservedAt ?? line.updatedAt,
+        matchType: line.matchType,
       }));
     }
 
@@ -105,6 +108,18 @@ export default function BasketTab() {
 
     return [];
   }, [basketData, legacyItems]);
+
+  // Calculate match type counts for diff summary
+  const matchCounts = useMemo(() => {
+    const counts = { matched: 0, sizeChanged: 0, substituted: 0, missing: 0 };
+    for (const item of basketItems) {
+      if (item.matchType === "exact" || item.matchType === "equivalent") counts.matched++;
+      else if (item.matchType === "different-size") counts.sizeChanged++;
+      else if (item.matchType === "substitute") counts.substituted++;
+      else if (item.matchType === "missing") counts.missing++;
+    }
+    return counts;
+  }, [basketItems]);
 
   // Calculate totals - using direct calculation instead of useMemo to avoid React Compiler issues
   const totals = basketData?.totals 
@@ -134,20 +149,69 @@ export default function BasketTab() {
     }
   }, []);
 
-  const handleQuantityChange = useCallback((itemId: string, quantity: number) => {
-    // TODO: Wire up to Convex mutation
-    console.log("Quantity change:", itemId, quantity);
-  }, []);
+  const handleQuantityChange = useCallback(async (itemId: string, quantity: number) => {
+    try {
+      await updateQuantity({
+        itemId: itemId as Id<"basketItems">,
+        quantity,
+      });
+    } catch (error) {
+      console.error("Failed to update quantity:", error);
+      addToast({
+        type: "error",
+        title: "Couldn't update quantity",
+        message: "Please try again",
+      });
+    }
+  }, [updateQuantity, addToast]);
 
-  const handleRemove = useCallback((itemId: string) => {
-    // TODO: Wire up to Convex mutation
-    console.log("Remove item:", itemId);
-  }, []);
+  const handleRemove = useCallback(async (itemId: string) => {
+    try {
+      await removeItem({
+        itemId: itemId as Id<"basketItems">,
+      });
+      addToast({
+        type: "success",
+        title: "Item removed",
+      });
+    } catch (error) {
+      console.error("Failed to remove item:", error);
+      addToast({
+        type: "error",
+        title: "Couldn't remove item",
+        message: "Please try again",
+      });
+    }
+  }, [removeItem, addToast]);
 
-  const handleSwap = useCallback((itemId: string) => {
-    // TODO: Open swap options sheet
-    console.log("Swap item:", itemId);
-  }, []);
+  const handleClearBasket = useCallback(async () => {
+    if (!ownerKey) return;
+    if (!confirm("Clear all items from your basket?")) return;
+    try {
+      await clearBasket({ ownerKey });
+      addToast({
+        type: "success",
+        title: "Basket cleared",
+      });
+    } catch (error) {
+      console.error("Failed to clear basket:", error);
+      addToast({
+        type: "error",
+        title: "Couldn't clear basket",
+        message: "Please try again",
+      });
+    }
+  }, [ownerKey, clearBasket, addToast]);
+
+  // eslint-disable-next-line @typescript-eslint/no-unused-vars
+  const handleSwap = useCallback((_itemId: string) => {
+    // TODO: Open swap options sheet - future feature
+    addToast({
+      type: "info",
+      title: "Coming soon",
+      message: "Swap options will be available in a future update",
+    });
+  }, [addToast]);
 
   const isLoading = stores === undefined || (ownerKey && basketData === undefined && legacyItems === undefined);
   const isEmpty = !isLoading && basketItems.length === 0;
@@ -207,10 +271,10 @@ export default function BasketTab() {
           {/* Diff Summary (when comparing) */}
           {showCompare && compareStore && basketItems.length > 0 && (
             <StoreDiffSummary
-              matched={basketItems.length}
-              sizeChanged={0}
-              substituted={0}
-              missing={0}
+              matched={matchCounts.matched}
+              sizeChanged={matchCounts.sizeChanged}
+              substituted={matchCounts.substituted}
+              missing={matchCounts.missing}
             />
           )}
 
@@ -228,29 +292,59 @@ export default function BasketTab() {
             <div className="rounded-2xl border border-zinc-200 bg-white p-8 text-center">
               <div className="text-4xl mb-3">🛒</div>
               <h3 className="font-medium text-zinc-900 mb-1">Your basket is empty</h3>
-              <p className="text-sm text-zinc-500">
+              <p className="text-sm text-zinc-500 mb-4">
                 Scan products or search to add items to your basket
               </p>
+              <a
+                href="/search"
+                className="inline-flex items-center justify-center px-4 py-2 bg-blue-600 text-white text-sm font-medium rounded-lg hover:bg-blue-700 transition-colors"
+              >
+                Start Shopping
+              </a>
             </div>
           )}
 
           {/* Basket Items */}
           {!isLoading && !isEmpty && (
-            <BasketItemList>
-              {basketItems.map((item) => (
-                <BasketItemRow
-                  key={item.id}
-                  item={item}
-                  showComparison={showCompare && !!compareStore}
-                  onQuantityChange={handleQuantityChange}
-                  onRemove={handleRemove}
-                  onSwap={handleSwap}
-                />
-              ))}
-            </BasketItemList>
+            <>
+              <BasketItemList>
+                {basketItems.map((item) => (
+                  <BasketItemRow
+                    key={item.id}
+                    item={item}
+                    showComparison={showCompare && !!compareStore}
+                    onQuantityChange={handleQuantityChange}
+                    onRemove={handleRemove}
+                    onSwap={handleSwap}
+                  />
+                ))}
+              </BasketItemList>
+
+              {/* Clear Basket */}
+              <div className="pt-4 border-t border-zinc-100">
+                <button
+                  type="button"
+                  onClick={handleClearBasket}
+                  className="w-full py-2 text-sm text-red-600 hover:text-red-700 hover:bg-red-50 rounded-lg transition-colors"
+                >
+                  Clear Basket
+                </button>
+              </div>
+            </>
           )}
         </div>
       </div>
     </main>
+  );
+}
+
+/**
+ * BasketTab with error boundary wrapper
+ */
+export default function BasketTab() {
+  return (
+    <ErrorBoundary>
+      <BasketContent />
+    </ErrorBoundary>
   );
 }

@@ -120,3 +120,56 @@
     @apply bg-background text-foreground;
   }
 }
+
+/* Custom animations for grocery UX */
+@keyframes shimmer {
+  100% {
+    transform: translateX(100%);
+  }
+}
+
+.animate-shimmer {
+  animation: shimmer 1.5s infinite;
+}
+
+/* Smooth list item transitions */
+.basket-item-enter {
+  opacity: 0;
+  transform: translateY(10px);
+}
+.basket-item-enter-active {
+  opacity: 1;
+  transform: translateY(0);
+  transition: opacity 200ms ease-out, transform 200ms ease-out;
+}
+.basket-item-exit {
+  opacity: 1;
+  transform: translateY(0);
+}
+.basket-item-exit-active {
+  opacity: 0;
+  transform: translateX(-20px);
+  transition: opacity 150ms ease-in, transform 150ms ease-in;
+}
+
+/* Active state for touch targets */
+.touch-active:active {
+  transform: scale(0.98);
+  transition: transform 75ms ease-out;
+}
+
+/* Price delta animations */
+@keyframes price-flash-green {
+  0%, 100% { background-color: transparent; }
+  50% { background-color: rgb(220 252 231); }
+}
+@keyframes price-flash-red {
+  0%, 100% { background-color: transparent; }
+  50% { background-color: rgb(254 226 226); }
+}
+.price-flash-positive {
+  animation: price-flash-green 600ms ease-out;
+}
+.price-flash-negative {
+  animation: price-flash-red 600ms ease-out;
+}
