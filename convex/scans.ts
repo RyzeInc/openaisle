@@ -23,6 +23,7 @@ export const confirmShelfScan = mutation({
   },
   handler: async (ctx, args) => {
     const now = Date.now();
+    const fallbackName = `UPC ${args.upc}`;
 
     // 1) Upsert product
     const existingProduct = await ctx.db.query("products").withIndex("by_upc", (q) => q.eq("upc", args.upc)).unique();
@@ -33,6 +34,12 @@ export const confirmShelfScan = mutation({
         createdAt: now,
         updatedAt: now,
       }));
+
+    const product = existingProduct ?? (await ctx.db.get(productId));
+    const name = product?.name ?? fallbackName;
+    const brand = product?.brand ?? undefined;
+    const sizeText = product?.sizeText ?? undefined;
+    const searchText = [name, brand, args.upc].filter(Boolean).join(" ");
 
     // 2) Record observation
     await ctx.db.insert("priceObservations", {
@@ -49,6 +56,43 @@ export const confirmShelfScan = mutation({
       source: "scan",
       observedAt: now,
     });
+
+    // 2b) Update latest per-store snapshot
+    const existingStoreProduct = await ctx.db
+      .query("storeProducts")
+      .withIndex("by_store_product", (q) => q.eq("storeId", args.storeId).eq("productId", productId))
+      .unique();
+
+    if (!existingStoreProduct) {
+      await ctx.db.insert("storeProducts", {
+        storeId: args.storeId,
+        productId,
+        upc: args.upc,
+        name,
+        brand,
+        sizeText,
+        searchText,
+        priceCents: args.priceCents,
+        priceType: args.priceType,
+        unit: args.unit,
+        unitQuantity: args.unitQuantity,
+        observedAt: now,
+        updatedAt: now,
+      });
+    } else {
+      await ctx.db.patch(existingStoreProduct._id, {
+        name,
+        brand,
+        sizeText,
+        searchText,
+        priceCents: args.priceCents,
+        priceType: args.priceType,
+        unit: args.unit,
+        unitQuantity: args.unitQuantity,
+        observedAt: now,
+        updatedAt: now,
+      });
+    }
 
     // 3) Ensure active basket
     let basket = await ctx.db.query("baskets").withIndex("by_owner", (q) => q.eq("ownerKey", args.ownerKey)).first();

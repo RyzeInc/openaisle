@@ -1,6 +1,7 @@
 "use client";
 
 import { useState } from "react";
+import Image from "next/image";
 import { useMutation } from "convex/react";
 import { api } from "@/convex/_generated/api";
 import type { Id } from "@/convex/_generated/dataModel";
@@ -77,9 +78,11 @@ export default function PostItem({ post }: PostProps) {
       </header>
 
       {post.mediaUrl && (
-        <div className="w-full max-h-72 overflow-hidden bg-black">
+        <div className="w-full max-h-72 overflow-hidden bg-black relative h-72">
           {post.mediaUrl.match(/\.(png|jpe?g|gif|webp)$/i) ? (
-            <img src={post.mediaUrl} alt="Post media" className="w-full h-72 object-cover" />
+            <div className="relative w-full h-72">
+              <Image src={post.mediaUrl} alt="Post media" fill className="object-cover" />
+            </div>
           ) : (
             <video controls src={post.mediaUrl} className="w-full h-72 object-cover" />
           )}

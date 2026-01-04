@@ -1,17 +1,24 @@
-import { query, mutation } from "./_generated/server";
+import { query, mutation, type MutationCtx } from "./_generated/server";
 import { v } from "convex/values";
 import { makeScreenName } from "./usernames";
+import type { Doc } from "./_generated/dataModel";
 
-async function getOrCreatePseudonym(ctx: any, clerkUserId: string): Promise<string> {
+type PostWithMeta = Doc<"posts"> & {
+  likesCount: number;
+  likedByCurrent: boolean;
+  commentCount: number;
+};
+
+async function getOrCreatePseudonym(ctx: MutationCtx, clerkUserId: string): Promise<string> {
   const user = await ctx.db
     .query("users")
-    .withIndex("by_clerkUserId", (q: any) => q.eq("clerkUserId", clerkUserId))
+    .withIndex("by_clerkUserId", (q) => q.eq("clerkUserId", clerkUserId))
     .first();
 
   if (user) {
     const profile = await ctx.db
       .query("profiles")
-      .withIndex("by_userId", (q: any) => q.eq("userId", user._id))
+      .withIndex("by_userId", (q) => q.eq("userId", user._id))
       .first();
     if (profile) return profile.screenName;
   }
@@ -22,7 +29,7 @@ async function getOrCreatePseudonym(ctx: any, clerkUserId: string): Promise<stri
   while (
     (await ctx.db
       .query("profiles")
-      .withIndex("by_screenName", (q: any) => q.eq("screenName", pseudonym))
+      .withIndex("by_screenName", (q) => q.eq("screenName", pseudonym))
       .first())
   ) {
     variant += 1;
@@ -123,7 +130,7 @@ export const getPosts = query({
 
     const posts = await ctx.db.query("posts").withIndex("by_createdAt").order("desc").take(50);
 
-    const results: any[] = [];
+    const results: PostWithMeta[] = [];
     for (const post of posts) {
       const likes = await ctx.db
         .query("likes")

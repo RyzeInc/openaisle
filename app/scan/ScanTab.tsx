@@ -1,5 +1,7 @@
 "use client";
 
+/* eslint-disable @typescript-eslint/no-explicit-any */
+
 import React, { useCallback, useEffect, useMemo, useReducer, useRef, useState } from "react";
 import { useMutation, useQuery } from "convex/react";
 import { api } from "@/convex/_generated/api";
@@ -9,7 +11,7 @@ import { Button } from "@/components/ui/button";
 import { Card, CardHeader, CardTitle, CardContent, CardFooter } from "@/components/ui/card";
 
 import { createScannerEngine } from "../../lib/scanner";
-import type { ScanResult, ScannerEngine, ScanKind } from "../../lib/scanner";
+import type { ScanResult, ScannerEngine } from "../../lib/scanner";
 
 import { useOwnerKey } from "@/lib/useOwnerKey";
 import { useLocalStoreIds } from "@/lib/useLocalStoreIds";
@@ -296,8 +298,7 @@ export default function ScanTab() {
         setCameraError(null);
 
         if (!barcodeEngineRef.current) {
-          const engineKind: ScanKind = "barcode";
-          const engine = createScannerEngine("zxing", engineKind);
+          const engine = createScannerEngine("zxing");
           barcodeEngineRef.current = engine;
           engine.onResult(handleBarcodeResult);
         }
@@ -342,15 +343,14 @@ export default function ScanTab() {
 
     if (shouldRunPrice && videoRef.current) {
       if (!priceEngineRef.current) {
-        const engineKind: ScanKind = "price";
-        const engine = createScannerEngine("tesseract", engineKind);
+        const engine = createScannerEngine("tesseract");
         priceEngineRef.current = engine;
         engine.onResult(handlePriceResult);
 
         engine
           .start({
             videoElement: videoRef.current,
-            kind: engineKind,
+            kind: "price",
           })
           .catch((err) => {
             console.error("Error starting price OCR", err);

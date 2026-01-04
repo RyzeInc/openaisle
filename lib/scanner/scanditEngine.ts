@@ -27,10 +27,11 @@ export class ScanditPlaceholderEngine implements ScannerEngine {
   }
 
   onResult(_handler: (result: ScanResult) => void): void {
-    // no-op
+    // mark param as used to avoid unused-var warnings
+    void _handler;
   }
 
   offResult(_handler: (result: ScanResult) => void): void {
-    // no-op
+    void _handler;
   }
 }

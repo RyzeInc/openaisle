@@ -36,7 +36,7 @@ export default function ProfileTab() {
 
   const accountAge = useMemo(
     () => (user?.createdAt ? `${daysSince(user.createdAt)}d` : "—"),
-    [user?.createdAt],
+    [user],
   );
 
   return (

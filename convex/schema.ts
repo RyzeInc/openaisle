@@ -159,6 +159,32 @@ const schema = defineSchema({
     .index("by_store_catalog_time", ["storeId", "catalogItemId", "observedAt"])
     .index("by_owner", ["ownerKey"]),
 
+  // Latest per-store product snapshot for fast search + basket lookups.
+  storeProducts: defineTable({
+    storeId: v.id("stores"),
+    productId: v.id("products"),
+    upc: v.string(),
+    name: v.string(),
+    brand: v.optional(v.string()),
+    sizeText: v.optional(v.string()),
+    searchText: v.string(),
+
+    priceCents: v.number(),
+    priceType: v.union(v.literal("total"), v.literal("unit")),
+    unit: v.optional(v.string()),
+    unitQuantity: v.optional(v.number()),
+
+    observedAt: v.number(),
+    updatedAt: v.number(),
+  })
+    .index("by_store_product", ["storeId", "productId"])
+    .index("by_product", ["productId"])
+    .index("by_store_updated", ["storeId", "updatedAt"])
+    .searchIndex("search_store_products", {
+      searchField: "searchText",
+      filterFields: ["storeId", "brand"],
+    }),
+
   baskets: defineTable({
     ownerKey: v.string(),
     name: v.string(),

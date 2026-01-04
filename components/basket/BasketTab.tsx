@@ -1,205 +1,255 @@
 "use client";
 
-import React, { useEffect, useMemo, useState } from "react";
-import { useQuery, useMutation } from "convex/react";
+import React, { useMemo, useState, useCallback } from "react";
+import { useQuery } from "convex/react";
 import { api } from "@/convex/_generated/api";
+import type { Id } from "@/convex/_generated/dataModel";
 
 import { useOwnerKey } from "@/lib/useOwnerKey";
 import { useLocalStoreIds } from "@/lib/useLocalStoreIds";
 
+// New UI components
+import { StoreLensSwitcher, StoreDiffSummary, type Store } from "./StoreLensSwitcher";
+import { BasketItemRow, BasketItemList, BasketSummary, type BasketItem } from "./BasketItemRow";
+import { SkeletonBasketRow } from "@/components/ui/skeleton";
+
 /**
- * BasketTab (compile-safe version)
- * - Does NOT require api.stores or api.baskets to exist yet.
- * - Uses existing api.items.list to show something real.
- * - Keeps "compare store" selection locally (until you expand useLocalStoreIds).
+ * BasketTab - Modern grocery basket with store comparison
+ * 
+ * Features:
+ * - Single-store view (default) with clear totals
+ * - Compare mode for cross-store price comparison
+ * - Inline quantity editing with stepper
+ * - Match badges when items differ between stores
+ * - Skeleton loading states
  */
 
-function formatMoneyUSD(cents: number) {
-  const sign = cents < 0 ? "-" : "";
-  const abs = Math.abs(cents);
-  return `${sign}$${(abs / 100).toFixed(2)}`;
+// Helper to parse price strings like "$4.99" to cents
+function parsePriceToCents(priceStr: string): number {
+  const match = priceStr.match(/\$?([\d.]+)/);
+  if (!match) return 0;
+  return Math.round(parseFloat(match[1]) * 100);
 }
-
-type StoreChoice = {
-  id: string;
-  label: string;
-};
-
-const STORE_CHOICES: StoreChoice[] = [
-  { id: "publix", label: "Publix" },
-  { id: "wholefoods", label: "Whole Foods" },
-  { id: "walmart", label: "Walmart" },
-  { id: "target", label: "Target" },
-];
 
 export default function BasketTab() {
   const ownerKey = useOwnerKey();
   const { currentStoreId, setCurrent } = useLocalStoreIds();
+  
+  // Compare mode state
+  const [showCompare, setShowCompare] = useState(false);
+  const [compareStoreId, setCompareStoreId] = useState<string | null>(null);
 
-  // Local compare store (because your hook doesn't support it yet)
-  const [compareStoreId, setCompareStoreId] = useState<string>("");
+  // Fetch stores from Convex
+  const stores = useQuery(api.stores.listStores, {});
+  
+  // Fetch basket data using the Convex basket query
+  const basketData = useQuery(
+    api.baskets.getBasketView,
+    ownerKey
+      ? {
+          ownerKey,
+          currentStoreId: currentStoreId as Id<"stores"> | undefined,
+          compareStoreId: compareStoreId as Id<"stores"> | undefined,
+        }
+      : "skip"
+  );
 
-  // If you later add Convex stores/baskets modules, these will “just work”
-  // without breaking builds when they don't exist.
-  const ensureSeeded = useMutation((api as any).stores?.ensureSeeded);
+  // Also fetch items as fallback (existing data)
+  const legacyItems = useQuery(api.items.list, {});
 
-  // Existing query in your current Convex API: api.items.list
-  // We use it as a placeholder for "basket lines" until api.baskets exists.
-  const items = useQuery(api.items.list, {});
+  // Convert stores to Store type
+  const storesList: Store[] = useMemo(() => {
+    return (stores ?? []).map((s) => ({
+      id: s._id,
+      name: s.name,
+      chainName: s.chainName,
+      chainSlug: s.chainSlug,
+    }));
+  }, [stores]);
 
-  useEffect(() => {
-    if (!ensureSeeded) return;
-    ensureSeeded({}).catch(() => {});
-  }, [ensureSeeded]);
+  const currentStore = storesList.find((s) => s.id === currentStoreId) ?? null;
+  const compareStore = storesList.find((s) => s.id === compareStoreId) ?? null;
 
-  // Simple totals using the existing "items" list.
-  // NOTE: This is not yet store-specific. It's an MVP scaffold.
-  const derived = useMemo(() => {
-    const list: any[] = items ?? [];
+  // Transform basket data to BasketItem format
+  const basketItems: BasketItem[] = useMemo(() => {
+    // If we have real basket data, use it
+    if (basketData?.lines) {
+      return basketData.lines.map((line) => ({
+        id: line.id,
+        productId: line.id,
+        upc: line.upc ?? undefined,
+        name: line.name,
+        brand: line.brand ?? undefined,
+        quantity: line.quantity,
+        currentPriceCents: line.currentPrice ? parsePriceToCents(line.currentPrice) : undefined,
+        comparePriceCents: line.comparePrice ? parsePriceToCents(line.comparePrice) : undefined,
+        observedAt: line.updatedAt,
+        matchType: "exact" as const,
+      }));
+    }
 
-    // Your items schema uses `price` as a number (likely dollars).
-    // Convert to cents defensively.
-    const lines = list.map((it) => {
-      const priceDollars = typeof it.price === "number" ? it.price : 0;
-      const priceCents = Math.round(priceDollars * 100);
-      return {
-        id: String(it._id),
-        name: it.name ?? it.title ?? "Item",
-        brand: it.brand ?? "",
-        quantity: it.quantity ?? 1,
-        currentCents: priceCents,
+    // Fallback to legacy items
+    if (legacyItems) {
+      return legacyItems.map((item) => ({
+        id: String(item._id),
+        productId: String(item._id),
+        name: item.name,
+        brand: item.brand,
+        sizeText: item.size,
+        quantity: 1,
+        currentPriceCents: Math.round((item.price ?? 0) * 100),
+        observedAt: item.createdAt,
+        matchType: "exact" as const,
+      }));
+    }
+
+    return [];
+  }, [basketData, legacyItems]);
+
+  // Calculate totals - using direct calculation instead of useMemo to avoid React Compiler issues
+  const totals = basketData?.totals 
+    ? {
+        current: basketData.totals.current,
+        compare: basketData.totals.compare,
+        delta: basketData.totals.delta,
+      }
+    : {
+        current: basketItems.reduce(
+          (sum, item) => sum + (item.currentPriceCents ?? 0) * item.quantity,
+          0
+        ),
+        compare: 0,
+        delta: 0,
       };
-    });
 
-    const totalCurrent = lines.reduce((sum, l) => sum + l.currentCents * (l.quantity ?? 1), 0);
+  // Handlers
+  const handleStoreChange = useCallback((storeId: string | null) => {
+    setCurrent(storeId);
+  }, [setCurrent]);
 
-    // Comparison total is a placeholder until you have per-store pricing.
-    // For now show “—” unless compare store is chosen, then show the same total.
-    const totalCompare = compareStoreId ? totalCurrent : 0;
-    const delta = compareStoreId ? totalCompare - totalCurrent : 0;
+  const handleCompareChange = useCallback((storeId: string | null) => {
+    setCompareStoreId(storeId);
+    if (storeId) {
+      setShowCompare(true);
+    }
+  }, []);
 
-    return { lines, totalCurrent, totalCompare, delta };
-  }, [items, compareStoreId]);
+  const handleQuantityChange = useCallback((itemId: string, quantity: number) => {
+    // TODO: Wire up to Convex mutation
+    console.log("Quantity change:", itemId, quantity);
+  }, []);
 
-  const currentLabel = useMemo(() => {
-    if (!currentStoreId) return "Select store";
-    const found = STORE_CHOICES.find((s) => s.id === currentStoreId);
-    return found?.label ?? "Selected store";
-  }, [currentStoreId]);
+  const handleRemove = useCallback((itemId: string) => {
+    // TODO: Wire up to Convex mutation
+    console.log("Remove item:", itemId);
+  }, []);
 
-  const compareLabel = useMemo(() => {
-    if (!compareStoreId) return "Compare to…";
-    const found = STORE_CHOICES.find((s) => s.id === compareStoreId);
-    return found?.label ?? "Compare store";
-  }, [compareStoreId]);
+  const handleSwap = useCallback((itemId: string) => {
+    // TODO: Open swap options sheet
+    console.log("Swap item:", itemId);
+  }, []);
+
+  const isLoading = stores === undefined || (ownerKey && basketData === undefined && legacyItems === undefined);
+  const isEmpty = !isLoading && basketItems.length === 0;
 
   return (
-    <main className="min-h-dvh bg-zinc-50 text-zinc-950 p-4 pb-28">
+    <main className="min-h-dvh bg-zinc-50 text-zinc-950 pb-28">
       <div className="max-w-xl mx-auto">
-        <div className="flex items-center justify-between gap-3">
-          <div>
-            <h1 className="text-2xl font-semibold tracking-tight">Basket</h1>
-            <p className="text-xs text-zinc-500 mt-1">
-              Owner: <span className="font-mono">{ownerKey || "…"}</span>
-            </p>
+        {/* Header */}
+        <header className="sticky top-0 z-40 bg-zinc-50/95 backdrop-blur-sm px-4 pt-4 pb-3 border-b border-zinc-100">
+          <div className="flex items-center justify-between gap-3 mb-3">
+            <div>
+              <h1 className="text-2xl font-semibold tracking-tight">Basket</h1>
+              {ownerKey && (
+                <p className="text-xs text-zinc-400 mt-0.5 font-mono truncate max-w-[180px]">
+                  {ownerKey}
+                </p>
+              )}
+            </div>
+
+            {/* Toggle Compare Mode */}
+            <button
+              type="button"
+              onClick={() => setShowCompare(!showCompare)}
+              className={`px-3 py-1.5 text-sm font-medium rounded-lg transition-colors ${
+                showCompare
+                  ? "bg-blue-100 text-blue-700"
+                  : "bg-zinc-100 text-zinc-600 hover:bg-zinc-200"
+              }`}
+            >
+              {showCompare ? "Hide Compare" : "Compare Stores"}
+            </button>
           </div>
 
-          <div className="flex gap-2">
-            <select
-              value={currentStoreId ?? ""}
-              onChange={(e) => setCurrent(e.target.value || null)}
-              className="rounded-xl border border-black/10 bg-white px-3 py-2 text-sm"
-              aria-label="Current store"
-            >
-              <option value="">{currentLabel}</option>
-              {STORE_CHOICES.map((s) => (
-                <option key={s.id} value={s.id}>
-                  {s.label}
-                </option>
+          {/* Store Selector */}
+          <StoreLensSwitcher
+            currentStore={currentStore}
+            stores={storesList}
+            onStoreChange={handleStoreChange}
+            compareStore={compareStore}
+            onCompareChange={handleCompareChange}
+            showCompare={showCompare}
+            isLoading={stores === undefined}
+          />
+        </header>
+
+        {/* Content */}
+        <div className="px-4 py-4 space-y-4">
+          {/* Summary */}
+          <BasketSummary
+            itemCount={basketItems.length}
+            totalCents={totals.current}
+            compareTotalCents={showCompare && compareStore ? totals.compare : undefined}
+            storeName={currentStore?.name}
+            compareStoreName={compareStore?.name}
+          />
+
+          {/* Diff Summary (when comparing) */}
+          {showCompare && compareStore && basketItems.length > 0 && (
+            <StoreDiffSummary
+              matched={basketItems.length}
+              sizeChanged={0}
+              substituted={0}
+              missing={0}
+            />
+          )}
+
+          {/* Loading State */}
+          {isLoading && (
+            <BasketItemList>
+              {Array.from({ length: 3 }).map((_, i) => (
+                <SkeletonBasketRow key={i} />
               ))}
-            </select>
+            </BasketItemList>
+          )}
 
-            <select
-              value={compareStoreId}
-              onChange={(e) => setCompareStoreId(e.target.value)}
-              className="rounded-xl border border-black/10 bg-white px-3 py-2 text-sm"
-              aria-label="Compare store"
-            >
-              <option value="">{compareLabel}</option>
-              {STORE_CHOICES.map((s) => (
-                <option key={s.id} value={s.id}>
-                  {s.label}
-                </option>
-              ))}
-            </select>
-          </div>
-        </div>
-
-        <div className="mt-4 rounded-2xl border border-black/10 bg-white p-4 shadow-sm">
-          {!items ? (
-            <div className="text-sm text-zinc-500">Loading basket…</div>
-          ) : (
-            <div className="flex items-end justify-between gap-4">
-              <div>
-                <div className="text-xs uppercase tracking-wide text-zinc-500">Total</div>
-                <div className="text-3xl font-semibold">{formatMoneyUSD(derived.totalCurrent)}</div>
-
-                {compareStoreId ? (
-                  <div className="mt-1 text-sm text-zinc-600">
-                    Compare: {formatMoneyUSD(derived.totalCompare)}{" "}
-                    <span className={derived.delta <= 0 ? "text-emerald-600" : "text-rose-600"}>
-                      ({derived.delta <= 0 ? "save " : "spend "}
-                      {formatMoneyUSD(Math.abs(derived.delta))})
-                    </span>
-                  </div>
-                ) : (
-                  <div className="mt-1 text-sm text-zinc-500">Choose a compare store to preview the layout.</div>
-                )}
-              </div>
-
-              <div className="text-xs text-zinc-500 text-right">
-                {currentStoreId ? "Store selected" : "Pick a store to tag price observations later"}
-              </div>
+          {/* Empty State */}
+          {isEmpty && (
+            <div className="rounded-2xl border border-zinc-200 bg-white p-8 text-center">
+              <div className="text-4xl mb-3">🛒</div>
+              <h3 className="font-medium text-zinc-900 mb-1">Your basket is empty</h3>
+              <p className="text-sm text-zinc-500">
+                Scan products or search to add items to your basket
+              </p>
             </div>
           )}
-        </div>
 
-        <div className="mt-4">
-          {!items ? null : derived.lines.length === 0 ? (
-            <div className="rounded-2xl border border-black/10 bg-white p-6 text-sm text-zinc-600">
-              Scan something to start building your basket.
-            </div>
-          ) : (
-            <ul className="divide-y divide-black/5 rounded-2xl border border-black/10 bg-white">
-              {derived.lines.map((line) => (
-                <li key={line.id} className="p-4">
-                  <div className="flex items-start justify-between gap-3">
-                    <div className="min-w-0">
-                      <div className="font-medium truncate">{line.name}</div>
-                      <div className="text-xs text-zinc-500">
-                        {line.brand ? `${line.brand} • ` : ""}qty {line.quantity}
-                      </div>
-                    </div>
-
-                    <div className="text-right shrink-0">
-                      <div className="text-sm font-semibold">{formatMoneyUSD(line.currentCents)}</div>
-                      {compareStoreId && (
-                        <div className="text-xs text-zinc-500">
-                          — <span className="text-zinc-400">(store pricing not wired yet)</span>
-                        </div>
-                      )}
-                    </div>
-                  </div>
-                </li>
+          {/* Basket Items */}
+          {!isLoading && !isEmpty && (
+            <BasketItemList>
+              {basketItems.map((item) => (
+                <BasketItemRow
+                  key={item.id}
+                  item={item}
+                  showComparison={showCompare && !!compareStore}
+                  onQuantityChange={handleQuantityChange}
+                  onRemove={handleRemove}
+                  onSwap={handleSwap}
+                />
               ))}
-            </ul>
+            </BasketItemList>
           )}
         </div>
-
-        <p className="mt-4 text-xs text-zinc-500">
-          Next step: replace this placeholder basket view with a Convex-backed per-store basket view (prices by store +
-          unit-price handling for produce).
-        </p>
       </div>
     </main>
   );

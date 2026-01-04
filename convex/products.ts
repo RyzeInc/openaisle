@@ -38,6 +38,62 @@ export const upsertByUpc = mutation({
       updatedAt: now,
     });
 
+    const nextName = name ?? existing.name ?? `UPC ${upc}`;
+    const nextBrand = brand ?? existing.brand;
+    const nextSizeText = sizeText ?? existing.sizeText;
+    const searchText = [nextName, nextBrand, upc].filter(Boolean).join(" ");
+
+    const snapshots = await ctx.db
+      .query("storeProducts")
+      .withIndex("by_product", (q) => q.eq("productId", existing._id))
+      .collect();
+
+    await Promise.all(
+      snapshots.map((snap) =>
+        ctx.db.patch(snap._id, {
+          name: nextName,
+          brand: nextBrand,
+          sizeText: nextSizeText,
+          searchText,
+        }),
+      ),
+    );
+
     return existing._id;
+  },
+});
+
+export const searchStoreProducts = query({
+  args: {
+    query: v.optional(v.string()),
+    storeId: v.optional(v.id("stores")),
+    brand: v.optional(v.string()),
+    limit: v.optional(v.number()),
+  },
+  handler: async (ctx, { query, storeId, brand, limit }) => {
+    const text = (query ?? "").trim();
+    const take = Math.max(1, Math.min(limit ?? 25, 50));
+
+    if (!text) {
+      let base = storeId
+        ? ctx.db.query("storeProducts").withIndex("by_store_updated", (q) => q.eq("storeId", storeId))
+        : ctx.db.query("storeProducts");
+
+      if (brand) {
+        base = base.filter((q) => q.eq(q.field("brand"), brand));
+      }
+
+      return await base.order("desc").take(take);
+    }
+
+    return await ctx.db
+      .query("storeProducts")
+      .withSearchIndex("search_store_products", (q) => {
+        let builder = q.search("searchText", text);
+        if (storeId) builder = builder.eq("storeId", storeId);
+        if (brand) builder = builder.eq("brand", brand);
+        return builder;
+      })
+      .take(take);
   },
 });

@@ -44,17 +44,19 @@ export class ZXingBarcodeEngine implements ScannerEngine {
       // no-op
     }
 
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
     const reader = new zxing.BrowserMultiFormatReader(hints as any, {
       // Make repeat reads happen ASAP
       delayBetweenScanAttempts: 0,
       delayBetweenScanSuccess: 0,
     });
 
-    const onDecode = (result: any, _error: any, controls?: IScannerControls) => {
+    const onDecode = (result: unknown, _error: unknown, controls?: IScannerControls) => {
       if (!this.controls && controls) this.controls = controls;
       if (!result) return;
 
-      const text = typeof result.getText === "function" ? result.getText() : "";
+      const r = result as { getText?: () => string };
+      const text = typeof r.getText === "function" ? r.getText() : "";
       if (!text) return;
 
       const scanResult: ScanResult = {
@@ -78,15 +80,26 @@ export class ZXingBarcodeEngine implements ScannerEngine {
       audio: false,
     };
 
-    const anyReader = reader as any;
+    const readerAny = reader as unknown as {
+      decodeFromConstraints?: (
+        c: MediaStreamConstraints,
+        v: HTMLVideoElement,
+        cb: (result: unknown, error?: unknown, controls?: IScannerControls) => void,
+      ) => Promise<IScannerControls>;
+      decodeFromVideoElement?: (
+        v: HTMLVideoElement,
+        cb: (result: unknown, error?: unknown, controls?: IScannerControls) => void,
+      ) => Promise<IScannerControls>;
+      decodeFromVideoDevice?: (
+        d: unknown,
+        v: HTMLVideoElement,
+        cb: (result: unknown, error?: unknown, controls?: IScannerControls) => void,
+      ) => Promise<IScannerControls>;
+    };
 
     // Prefer decodeFromConstraints if available
-    if (typeof anyReader.decodeFromConstraints === "function") {
-      this.controls = await anyReader.decodeFromConstraints(
-        constraints,
-        videoElement,
-        onDecode
-      );
+    if (typeof readerAny.decodeFromConstraints === "function") {
+      this.controls = await readerAny.decodeFromConstraints(constraints, videoElement, onDecode);
       return;
     }
 
@@ -95,8 +108,8 @@ export class ZXingBarcodeEngine implements ScannerEngine {
     videoElement.srcObject = this.stream;
     await videoElement.play();
 
-    if (typeof anyReader.decodeFromVideoElement === "function") {
-      this.controls = await anyReader.decodeFromVideoElement(videoElement, onDecode);
+    if (typeof readerAny.decodeFromVideoElement === "function") {
+      this.controls = await readerAny.decodeFromVideoElement(videoElement, onDecode);
     } else {
       this.controls = await reader.decodeFromVideoDevice(undefined, videoElement, onDecode);
     }

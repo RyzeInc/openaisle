@@ -1,19 +1,32 @@
-import { query } from "./_generated/server";
+import { query, type QueryCtx } from "./_generated/server";
 import { v } from "convex/values";
+import type { Id } from "./_generated/dataModel";
 
 function formatMoney(cents: number | null | undefined): string | null {
   if (cents == null) return null;
   return `$${(cents / 100).toFixed(2)}`;
 }
 
-async function latestPriceCents(ctx: any, storeId: any, productId: any): Promise<number | null> {
+async function latestPriceCents(ctx: QueryCtx, storeId: Id<"stores">, productId: Id<"products">): Promise<number | null> {
   const obs = await ctx.db
     .query("priceObservations")
-    .withIndex("by_store_product_time", (q: any) => q.eq("storeId", storeId).eq("productId", productId))
+    .withIndex("by_store_product_time", (q) => q.eq("storeId", storeId).eq("productId", productId))
     .order("desc")
     .first();
   return obs?.priceCents ?? null;
 }
+
+type BasketLine = {
+  id: Id<"basketItems">;
+  upc: string | null;
+  name: string;
+  brand: string | null;
+  quantity: number;
+  currentPrice: string | null;
+  comparePrice: string | null;
+  delta: string | null;
+  updatedAt: number;
+};
 
 export const getBasketView = query({
   args: {
@@ -29,7 +42,7 @@ export const getBasketView = query({
 
     const items = await ctx.db.query("basketItems").withIndex("by_basket", (q) => q.eq("basketId", basket._id)).collect();
 
-    const lines: any[] = [];
+    const lines: BasketLine[] = [];
     let totalCurrent = 0;
     let totalCompare = 0;
 

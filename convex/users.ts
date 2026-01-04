@@ -1,6 +1,7 @@
 // convex/users.ts
-import { mutation, query } from "./_generated/server";
+import { mutation, query, type MutationCtx, type QueryCtx } from "./_generated/server";
 import { v } from "convex/values";
+import type { Doc, Id } from "./_generated/dataModel";
 
 // IMPORTANT: match your actual filename:
 // - if your file is convex/usernames.ts use "./usernames"
@@ -10,16 +11,18 @@ import { makeScreenName, isReservedScreenName } from "./usernames";
 const SCREENNAME_COOLDOWN_MS = 14 * 24 * 60 * 60 * 1000; // 14 days
 const MAX_SCREENNAME_CHANGES = 5;
 
-async function getViewerClerkId(ctx: any): Promise<string> {
+type AuthCtx = QueryCtx | MutationCtx;
+
+async function getViewerClerkId(ctx: AuthCtx): Promise<string> {
   const identity = await ctx.auth.getUserIdentity();
   if (!identity) throw new Error("Not authenticated");
   return identity.subject;
 }
 
-async function getOrCreateUserDoc(ctx: any, clerkUserId: string) {
+async function getOrCreateUserDoc(ctx: MutationCtx, clerkUserId: string): Promise<Doc<"users">> {
   const existing = await ctx.db
     .query("users")
-    .withIndex("by_clerkUserId", (q: any) => q.eq("clerkUserId", clerkUserId))
+    .withIndex("by_clerkUserId", (q) => q.eq("clerkUserId", clerkUserId))
     .first();
 
   if (existing) return existing;
@@ -30,21 +33,23 @@ async function getOrCreateUserDoc(ctx: any, clerkUserId: string) {
     createdAt: Date.now(),
     status: "active",
   });
-  return await ctx.db.get(_id);
+  const user = await ctx.db.get(_id);
+  if (!user) throw new Error("Failed to create user.");
+  return user;
 }
 
-async function isNameTaken(ctx: any, screenName: string): Promise<boolean> {
+async function isNameTaken(ctx: AuthCtx, screenName: string): Promise<boolean> {
   const hit = await ctx.db
     .query("profiles")
-    .withIndex("by_screenName", (q: any) => q.eq("screenName", screenName))
+    .withIndex("by_screenName", (q) => q.eq("screenName", screenName))
     .first();
   return !!hit;
 }
 
-async function getOrCreateProfileDoc(ctx: any, userId: any, seed: string) {
+async function getOrCreateProfileDoc(ctx: MutationCtx, userId: Id<"users">, seed: string): Promise<Doc<"profiles">> {
   const existing = await ctx.db
     .query("profiles")
-    .withIndex("by_userId", (q: any) => q.eq("userId", userId))
+    .withIndex("by_userId", (q) => q.eq("userId", userId))
     .first();
   if (existing) return existing;
 
@@ -64,13 +69,15 @@ async function getOrCreateProfileDoc(ctx: any, userId: any, seed: string) {
     screenNameChangedAt: undefined,
     screenNameChangeCount: 0,
   });
-  return await ctx.db.get(_id);
+  const profile = await ctx.db.get(_id);
+  if (!profile) throw new Error("Failed to create profile.");
+  return profile;
 }
 
-async function getOrCreateStatsDoc(ctx: any, userId: any) {
+async function getOrCreateStatsDoc(ctx: MutationCtx, userId: Id<"users">): Promise<Doc<"userStats">> {
   const existing = await ctx.db
     .query("userStats")
-    .withIndex("by_userId", (q: any) => q.eq("userId", userId))
+    .withIndex("by_userId", (q) => q.eq("userId", userId))
     .first();
   if (existing) return existing;
 
@@ -81,7 +88,9 @@ async function getOrCreateStatsDoc(ctx: any, userId: any) {
     streakDays: 0,
     updatedAt: Date.now(),
   });
-  return await ctx.db.get(_id);
+  const stats = await ctx.db.get(_id);
+  if (!stats) throw new Error("Failed to create user stats.");
+  return stats;
 }
 
 export const ensureMyUser = mutation({
@@ -104,18 +113,18 @@ export const getMyProfile = query({
 
     const user = await ctx.db
       .query("users")
-      .withIndex("by_clerkUserId", (q: any) => q.eq("clerkUserId", clerkUserId))
+      .withIndex("by_clerkUserId", (q) => q.eq("clerkUserId", clerkUserId))
       .first();
     if (!user) return null;
 
     const profile = await ctx.db
       .query("profiles")
-      .withIndex("by_userId", (q: any) => q.eq("userId", user._id))
+      .withIndex("by_userId", (q) => q.eq("userId", user._id))
       .first();
 
     const stats = await ctx.db
       .query("userStats")
-      .withIndex("by_userId", (q: any) => q.eq("userId", user._id))
+      .withIndex("by_userId", (q) => q.eq("userId", user._id))
       .first();
 
     return { user, profile, stats };

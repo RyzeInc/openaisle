@@ -16,7 +16,7 @@ export const ensureSeeded = mutation({
     ];
 
     for (const c of seedChains) {
-      let chain = await ctx.db.query("storeChains").withIndex("by_slug", (q) => q.eq("slug", c.slug)).unique();
+      const chain = await ctx.db.query("storeChains").withIndex("by_slug", (q) => q.eq("slug", c.slug)).unique();
       if (!chain) {
         const chainId = await ctx.db.insert("storeChains", { ...c, createdAt: now });
         await ctx.db.insert("stores", {

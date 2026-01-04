@@ -20,7 +20,7 @@ type PostResult = {
   commentCount: number;
 };
 
-function AuthedFeed({ onNewPost }: { onNewPost: () => void }) {
+function AuthedFeed() {
   const posts = (useQuery(api.posts.getPosts, {}) ?? []) as PostResult[];
 
   return (
@@ -69,7 +69,7 @@ export default function PostsTab() {
         </button>
 
         <Authenticated>
-          <AuthedFeed onNewPost={() => {}} />
+          <AuthedFeed />
         </Authenticated>
 
         <Unauthenticated>

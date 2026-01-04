@@ -71,7 +71,14 @@ export function TabShell({
   renderTabBar: () => React.ReactNode;
   tabs: Record<TabId, React.ReactNode>;
 }) {
-  const [activeTab, setActiveTabState] = useState<TabId>(initialTab);
+  const [activeTab, setActiveTabState] = useState<TabId>(() => {
+    try {
+      if (typeof window !== "undefined") return readHashTab() ?? initialTab;
+    } catch {
+      // ignore
+    }
+    return initialTab;
+  });
 
   // Preserve scroll per tab (best-effort)
   const lastScrollY = useRef<Record<TabId, number>>({
@@ -83,16 +90,19 @@ export function TabShell({
   });
   const prevTab = useRef<TabId>(activeTab);
 
-  const setActiveTab = (t: TabId) => {
-    if (t === activeTab) return;
-    writeHashTab(t);
-    setActiveTabState(t);
-  };
+  const setActiveTab = React.useCallback((t: TabId) => {
+    setActiveTabState((prev) => {
+      if (prev === t) return prev;
+      try {
+        writeHashTab(t);
+      } catch {
+        // ignore
+      }
+      return t;
+    });
+  }, []);
 
   useEffect(() => {
-    const t = readHashTab();
-    if (t) setActiveTabState(t);
-
     const onHash = () => {
       const next = readHashTab();
       if (next) setActiveTabState(next);
@@ -113,7 +123,7 @@ export function TabShell({
     });
   }, [activeTab]);
 
-  const ctxValue = useMemo(() => ({ activeTab, setActiveTab }), [activeTab]);
+  const ctxValue = useMemo(() => ({ activeTab, setActiveTab }), [activeTab, setActiveTab]);
 
   /**
    * Reserve space for the fixed tab bar:
