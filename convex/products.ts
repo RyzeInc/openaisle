@@ -197,30 +197,45 @@ export const seedProducts = mutation({
       { upc: "044000032182", name: "Oreo Cookies", brand: "Nabisco", sizeText: "14.3 oz", basePriceCents: 499 },
     ];
 
-    // Get all seeded stores
+    // Get all seeded stores and chains upfront (minimize queries)
     const stores = await ctx.db.query("stores").collect();
     if (stores.length === 0) {
       throw new Error("No stores found. Run ensureSeeded first.");
     }
+    
+    const chains = await ctx.db.query("storeChains").collect();
+    const chainById = new Map(chains.map((c) => [c._id, c]));
+
+    // Get all existing products upfront
+    const existingProducts = await ctx.db.query("products").collect();
+    const productByUpc = new Map(existingProducts.map((p) => [p.upc, p]));
+
+    // Get all existing storeProducts upfront
+    const existingStoreProducts = await ctx.db.query("storeProducts").collect();
+    const storeProductKey = (storeId: string, productId: string) => `${storeId}:${productId}`;
+    const existingStoreProductSet = new Set(
+      existingStoreProducts.map((sp) => storeProductKey(sp.storeId, sp.productId))
+    );
 
     // Price variation by chain (simulate different store pricing)
     const chainPriceMultipliers: Record<string, number> = {
       "publix": 1.0,
-      "whole-foods": 1.15,  // ~15% more expensive
-      "walmart": 0.92,      // ~8% cheaper
-      "target": 0.98,       // ~2% cheaper
-      "kroger": 0.95,       // ~5% cheaper
+      "whole-foods": 1.15,
+      "walmart": 0.92,
+      "target": 0.98,
+      "kroger": 0.95,
     };
 
     let productsCreated = 0;
     let storeProductsCreated = 0;
 
     for (const item of sampleProducts) {
-      // Check if product already exists
-      let product = await ctx.db.query("products").withIndex("by_upc", (q) => q.eq("upc", item.upc)).unique();
+      // Check if product already exists (from our in-memory map)
+      let product = productByUpc.get(item.upc);
+      let productId = product?._id;
       
       if (!product) {
-        const productId = await ctx.db.insert("products", {
+        productId = await ctx.db.insert("products", {
           upc: item.upc,
           name: item.name,
           brand: item.brand ?? undefined,
@@ -228,24 +243,18 @@ export const seedProducts = mutation({
           createdAt: now,
           updatedAt: now,
         });
-        product = await ctx.db.get(productId);
         productsCreated++;
       }
 
-      if (!product) continue;
+      if (!productId) continue;
 
       // Create storeProducts entries for each store
       for (const store of stores) {
-        // Check if storeProduct already exists
-        const existing = await ctx.db
-          .query("storeProducts")
-          .withIndex("by_store_product", (q) => q.eq("storeId", store._id).eq("productId", product!._id))
-          .unique();
+        const key = storeProductKey(store._id, productId);
+        if (existingStoreProductSet.has(key)) continue;
 
-        if (existing) continue;
-
-        // Get chain slug to apply price multiplier
-        const chain = await ctx.db.get(store.chainId);
+        // Get chain slug to apply price multiplier (from our in-memory map)
+        const chain = chainById.get(store.chainId);
         const multiplier = chainPriceMultipliers[chain?.slug ?? "publix"] ?? 1.0;
         
         // Add some random variance (+/- 5%)
@@ -256,7 +265,7 @@ export const seedProducts = mutation({
 
         await ctx.db.insert("storeProducts", {
           storeId: store._id,
-          productId: product._id,
+          productId: productId,
           upc: item.upc,
           name: item.name,
           brand: item.brand ?? undefined,
@@ -265,9 +274,10 @@ export const seedProducts = mutation({
           priceCents,
           priceType: item.sizeText?.includes("per lb") ? "unit" : "total",
           unit: item.sizeText?.includes("per lb") ? "lb" : undefined,
-          observedAt: now - Math.floor(Math.random() * 7 * 24 * 60 * 60 * 1000), // Random time in last 7 days
+          observedAt: now - Math.floor(Math.random() * 7 * 24 * 60 * 60 * 1000),
           updatedAt: now,
         });
+        existingStoreProductSet.add(key);
         storeProductsCreated++;
       }
     }
