@@ -1,4 +1,4 @@
-import { query, mutation, type MutationCtx } from "./_generated/server";
+import { query, mutation, type MutationCtx, type QueryCtx } from "./_generated/server";
 import { v } from "convex/values";
 import { makeScreenName } from "./usernames";
 import type { Doc } from "./_generated/dataModel";
@@ -7,7 +7,31 @@ type PostWithMeta = Doc<"posts"> & {
   likesCount: number;
   likedByCurrent: boolean;
   commentCount: number;
+  currentScreenName: string; // Live-looked-up screen name
 };
+
+type CommentWithMeta = Doc<"comments"> & {
+  currentScreenName: string; // Live-looked-up screen name
+};
+
+// Helper to get current screen name for a Clerk user ID
+async function getCurrentScreenName(ctx: QueryCtx, clerkUserId: string, fallback: string): Promise<string> {
+  // Find user by Clerk ID
+  const user = await ctx.db
+    .query("users")
+    .withIndex("by_clerkUserId", (q) => q.eq("clerkUserId", clerkUserId))
+    .first();
+  
+  if (!user) return fallback;
+  
+  // Find their current profile
+  const profile = await ctx.db
+    .query("profiles")
+    .withIndex("by_userId", (q) => q.eq("userId", user._id))
+    .first();
+  
+  return profile?.screenName ?? fallback;
+}
 
 async function getOrCreatePseudonym(ctx: MutationCtx, clerkUserId: string): Promise<string> {
   const user = await ctx.db
@@ -144,11 +168,15 @@ export const getPosts = query({
         .withIndex("by_post_createdAt", (q) => q.eq("postId", post._id))
         .collect();
 
+      // Live-lookup current screen name (Priority 4: names update when profile changes)
+      const currentScreenName = await getCurrentScreenName(ctx, post.authorId, post.pseudonym);
+
       results.push({
         ...post,
         likesCount: likes.length,
         likedByCurrent,
         commentCount: comments.length,
+        currentScreenName,
       });
     }
 
@@ -201,10 +229,22 @@ export const createComment = mutation({
 export const getComments = query({
   args: { postId: v.id("posts") },
   handler: async (ctx, { postId }) => {
-    return await ctx.db
+    const comments = await ctx.db
       .query("comments")
       .withIndex("by_post_createdAt", (q) => q.eq("postId", postId))
       .order("asc")
       .take(100);
+
+    // Live-lookup current screen names for all comment authors (Priority 4)
+    const results: CommentWithMeta[] = [];
+    for (const comment of comments) {
+      const currentScreenName = await getCurrentScreenName(ctx, comment.authorId, comment.pseudonym);
+      results.push({
+        ...comment,
+        currentScreenName,
+      });
+    }
+
+    return results;
   },
 });

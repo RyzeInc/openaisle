@@ -15,6 +15,7 @@ type PostResult = {
   mediaUrl?: string;
   createdAt: number;
   pseudonym: string;
+  currentScreenName: string; // Live-looked-up screen name
   likesCount: number;
   likedByCurrent: boolean;
   tags: string[];

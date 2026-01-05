@@ -15,6 +15,7 @@ interface PostProps {
     mediaUrl?: string;
     createdAt: number;
     pseudonym: string;
+    currentScreenName: string; // Live-looked-up screen name
     likesCount: number;
     likedByCurrent: boolean;
     tags: string[];
@@ -62,7 +63,8 @@ export default function PostItem({ post }: PostProps) {
     }
   }
 
-  const displayName = post.pseudonym || "Shopper";
+  // Use live screen name (Priority 4: names update when profile changes)
+  const displayName = post.currentScreenName || post.pseudonym || "Shopper";
   const relativeTime = formatRelativeTime(post.createdAt);
 
   return (

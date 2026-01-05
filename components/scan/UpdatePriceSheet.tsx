@@ -269,6 +269,7 @@ export function UpdatePriceSheet({
   const [estimatedWeight, setEstimatedWeight] = React.useState(1);
   const [showAdvanced, setShowAdvanced] = React.useState(false);
   const [isEditingPrice, setIsEditingPrice] = React.useState(false);
+  const [pendingPriceInput, setPendingPriceInput] = React.useState<string>("");
   const [showBasisSelector, setShowBasisSelector] = React.useState(false);
   const [showStoreSelector, setShowStoreSelector] = React.useState(false);
   const [isStoreBrand, setIsStoreBrand] = React.useState(product?.isStoreBrand ?? false);
@@ -280,26 +281,60 @@ export function UpdatePriceSheet({
       setQuantity(1);
       setEstimatedWeight(1);
       setShowAdvanced(false);
-      setIsEditingPrice(false);
       setShowBasisSelector(false);
       setShowStoreSelector(false);
+      setPendingPriceInput((priceData.priceCents / 100).toFixed(2));
+      
+      // Priority 3: Auto-open price edit mode if price is 0 (OCR failed)
+      if (priceData.priceCents === 0) {
+        setIsEditingPrice(true);
+        setPendingPriceInput(""); // Start with empty input for manual entry
+      } else {
+        setIsEditingPrice(false);
+      }
     }
-  }, [isOpen]);
+  }, [isOpen, priceData.priceCents]);
 
   const isVariableWeight = priceData.priceBasis === "lb" || priceData.priceBasis === "kg";
   const needsBasisConfirmation = !basisInferred || matchConfidence === "low";
 
-  const handleAddToBasket = () => {
+  const handleStoreBrandChange = (value: boolean) => {
+    setIsStoreBrand(value);
+    onToggleStoreBrand(value);
+  };
+
+  // Commit any pending price input before saving
+  const commitPendingPrice = (): boolean => {
+    if (isEditingPrice && pendingPriceInput) {
+      const parsed = parseFloat(pendingPriceInput);
+      if (!isNaN(parsed) && parsed > 0) {
+        onEditPrice(Math.round(parsed * 100));
+        setIsEditingPrice(false);
+        return true;
+      }
+      return false; // Invalid price
+    }
+    return true; // No pending edit
+  };
+
+  // Wrap onSavePrice to commit pending price first
+  const handleSavePrice = () => {
+    if (!commitPendingPrice()) {
+      return; // Don't save if pending price is invalid
+    }
+    onSavePrice();
+  };
+
+  // Wrap onSaveAndAddToBasket to commit pending price first
+  const handleSaveAndAddToBasket = () => {
+    if (!commitPendingPrice()) {
+      return; // Don't save if pending price is invalid
+    }
     if (showAddToBasket) {
       onSaveAndAddToBasket(quantity, isVariableWeight ? estimatedWeight : undefined);
     } else {
       setShowAddToBasket(true);
     }
-  };
-
-  const handleStoreBrandChange = (value: boolean) => {
-    setIsStoreBrand(value);
-    onToggleStoreBrand(value);
   };
 
   if (!isOpen) return null;
@@ -392,15 +427,44 @@ export function UpdatePriceSheet({
         {/* B) PRICE MODULE */}
         {/* ============================================ */}
         <section className="bg-white/60 rounded-2xl p-4 border border-black/10">
+          {/* Manual entry prompt when OCR failed */}
+          {priceData.priceCents === 0 && isEditingPrice && (
+            <div className="mb-3 p-3 bg-amber-50/80 rounded-xl border border-amber-200/50">
+              <div className="flex items-start gap-2">
+                <AlertCircle className="size-4 text-amber-600 shrink-0 mt-0.5" />
+                <div className="text-sm text-amber-800">
+                  <p className="font-medium">Price not detected</p>
+                  <p className="text-amber-700 mt-0.5">Please enter the price from the shelf tag manually.</p>
+                </div>
+              </div>
+            </div>
+          )}
+          
           {isEditingPrice ? (
-            <PriceEdit
-              value={priceData.priceCents}
-              onSave={(v) => {
-                onEditPrice(v);
-                setIsEditingPrice(false);
-              }}
-              onCancel={() => setIsEditingPrice(false)}
-            />
+            <div className="flex items-center gap-2">
+              <span className="text-2xl font-bold text-black/40">$</span>
+              <input
+                type="text"
+                inputMode="decimal"
+                value={pendingPriceInput}
+                onChange={(e) => setPendingPriceInput(e.target.value)}
+                placeholder="0.00"
+                className="text-2xl font-bold w-28 bg-transparent border-b-2 border-[#6c47ff] outline-none text-black placeholder:text-black/30"
+                autoFocus
+              />
+              {priceData.priceCents > 0 && (
+                <Button 
+                  size="sm" 
+                  variant="outline" 
+                  onClick={() => {
+                    setIsEditingPrice(false);
+                    setPendingPriceInput((priceData.priceCents / 100).toFixed(2));
+                  }}
+                >
+                  Cancel
+                </Button>
+              )}
+            </div>
           ) : (
             <PriceModule
               priceCents={priceData.priceCents}
@@ -487,7 +551,7 @@ export function UpdatePriceSheet({
         {/* ============================================ */}
         <section className="flex gap-2">
           <button
-            onClick={onSavePrice}
+            onClick={handleSavePrice}
             disabled={isSaving}
             className="flex-1 flex items-center justify-center gap-2 rounded-2xl bg-black px-4 py-3.5 text-sm font-semibold text-white disabled:opacity-50 active:scale-[0.98] transition-transform"
           >
@@ -496,7 +560,7 @@ export function UpdatePriceSheet({
           </button>
           
           <button
-            onClick={handleAddToBasket}
+            onClick={handleSaveAndAddToBasket}
             disabled={isSaving}
             className={cn(
               "flex-1 flex items-center justify-center gap-2 rounded-2xl px-4 py-3.5 text-sm font-semibold transition-all active:scale-[0.98]",

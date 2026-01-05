@@ -31,7 +31,9 @@ import {
   type InferredPriceData,
 } from "@/lib/priceBasisInference";
 
-import { RotateCcw, Flashlight, FlashlightOff, Camera } from "lucide-react";
+import { RotateCcw, Flashlight, FlashlightOff, Camera, X } from "lucide-react";
+
+import { StoreSelectScreen, type StoreOption } from "@/components/scan/StoreSelectScreen";
 
 // ---------- tiny beep on barcode lock ----------
 function playBeep() {
@@ -56,7 +58,7 @@ function playBeep() {
 }
 
 // ---------- State machine types ----------
-type ScanPhase = "idle" | "scanningBarcode" | "scanningPrice" | "confirm";
+type ScanPhase = "storeSelect" | "scanningBarcode" | "scanningPrice" | "confirm";
 
 interface ScanState {
   phase: ScanPhase;
@@ -66,14 +68,15 @@ interface ScanState {
 }
 
 type ScanEvent =
-  | { type: "START" }
+  | { type: "SELECT_STORE" }
   | { type: "BARCODE_LOCKED"; value: string }
   | { type: "PRICE_LOCKED"; rawText: string; inferred: InferredPriceData }
   | { type: "RESET" }
-  | { type: "BACK" };
+  | { type: "BACK" }
+  | { type: "END_TRIP" };
 
 const initialState: ScanState = {
-  phase: "idle",
+  phase: "storeSelect",
   barcode: undefined,
   rawPriceText: undefined,
   inferredPrice: undefined,
@@ -81,7 +84,7 @@ const initialState: ScanState = {
 
 function scanReducer(state: ScanState, event: ScanEvent): ScanState {
   switch (event.type) {
-    case "START":
+    case "SELECT_STORE":
       return { phase: "scanningBarcode", barcode: undefined, rawPriceText: undefined, inferredPrice: undefined };
 
     case "BARCODE_LOCKED":
@@ -101,7 +104,16 @@ function scanReducer(state: ScanState, event: ScanEvent): ScanState {
       return { phase: "scanningBarcode", barcode: undefined, rawPriceText: undefined, inferredPrice: undefined };
 
     case "BACK":
-      return { phase: "scanningBarcode", barcode: undefined, rawPriceText: undefined, inferredPrice: undefined };
+      if (state.phase === "scanningPrice") {
+        return { phase: "scanningBarcode", barcode: undefined, rawPriceText: undefined, inferredPrice: undefined };
+      }
+      if (state.phase === "confirm") {
+        return { ...state, phase: "scanningPrice" };
+      }
+      return state;
+
+    case "END_TRIP":
+      return { phase: "storeSelect", barcode: undefined, rawPriceText: undefined, inferredPrice: undefined };
 
     default:
       return state;
@@ -332,9 +344,7 @@ export default function ScanTab() {
 
         initTorchFromVideo();
 
-        if (shouldSetPhaseToScanning) {
-          dispatch({ type: "START" });
-        }
+        // Camera started, phase transition handled by store selection
       } catch (err) {
         console.error("Error starting barcode scanner", err);
         setCameraError(err instanceof Error ? err.message : "Unable to access camera.");
@@ -355,8 +365,10 @@ export default function ScanTab() {
       return;
     }
 
-    // Returning to Scan tab: resume camera
-    void ensureBarcodeScannerRunning(state.phase === "idle");
+    // Only resume camera if we're past the store selection phase
+    if (state.phase !== "storeSelect") {
+      void ensureBarcodeScannerRunning(false);
+    }
   }, [activeTab, ensureBarcodeScannerRunning, state.phase, torchOn, turnTorchOff]);
 
   // ---------- Manage price OCR ----------
@@ -396,6 +408,33 @@ export default function ScanTab() {
   }, [turnTorchOff]);
 
   // ---------- UI helpers ----------
+  const handleSelectStore = (storeId: string) => {
+    setSelectedStoreId(storeId);
+    setCurrent(storeId);
+    dispatch({ type: "SELECT_STORE" });
+    // Start camera after store is selected
+    void ensureBarcodeScannerRunning(false);
+  };
+
+  const endTrip = () => {
+    priceEngineRef.current?.stop();
+    priceEngineRef.current = null;
+    barcodeEngineRef.current?.stop();
+    barcodeEngineRef.current = null;
+    if (torchOn) void turnTorchOff();
+    
+    dispatch({ type: "END_TRIP" });
+    lastBarcodeValueRef.current = null;
+    lastBarcodeSeenAtRef.current = null;
+    lastPriceValueRef.current = null;
+    lastPriceSeenAtRef.current = null;
+    setLiveBarcode(null);
+    setBarcodeBox(null);
+    setEditedPriceCents(null);
+    setEditedPriceBasis(null);
+    setIsStoreBrand(false);
+  };
+
   const resetAll = () => {
     dispatch({ type: "RESET" });
     lastBarcodeValueRef.current = null;
@@ -423,14 +462,23 @@ export default function ScanTab() {
   };
 
   // ---------- Convert stores to UI format ----------
-  const availableStores: StoreInfo[] = useMemo(() => {
+  const storeOptions: StoreOption[] = useMemo(() => {
     if (!storesList || !Array.isArray(storesList)) return [];
     return storesList.map((s) => ({
       id: String(s._id),
       name: s.name,
       chainName: s.chainName,
+      address: s.address,
     }));
   }, [storesList]);
+
+  const availableStores: StoreInfo[] = useMemo(() => {
+    return storeOptions.map(s => ({
+      id: s.id,
+      name: s.name,
+      chainName: s.chainName,
+    }));
+  }, [storeOptions]);
 
   const currentStore = useMemo(() => {
     return availableStores.find(s => s.id === selectedStoreId) ?? null;
@@ -470,16 +518,38 @@ export default function ScanTab() {
     };
   }, [state.barcode, isStoreBrand]);
 
+  // ---------- Validation helper (Priority 2: specific errors) ----------
+  const validateScanData = (): { valid: boolean; message?: string } => {
+    const missing: string[] = [];
+    
+    if (!state.barcode) missing.push("product barcode");
+    if (!selectedStoreId) missing.push("store selection");
+    if (priceData.priceCents === 0) missing.push("price (enter manually if OCR failed)");
+    
+    if (missing.length > 0) {
+      return {
+        valid: false,
+        message: `Missing: ${missing.join(", ")}`,
+      };
+    }
+    return { valid: true };
+  };
+
   // ---------- Save handlers ----------
   const handleSavePrice = async () => {
-    if (!state.barcode || !selectedStoreId || priceData.priceCents === 0) {
-      addToast({ type: "error", title: "Missing required data" });
+    const validation = validateScanData();
+    if (!validation.valid) {
+      addToast({ 
+        type: "error", 
+        title: "Cannot save price",
+        message: validation.message,
+      });
       return;
     }
 
     setIsSaving(true);
     try {
-      setCurrent(selectedStoreId);
+      setCurrent(selectedStoreId!);
 
       await confirmShelfScan({
         ownerKey: ownerKey || "anon",
@@ -520,14 +590,19 @@ export default function ScanTab() {
   };
 
   const handleSaveAndAddToBasket = async (quantity: number, estimatedWeight?: number) => {
-    if (!state.barcode || !selectedStoreId || priceData.priceCents === 0) {
-      addToast({ type: "error", title: "Missing required data" });
+    const validation = validateScanData();
+    if (!validation.valid) {
+      addToast({ 
+        type: "error", 
+        title: "Cannot save price",
+        message: validation.message,
+      });
       return;
     }
 
     setIsSaving(true);
     try {
-      setCurrent(selectedStoreId);
+      setCurrent(selectedStoreId!);
 
       await confirmShelfScan({
         ownerKey: ownerKey || "anon",
@@ -573,8 +648,8 @@ export default function ScanTab() {
   // ---------- UI State ----------
   const statusText = useMemo(() => {
     switch (state.phase) {
-      case "idle":
-        return "Initializing camera…";
+      case "storeSelect":
+        return "Select a store to start scanning";
       case "scanningBarcode":
         return "Align the barcode inside the frame and hold steady.";
       case "scanningPrice":
@@ -596,58 +671,75 @@ export default function ScanTab() {
   }, [state.phase]);
 
   return (
-    <main className="h-screen w-screen overflow-hidden bg-black text-white relative">
-      {/* Fullscreen camera */}
-      <video ref={videoRef} className="absolute inset-0 w-full h-full object-cover bg-black" autoPlay muted playsInline />
+    <>
+      {/* Store Selection Screen - shown before scanning starts */}
+      {state.phase === "storeSelect" && (
+        <StoreSelectScreen
+          stores={storeOptions}
+          lastStoreId={currentStoreId}
+          onSelectStore={handleSelectStore}
+        />
+      )}
 
-      {/* Top overlay - clean, minimal */}
-      <div className="absolute top-0 inset-x-0 flex items-start justify-between px-4 py-3 pointer-events-none">
-        <div className="flex flex-col gap-2 pointer-events-auto">
-          <div className="bg-black/60 backdrop-blur-sm rounded-xl px-3 py-2">
-            <span className="text-sm font-semibold">OpenAisle</span>
-            <span className="text-xs text-gray-300 ml-2">Scan</span>
-          </div>
+      {/* Camera View - shown during active scanning */}
+      {state.phase !== "storeSelect" && (
+        <main className="h-screen w-screen overflow-hidden bg-black text-white relative">
+          {/* Fullscreen camera */}
+          <video ref={videoRef} className="absolute inset-0 w-full h-full object-cover bg-black" autoPlay muted playsInline />
 
-          <div className="flex gap-2">
-            {state.phase !== "idle" && state.phase !== "scanningBarcode" && (
+          {/* Top overlay - clean, minimal */}
+          <div className="absolute top-0 inset-x-0 flex items-start justify-between px-4 py-3 pointer-events-none">
+            <div className="flex flex-col gap-2 pointer-events-auto">
+              {/* Store chip with end trip option */}
               <button
                 type="button"
-                onClick={backToBarcode}
-                className="px-3 py-2 rounded-xl bg-black/60 backdrop-blur-sm border border-white/15 text-xs hover:bg-white/10 transition-colors"
+                onClick={endTrip}
+                className="bg-black/60 backdrop-blur-sm rounded-xl px-3 py-2 flex items-center gap-2 hover:bg-black/70 transition-colors"
               >
-                ← Back
+                <span className="text-sm font-semibold">{currentStore?.chainName || currentStore?.name || "Store"}</span>
+                <X className="size-3.5 text-white/60" />
               </button>
-            )}
-            <button
-              type="button"
-              onClick={resetAll}
-              className="p-2 rounded-xl bg-black/60 backdrop-blur-sm border border-white/15 hover:bg-white/10 transition-colors"
-              aria-label="Reset"
-            >
-              <RotateCcw className="size-4" />
-            </button>
-          </div>
-        </div>
 
-        <div className="flex items-center gap-2 pointer-events-auto">
-          {state.phase === "scanningBarcode" && liveBarcode && (
-            <div className="px-3 py-1.5 rounded-lg bg-black/70 backdrop-blur-sm text-xs font-mono">
-              {liveBarcode}
+              <div className="flex gap-2">
+                {state.phase !== "scanningBarcode" && (
+                  <button
+                    type="button"
+                    onClick={backToBarcode}
+                    className="px-3 py-2 rounded-xl bg-black/60 backdrop-blur-sm border border-white/15 text-xs hover:bg-white/10 transition-colors"
+                  >
+                    ← Back
+                  </button>
+                )}
+                <button
+                  type="button"
+                  onClick={resetAll}
+                  className="p-2 rounded-xl bg-black/60 backdrop-blur-sm border border-white/15 hover:bg-white/10 transition-colors"
+                  aria-label="Reset"
+                >
+                  <RotateCcw className="size-4" />
+                </button>
+              </div>
             </div>
-          )}
 
-          {torchAvailable && (
-            <button
-              type="button"
-              onClick={toggleTorch}
-              className="p-2 rounded-xl bg-black/70 backdrop-blur-sm border border-white/30 hover:bg-white/10 transition-colors"
-              aria-label="Toggle flashlight"
-            >
-              {torchOn ? <Flashlight className="size-5 text-yellow-400" /> : <FlashlightOff className="size-5" />}
-            </button>
-          )}
-        </div>
-      </div>
+            <div className="flex items-center gap-2 pointer-events-auto">
+              {state.phase === "scanningBarcode" && liveBarcode && (
+                <div className="px-3 py-1.5 rounded-lg bg-black/70 backdrop-blur-sm text-xs font-mono">
+                  {liveBarcode}
+                </div>
+              )}
+
+              {torchAvailable && (
+                <button
+                  type="button"
+                  onClick={toggleTorch}
+                  className="p-2 rounded-xl bg-black/70 backdrop-blur-sm border border-white/30 hover:bg-white/10 transition-colors"
+                  aria-label="Toggle flashlight"
+                >
+                  {torchOn ? <Flashlight className="size-5 text-yellow-400" /> : <FlashlightOff className="size-5" />}
+                </button>
+              )}
+            </div>
+          </div>
 
       {/* Frame label + status - modern pill style */}
       <div className="absolute inset-x-0 top-24 px-4 flex flex-col items-center pointer-events-none">
@@ -717,14 +809,16 @@ export default function ScanTab() {
       />
 
       {/* Camera error */}
-      {cameraError && (
-        <div className="absolute inset-x-0 top-40 px-4">
-          <div className="bg-red-500/90 backdrop-blur-sm text-white px-4 py-3 rounded-2xl text-sm text-center">
-            <Camera className="size-5 mx-auto mb-2" />
-            Camera error: {cameraError}
-          </div>
-        </div>
+          {cameraError && (
+            <div className="absolute inset-x-0 top-40 px-4">
+              <div className="bg-red-500/90 backdrop-blur-sm text-white px-4 py-3 rounded-2xl text-sm text-center">
+                <Camera className="size-5 mx-auto mb-2" />
+                Camera error: {cameraError}
+              </div>
+            </div>
+          )}
+        </main>
       )}
-    </main>
+    </>
   );
 }

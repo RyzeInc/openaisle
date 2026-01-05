@@ -29,6 +29,7 @@ function formatRelativeTime(timestamp: number): string {
 interface Comment {
   _id: { toString(): string };
   pseudonym?: string;
+  currentScreenName?: string; // Live-looked-up screen name
   createdAt: number;
   content: string;
 }
@@ -57,7 +58,7 @@ export default function PostComments({ postId }: PostCommentsProps) {
         {comments.map((c) => (
           <div key={c._id.toString()} className="text-sm">
             <div className="flex items-center justify-between text-gray-500 mb-0.5">
-              <span className="font-semibold text-gray-800">{c.pseudonym || "Shopper"}</span>
+              <span className="font-semibold text-gray-800">{c.currentScreenName || c.pseudonym || "Shopper"}</span>
               <span>{formatRelativeTime(c.createdAt)}</span>
             </div>
             <p className="text-gray-800 whitespace-pre-wrap break-words">{c.content}</p>
