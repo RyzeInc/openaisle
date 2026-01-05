@@ -373,13 +373,14 @@ export const getMyBadges = query({
         .withIndex("by_user", (q) => q.eq("userId", user._id))
         .collect();
       
-      const unlockedBadgeIds = new Set(userBadges.map((ub) => ub.badgeId));
+      // Use string comparison for Set since Convex IDs are objects
+      const unlockedBadgeIdStrings = new Set(userBadges.map((ub) => ub.badgeId.toString()));
       
       return {
         badges: allBadges.map((badge) => ({
           ...badge,
-          unlocked: unlockedBadgeIds.has(badge._id),
-          unlockedAt: userBadges.find((ub) => ub.badgeId === badge._id)?.unlockedAt,
+          unlocked: unlockedBadgeIdStrings.has(badge._id.toString()),
+          unlockedAt: userBadges.find((ub) => ub.badgeId.toString() === badge._id.toString())?.unlockedAt,
         })),
         unlockedBadges: userBadges,
       };
@@ -443,7 +444,8 @@ export const getMyCosmetics = query({
         .withIndex("by_user", (q) => q.eq("userId", user._id))
         .collect();
       
-      const unlockedCosmeticIds = new Set(userCosmetics.map((uc) => uc.cosmeticId));
+      // Use string comparison for Set since Convex IDs are objects
+      const unlockedCosmeticIdStrings = new Set(userCosmetics.map((uc) => uc.cosmeticId.toString()));
       
       // Default cosmetics are always unlocked
       const defaultCosmeticSlugs: string[] = COSMETIC_DEFINITIONS
@@ -453,8 +455,8 @@ export const getMyCosmetics = query({
       return {
         cosmetics: allCosmetics.map((cosmetic) => ({
           ...cosmetic,
-          unlocked: unlockedCosmeticIds.has(cosmetic._id) || defaultCosmeticSlugs.includes(cosmetic.slug),
-          equipped: userCosmetics.find((uc) => uc.cosmeticId === cosmetic._id)?.equipped ?? false,
+          unlocked: unlockedCosmeticIdStrings.has(cosmetic._id.toString()) || defaultCosmeticSlugs.includes(cosmetic.slug),
+          equipped: userCosmetics.find((uc) => uc.cosmeticId.toString() === cosmetic._id.toString())?.equipped ?? false,
         })),
         unlockedCosmetics: userCosmetics,
         equipped: userCosmetics.filter((uc) => uc.equipped),
