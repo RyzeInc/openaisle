@@ -10,5 +10,8 @@ export * as products from "./products.js";
 export * as scans from "./scans.js";
 export * as baskets from "./baskets.js";
 
+// achievements & gamification
+export * as achievements from "./achievements.js";
+
 // optional (only if you actually use these as exported modules elsewhere)
 // export * as debug from "./debug.js";

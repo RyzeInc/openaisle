@@ -8,6 +8,7 @@
  * @module
  */
 
+import type * as achievements from "../achievements.js";
 import type * as baskets from "../baskets.js";
 import type * as debug from "../debug.js";
 import type * as index from "../index.js";
@@ -27,6 +28,7 @@ import type {
 } from "convex/server";
 
 declare const fullApi: ApiFromModules<{
+  achievements: typeof achievements;
   baskets: typeof baskets;
   debug: typeof debug;
   index: typeof index;

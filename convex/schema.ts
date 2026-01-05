@@ -231,6 +231,97 @@ const schema = defineSchema({
       filterFields: ["storeId", "brand"],
     }),
 
+  // ---- achievements & gamification ----
+  badges: defineTable({
+    slug: v.string(), // unique identifier: "first_scan", "price_pioneer", etc.
+    name: v.string(),
+    description: v.string(),
+    iconId: v.string(), // icon identifier for rendering
+    category: v.union(
+      v.literal("contribution"), // price scans, data quality
+      v.literal("streak"), // daily activity streaks
+      v.literal("community"), // social engagement
+      v.literal("milestone") // account milestones
+    ),
+    tier: v.union(v.literal("bronze"), v.literal("silver"), v.literal("gold"), v.literal("platinum")),
+    pointsAwarded: v.number(),
+    // Unlock criteria (evaluated in code)
+    unlockThreshold: v.optional(v.number()), // e.g., 10 scans, 7-day streak
+    createdAt: v.number(),
+  }).index("by_slug", ["slug"]),
+
+  userBadges: defineTable({
+    userId: v.id("users"),
+    badgeId: v.id("badges"),
+    unlockedAt: v.number(),
+    // Progress tracking for progressive badges
+    progress: v.optional(v.number()), // current count toward next tier
+  })
+    .index("by_user", ["userId"])
+    .index("by_user_badge", ["userId", "badgeId"]),
+
+  userStreaks: defineTable({
+    userId: v.id("users"),
+    streakType: v.string(), // "daily_scan", "daily_login", etc.
+    currentStreak: v.number(),
+    longestStreak: v.number(),
+    lastActivityDate: v.string(), // ISO date string "2026-01-05"
+    updatedAt: v.number(),
+  })
+    .index("by_user", ["userId"])
+    .index("by_user_type", ["userId", "streakType"]),
+
+  avatarCosmetics: defineTable({
+    slug: v.string(), // "crown_gold", "halo_green", etc.
+    name: v.string(),
+    description: v.string(),
+    type: v.union(
+      v.literal("frame"), // profile frame/border
+      v.literal("background"), // avatar background color/pattern
+      v.literal("accessory"), // hat, glasses, etc.
+      v.literal("effect") // sparkle, glow, etc.
+    ),
+    tier: v.union(v.literal("common"), v.literal("rare"), v.literal("epic"), v.literal("legendary")),
+    // Unlock method
+    unlockMethod: v.union(
+      v.literal("badge"), // unlocked by earning a badge
+      v.literal("streak"), // unlocked by streak milestone
+      v.literal("points"), // purchased with community points
+      v.literal("default") // available from start
+    ),
+    unlockRequirement: v.optional(v.string()), // badge slug, streak count, or point cost
+    previewUrl: v.optional(v.string()),
+    createdAt: v.number(),
+  }).index("by_slug", ["slug"]),
+
+  userCosmetics: defineTable({
+    userId: v.id("users"),
+    cosmeticId: v.id("avatarCosmetics"),
+    unlockedAt: v.number(),
+    equipped: v.boolean(), // currently in use
+  })
+    .index("by_user", ["userId"])
+    .index("by_user_cosmetic", ["userId", "cosmeticId"]),
+
+  // ---- contribution tracking ----
+  contributionLog: defineTable({
+    userId: v.id("users"),
+    type: v.union(
+      v.literal("price_scan"), // scanned and submitted a price
+      v.literal("price_update"), // updated an existing price
+      v.literal("new_product"), // added a new product
+      v.literal("photo_evidence"), // submitted photo evidence
+      v.literal("community_post"), // made a community post
+      v.literal("helpful_vote") // received a helpful vote
+    ),
+    referenceId: v.optional(v.string()), // priceObservation id, post id, etc.
+    pointsEarned: v.number(),
+    createdAt: v.number(),
+  })
+    .index("by_user", ["userId"])
+    .index("by_user_type", ["userId", "type"])
+    .index("by_createdAt", ["createdAt"]),
+
   baskets: defineTable({
     ownerKey: v.string(),
     name: v.string(),

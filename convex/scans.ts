@@ -1,6 +1,180 @@
-import { mutation } from "./_generated/server";
+import { mutation, type MutationCtx } from "./_generated/server";
 import { v } from "convex/values";
-import type { Id } from "./_generated/dataModel";
+import type { Id, Doc } from "./_generated/dataModel";
+
+// Helper to record contribution and check badges
+async function recordPriceContribution(
+  ctx: MutationCtx,
+  ownerKey: string,
+  isNewProduct: boolean,
+  hasPhoto: boolean
+): Promise<void> {
+  // Find user by clerkUserId (ownerKey)
+  const user = await ctx.db
+    .query("users")
+    .withIndex("by_clerkUserId", (q: any) => q.eq("clerkUserId", ownerKey))
+    .first();
+  
+  if (!user) return; // Anonymous user or device-only user
+  
+  const now = Date.now();
+  const today = new Date().toISOString().split("T")[0];
+  
+  // Calculate points
+  const basePoints = isNewProduct ? 10 : 5;
+  const photoBonus = hasPhoto ? 2 : 0;
+  const pointsEarned = basePoints + photoBonus;
+  
+  // Log the contribution
+  const contributionType = isNewProduct ? "new_product" : "price_scan";
+  await ctx.db.insert("contributionLog", {
+    userId: user._id,
+    type: contributionType as "price_scan" | "price_update" | "new_product" | "photo_evidence" | "community_post" | "helpful_vote",
+    referenceId: undefined,
+    pointsEarned,
+    createdAt: now,
+  });
+  
+  // Log photo evidence separately if provided
+  if (hasPhoto) {
+    await ctx.db.insert("contributionLog", {
+      userId: user._id,
+      type: "photo_evidence",
+      referenceId: undefined,
+      pointsEarned: 2,
+      createdAt: now,
+    });
+  }
+  
+  // Update user stats
+  const stats = await ctx.db
+    .query("userStats")
+    .withIndex("by_userId", (q: any) => q.eq("userId", user._id))
+    .first();
+  
+  if (stats) {
+    await ctx.db.patch(stats._id, {
+      communityPoints: stats.communityPoints + pointsEarned + (hasPhoto ? 2 : 0),
+      contributionsCount: stats.contributionsCount + 1,
+      updatedAt: now,
+    });
+  }
+  
+  // Update streak
+  const existingStreak = await ctx.db
+    .query("userStreaks")
+    .withIndex("by_user_type", (q: any) => q.eq("userId", user._id).eq("streakType", "daily_scan"))
+    .first();
+  
+  if (!existingStreak) {
+    await ctx.db.insert("userStreaks", {
+      userId: user._id,
+      streakType: "daily_scan",
+      currentStreak: 1,
+      longestStreak: 1,
+      lastActivityDate: today,
+      updatedAt: now,
+    });
+    if (stats) {
+      await ctx.db.patch(stats._id, { streakDays: 1 });
+    }
+  } else if (existingStreak.lastActivityDate !== today) {
+    const yesterday = new Date(Date.now() - 24 * 60 * 60 * 1000).toISOString().split("T")[0];
+    const newStreak = existingStreak.lastActivityDate === yesterday 
+      ? existingStreak.currentStreak + 1 
+      : 1;
+    const newLongest = Math.max(existingStreak.longestStreak, newStreak);
+    
+    await ctx.db.patch(existingStreak._id, {
+      currentStreak: newStreak,
+      longestStreak: newLongest,
+      lastActivityDate: today,
+      updatedAt: now,
+    });
+    
+    if (stats) {
+      await ctx.db.patch(stats._id, { streakDays: newStreak });
+    }
+  }
+  
+  // Check for badge unlocks
+  await checkAndAwardBadgesInternal(ctx, user._id);
+}
+
+async function checkAndAwardBadgesInternal(
+  ctx: MutationCtx,
+  userId: Id<"users">
+): Promise<void> {
+  const now = Date.now();
+  
+  // Get contribution counts
+  const contributions = await ctx.db
+    .query("contributionLog")
+    .withIndex("by_user", (q: any) => q.eq("userId", userId))
+    .collect();
+  
+  const priceContributions = contributions.filter(
+    (c: Doc<"contributionLog">) => c.type === "price_scan" || c.type === "price_update" || c.type === "new_product"
+  ).length;
+  
+  // Get streak
+  const streak = await ctx.db
+    .query("userStreaks")
+    .withIndex("by_user_type", (q: any) => q.eq("userId", userId).eq("streakType", "daily_scan"))
+    .first();
+  
+  const currentStreak = streak?.currentStreak ?? 0;
+  
+  // Get all badges
+  const allBadges = await ctx.db.query("badges").collect();
+  
+  // Get already unlocked badges
+  const userBadges = await ctx.db
+    .query("userBadges")
+    .withIndex("by_user", (q: any) => q.eq("userId", userId))
+    .collect();
+  
+  const unlockedBadgeIds = new Set(userBadges.map((ub: Doc<"userBadges">) => ub.badgeId));
+  
+  // Badge unlock logic
+  const badgeConditions: Record<string, boolean> = {
+    first_scan: priceContributions >= 1,
+    price_pioneer: priceContributions >= 10,
+    price_hunter: priceContributions >= 50,
+    price_master: priceContributions >= 100,
+    streak_starter: currentStreak >= 3,
+    week_warrior: currentStreak >= 7,
+    streak_champion: currentStreak >= 30,
+  };
+  
+  for (const badge of allBadges) {
+    if (unlockedBadgeIds.has(badge._id)) continue;
+    
+    const shouldUnlock = badgeConditions[badge.slug] ?? false;
+    
+    if (shouldUnlock) {
+      await ctx.db.insert("userBadges", {
+        userId,
+        badgeId: badge._id,
+        unlockedAt: now,
+        progress: undefined,
+      });
+      
+      // Award points for badge
+      const stats = await ctx.db
+        .query("userStats")
+        .withIndex("by_userId", (q: any) => q.eq("userId", userId))
+        .first();
+      
+      if (stats) {
+        await ctx.db.patch(stats._id, {
+          communityPoints: stats.communityPoints + badge.pointsAwarded,
+          updatedAt: now,
+        });
+      }
+    }
+  }
+}
 
 /**
  * Confirm a shelf scan / update price:
@@ -191,6 +365,11 @@ export const confirmShelfScan = mutation({
         });
       }
     }
+
+    // 4) Track contribution for achievements/badges
+    const isNewProduct = !existingProduct;
+    const hasPhoto = !!args.evidencePhotoUrl;
+    await recordPriceContribution(ctx, args.ownerKey, isNewProduct, hasPhoto);
 
     return { ok: true, productId, basketId };
   },
