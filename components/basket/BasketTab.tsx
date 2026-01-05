@@ -10,8 +10,8 @@ import { useLocalStoreIds } from "@/lib/useLocalStoreIds";
 import { useToast } from "@/components/ui/toast";
 
 // New UI components
-import { StoreLensSwitcher, StoreDiffSummary, type Store } from "./StoreLensSwitcher";
-import { BasketItemRow, BasketItemList, BasketSummary, type BasketItem } from "./BasketItemRow";
+import { type Store } from "./StoreLensSwitcher";
+import { BasketItemRow, BasketItemList, type BasketItem } from "./BasketItemRow";
 import { StoreComparisonView, type StoreTotal } from "./StoreComparisonView";
 import { StoreCompareChips, SubstitutionBanner, BasketTotal } from "./StoreCompareChips";
 import { SkeletonBasketRow } from "@/components/ui/skeleton";
@@ -209,7 +209,7 @@ function BasketContent() {
     setCurrent(storeId);
   }, [setCurrent]);
 
-  const handleCompareChange = useCallback((storeId: string | null) => {
+  const _handleCompareChange = useCallback((storeId: string | null) => {
     setCompareStoreId(storeId);
     if (storeId) {
       setShowCompare(true);

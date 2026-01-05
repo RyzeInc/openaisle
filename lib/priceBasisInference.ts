@@ -93,7 +93,7 @@ const PROMOTION_PATTERNS: Array<{ pattern: RegExp; extractor: (match: RegExpMatc
 const SIZE_RANGE_PATTERN = /(\d+(?:\.\d+)?)\s*[-–]\s*(\d+(?:\.\d+)?)\s*(oz|lb|fl\s*oz|ct|g|kg)/i;
 
 // Single size pattern (e.g., "12 OZ", "1.5 LB")
-const SIZE_PATTERN = /(\d+(?:\.\d+)?)\s*(oz|lb|fl\s*oz|ct|g|kg|gal)/i;
+const _SIZE_PATTERN = /(\/d+(?:\.\d+)?)\s*(oz|lb|fl\s*oz|ct|g|kg|gal)/i;
 
 /**
  * Infer price basis and related data from shelf tag OCR text

@@ -5,7 +5,6 @@ import { cn } from "@/lib/utils";
 import { QuantityStepper } from "@/components/ui/quantity-stepper";
 import { MatchBadge, type MatchType } from "@/components/ui/match-badge";
 import { ConfidencePill } from "@/components/ui/confidence-pill";
-import { PriceBasisChip } from "@/components/ui/price-basis-chip";
 import { ChevronRight, RefreshCw, Scale } from "lucide-react";
 import type { PriceBasis } from "@/lib/priceBasisInference";
 

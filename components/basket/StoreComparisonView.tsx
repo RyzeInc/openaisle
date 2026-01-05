@@ -216,7 +216,7 @@ interface StoreSwitchBannerProps {
  * StoreSwitchBanner - Shows summary after switching stores
  */
 export function StoreSwitchBanner({
-  fromStore,
+  fromStore: _fromStore,
   toStore,
   substitutedCount,
   unavailableCount,

@@ -1,5 +1,5 @@
 // convex/achievements.ts
-import { mutation, query, internalMutation } from "./_generated/server";
+import { mutation, query } from "./_generated/server";
 import { v } from "convex/values";
 import type { Doc, Id } from "./_generated/dataModel";
 import type { MutationCtx } from "./_generated/server";
@@ -542,7 +542,7 @@ async function getUserFromOwnerKey(ctx: MutationCtx, ownerKey: string): Promise<
 async function checkAndAwardBadges(
   ctx: MutationCtx,
   userId: Id<"users">,
-  contributionType: string
+  _contributionType: string
 ): Promise<string[]> {
   const awardedBadges: string[] = [];
   const now = Date.now();

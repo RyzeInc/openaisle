@@ -93,44 +93,30 @@ function getTierColor(tier: string) {
   }
 }
 
-// Cosmetic type icon
-function getCosmeticIcon(type: string) {
-  const className = "h-5 w-5";
-  switch (type) {
-    case "frame":
-      return <Frame className={className} />;
-    case "background":
-      return <Palette className={className} />;
-    case "accessory":
-      return <Crown className={className} />;
-    case "effect":
-      return <Sparkles className={className} />;
-    default:
-      return <Star className={className} />;
-  }
-}
-
 export default function ProfileTab() {
   const { signOut } = useClerk();
-  const { isSignedIn } = useAuth();
+  const { isSignedIn, isLoaded } = useAuth();
   const me = useQuery(api.users.getMyProfile, {});
+  
+  // Only run achievements queries when auth is fully loaded AND user is signed in
+  const shouldQueryAchievements = isLoaded && isSignedIn === true;
   
   // Achievements queries - only run when signed in
   const badgesData = useQuery(
     api.achievements.getMyBadges, 
-    isSignedIn ? {} : "skip"
+    shouldQueryAchievements ? {} : "skip"
   );
   const streaksData = useQuery(
     api.achievements.getMyStreaks, 
-    isSignedIn ? {} : "skip"
+    shouldQueryAchievements ? {} : "skip"
   );
   const cosmeticsData = useQuery(
     api.achievements.getMyCosmetics, 
-    isSignedIn ? {} : "skip"
+    shouldQueryAchievements ? {} : "skip"
   );
   const contributionStats = useQuery(
     api.achievements.getContributionStats, 
-    isSignedIn ? {} : "skip"
+    shouldQueryAchievements ? {} : "skip"
   );
   
   // Demo mode mutations
@@ -159,11 +145,11 @@ export default function ProfileTab() {
   const [achievementsSeeded, setAchievementsSeeded] = useState(false);
   useEffect(() => {
     // If signed in and badges data loaded but empty, seed the achievements
-    if (isSignedIn && badgesData && badgesData.badges.length === 0 && !achievementsSeeded) {
+    if (shouldQueryAchievements && badgesData && badgesData.badges.length === 0 && !achievementsSeeded) {
       setAchievementsSeeded(true);
       seedAchievements({}).catch(console.error);
     }
-  }, [isSignedIn, badgesData, achievementsSeeded, seedAchievements]);
+  }, [shouldQueryAchievements, badgesData, achievementsSeeded, seedAchievements]);
 
   const handleSeedDemoData = async () => {
     setSeeding(true);

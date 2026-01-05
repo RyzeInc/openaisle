@@ -127,7 +127,7 @@ export default function ProductDetailPage() {
         text: `Check out ${product.name} on OpenAisle`,
         url: window.location.href,
       });
-    } catch (error) {
+    } catch (_error) {
       // Fallback to clipboard
       await navigator.clipboard.writeText(window.location.href);
       addToast({

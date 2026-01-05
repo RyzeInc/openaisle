@@ -6,7 +6,6 @@ import { ProductImage } from "@/components/ui/product-image";
 import { PriceModule } from "@/components/ui/price-module";
 import { PriceBasisChip } from "@/components/ui/price-basis-chip";
 import { ConfidencePill, type ConfidenceLevel } from "@/components/ui/confidence-pill";
-import { StoreChip } from "@/components/ui/store-chip";
 import { QuantityStepper } from "@/components/ui/quantity-stepper";
 import { Button } from "@/components/ui/button";
 import { 
@@ -15,10 +14,8 @@ import {
   ChevronUp, 
   Edit3, 
   ShoppingCart, 
-  Tag,
   AlertCircle,
-  Camera,
-  Scale
+  Camera
 } from "lucide-react";
 import type { PriceBasis } from "@/lib/priceBasisInference";
 
@@ -244,7 +241,7 @@ function BasisSelector({ value, onChange, onClose }: BasisSelectorProps) {
  */
 export function UpdatePriceSheet({
   isOpen,
-  onClose,
+  onClose: _onClose,
   product,
   priceData,
   store,
@@ -270,8 +267,9 @@ export function UpdatePriceSheet({
   const [showAdvanced, setShowAdvanced] = React.useState(false);
   const [isEditingPrice, setIsEditingPrice] = React.useState(false);
   const [showBasisSelector, setShowBasisSelector] = React.useState(false);
-  const [showStoreSelector, setShowStoreSelector] = React.useState(false);
+  const [_showStoreSelector, setShowStoreSelector] = React.useState(false);
   const [isStoreBrand, setIsStoreBrand] = React.useState(product?.isStoreBrand ?? false);
+  const [observedAt, setObservedAt] = React.useState<number>(0);
 
   // Reset state when sheet opens
   React.useEffect(() => {
@@ -282,6 +280,7 @@ export function UpdatePriceSheet({
       setShowAdvanced(false);
       setShowBasisSelector(false);
       setShowStoreSelector(false);
+      setObservedAt(Date.now());
       
       // Priority 3: Auto-open price edit mode if price is 0 (OCR failed)
       if (priceData.priceCents === 0) {
@@ -427,7 +426,7 @@ export function UpdatePriceSheet({
               unitPriceCents={priceData.unitPriceCents}
               unitBasis={priceData.unitBasis}
               storeName={store?.name}
-              observedAt={Date.now()}
+              observedAt={observedAt}
               promotionText={priceData.promotionText}
               promotionEffectiveCents={priceData.promotionEffectiveCents}
               onEditBasis={() => setShowBasisSelector(true)}

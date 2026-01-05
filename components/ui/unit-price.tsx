@@ -2,7 +2,7 @@
 
 import * as React from "react";
 import { cn } from "@/lib/utils";
-import { Scale, Info } from "lucide-react";
+import { Scale } from "lucide-react";
 
 // ============================================
 // TYPES
@@ -40,7 +40,7 @@ const unitLabels: Record<UnitType, string> = {
   each: "ea",
 };
 
-const standardUnits: Record<UnitType, { target: UnitType; factor: number } | null> = {
+const _standardUnits: Record<UnitType, { target: UnitType; factor: number } | null> = {
   oz: { target: "lb", factor: 16 },
   g: { target: "kg", factor: 1000 },
   ml: { target: "l", factor: 1000 },

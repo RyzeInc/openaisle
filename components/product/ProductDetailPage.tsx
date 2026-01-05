@@ -10,9 +10,7 @@ import {
   ChevronDown, 
   ChevronUp,
   Store,
-  Clock,
   Leaf,
-  AlertCircle,
   Check
 } from "lucide-react";
 import { AddStepper } from "@/components/ui/add-stepper";

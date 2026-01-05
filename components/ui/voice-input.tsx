@@ -34,12 +34,12 @@ export function VoiceInput({
   onResult,
   onInterimResult,
   onError,
-  placeholder = "Listening...",
+  placeholder: _placeholder = "Listening...",
   className,
 }: VoiceInputProps) {
   const [state, setState] = React.useState<VoiceState>("idle");
   const [transcript, setTranscript] = React.useState("");
-  const [interimTranscript, setInterimTranscript] = React.useState("");
+  const [_interimTranscript, setInterimTranscript] = React.useState("");
   const [isSupported, setIsSupported] = React.useState(true);
   const recognitionRef = React.useRef<SpeechRecognitionInstance | null>(null);
 

@@ -8,7 +8,6 @@ import { api } from "@/convex/_generated/api";
 import type { Id } from "@/convex/_generated/dataModel";
 
 import { useTabs } from "@/components/tabs/TabShell";
-import { Button } from "@/components/ui/button";
 
 import { createScannerEngine } from "../../lib/scanner";
 import type { ScanResult, ScannerEngine } from "../../lib/scanner";
@@ -325,7 +324,7 @@ export default function ScanTab() {
 
   // ---------- Start / resume barcode scanning ----------
   const ensureBarcodeScannerRunning = useCallback(
-    async (shouldSetPhaseToScanning: boolean) => {
+    async (_shouldSetPhaseToScanning: boolean) => {
       if (!videoRef.current) return;
 
       try {
