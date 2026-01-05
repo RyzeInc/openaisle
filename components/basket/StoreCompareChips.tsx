@@ -62,7 +62,7 @@ export function StoreCompareChips({
     return (
       <div className={cn("flex gap-2 overflow-x-auto pb-2 -mx-1 px-1", className)}>
         {Array.from({ length: 4 }).map((_, i) => (
-          <div key={i} className="shrink-0 h-14 w-28 rounded-xl bg-zinc-200 animate-pulse" />
+          <div key={i} className="shrink-0 h-14 w-28 rounded-xl bg-black/10 animate-pulse" />
         ))}
       </div>
     );
@@ -90,15 +90,15 @@ export function StoreCompareChips({
               className={cn(
                 "shrink-0 flex flex-col items-start rounded-xl px-3 py-2 min-w-[100px] transition-all",
                 isSelected
-                  ? "bg-emerald-500 text-white shadow-md shadow-emerald-500/30"
-                  : "bg-white border border-zinc-200 text-zinc-900 hover:border-emerald-300 hover:shadow-sm"
+                  ? "bg-[#6c47ff] text-white shadow-md shadow-[#6c47ff]/30"
+                  : "bg-white/70 border border-black/10 text-black hover:border-[#6c47ff]/30 hover:shadow-sm"
               )}
             >
               {/* Store name */}
               <div className="flex items-center gap-1 w-full">
                 <span className={cn(
                   "text-xs font-medium truncate flex-1",
-                  isSelected ? "text-white" : "text-zinc-600"
+                  isSelected ? "text-white" : "text-black/60"
                 )}>
                   {store.chainName ?? store.storeName}
                 </span>
@@ -111,7 +111,7 @@ export function StoreCompareChips({
               {/* Total */}
               <span className={cn(
                 "text-lg font-bold tabular-nums",
-                isSelected ? "text-white" : "text-zinc-900"
+                isSelected ? "text-white" : "text-black"
               )}>
                 {formatPrice(store.totalCents)}
               </span>

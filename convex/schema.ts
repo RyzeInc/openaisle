@@ -190,9 +190,14 @@ const schema = defineSchema({
 
     // Price fields aligned with priceObservations
     priceCents: v.number(),
-    priceBasis: v.string(), // "each", "lb", "oz"
+    priceBasis: v.optional(v.string()), // "each", "lb", "oz" - optional for backward compat
     unitPriceCents: v.optional(v.number()),
     unitBasis: v.optional(v.string()),
+
+    // Legacy fields for backward compatibility
+    priceType: v.optional(v.string()),
+    unit: v.optional(v.string()),
+    unitQuantity: v.optional(v.number()),
 
     // Range-weight support
     sizeMin: v.optional(v.number()),

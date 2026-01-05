@@ -7,21 +7,60 @@ function formatMoney(cents: number | null | undefined): string | null {
   return `$${(cents / 100).toFixed(2)}`;
 }
 
-async function latestPriceCents(ctx: QueryCtx, storeId: Id<"stores">, productId: Id<"products">): Promise<number | null> {
+/**
+ * Get the best available price for a product at a store.
+ * Priority: priceObservations (most recent) -> storeProducts snapshot
+ */
+async function getProductPrice(ctx: QueryCtx, storeId: Id<"stores">, productId: Id<"products">): Promise<number | null> {
+  // First try priceObservations (most accurate/recent)
   const obs = await ctx.db
     .query("priceObservations")
     .withIndex("by_store_product_time", (q) => q.eq("storeId", storeId).eq("productId", productId))
     .order("desc")
     .first();
-  return obs?.priceCents ?? null;
+  
+  if (obs?.priceCents != null) {
+    return obs.priceCents;
+  }
+  
+  // Fall back to storeProducts snapshot
+  const storeProduct = await ctx.db
+    .query("storeProducts")
+    .withIndex("by_store_product", (q) => q.eq("storeId", storeId).eq("productId", productId))
+    .first();
+  
+  return storeProduct?.priceCents ?? null;
+}
+
+async function latestPriceCents(ctx: QueryCtx, storeId: Id<"stores">, productId: Id<"products">): Promise<number | null> {
+  return getProductPrice(ctx, storeId, productId);
 }
 
 async function latestObservation(ctx: QueryCtx, storeId: Id<"stores">, productId: Id<"products">) {
-  return await ctx.db
+  // First try priceObservations
+  const obs = await ctx.db
     .query("priceObservations")
     .withIndex("by_store_product_time", (q) => q.eq("storeId", storeId).eq("productId", productId))
     .order("desc")
     .first();
+  
+  if (obs) return obs;
+  
+  // Fall back to storeProducts and convert to similar shape
+  const storeProduct = await ctx.db
+    .query("storeProducts")
+    .withIndex("by_store_product", (q) => q.eq("storeId", storeId).eq("productId", productId))
+    .first();
+  
+  if (storeProduct) {
+    return {
+      priceCents: storeProduct.priceCents,
+      observedAt: storeProduct.observedAt,
+      matchConfidence: storeProduct.matchConfidence,
+    };
+  }
+  
+  return null;
 }
 
 type BasketLine = {
@@ -370,5 +409,97 @@ export const getDetailedBasketView = query({
         delta: totalCompare - totalCurrent,
       },
     };
+  },
+});
+
+/**
+ * Get basket totals for all stores - for store comparison chips
+ * Returns the total cost of the basket at each store where we have price data
+ */
+export const getBasketStoreTotals = query({
+  args: {
+    ownerKey: v.string(),
+  },
+  handler: async (ctx, { ownerKey }) => {
+    const basket = await ctx.db
+      .query("baskets")
+      .withIndex("by_owner", (q) => q.eq("ownerKey", ownerKey))
+      .first();
+
+    if (!basket) {
+      return { stores: [] };
+    }
+
+    const items = await ctx.db
+      .query("basketItems")
+      .withIndex("by_basket", (q) => q.eq("basketId", basket._id))
+      .collect();
+
+    if (items.length === 0) {
+      return { stores: [] };
+    }
+
+    // Get all stores
+    const allStores = await ctx.db.query("stores").collect();
+    
+    // Get chain info for each store
+    const storeChains = await ctx.db.query("storeChains").collect();
+    const chainById = new Map(storeChains.map(c => [c._id, c]));
+
+    // For each store, calculate the basket total
+    const storeTotals: Array<{
+      storeId: Id<"stores">;
+      storeName: string;
+      chainName: string;
+      chainSlug: string;
+      totalCents: number;
+      itemCount: number;
+      availableCount: number;
+      substitutedCount: number;
+      unavailableCount: number;
+    }> = [];
+
+    for (const store of allStores) {
+      let totalCents = 0;
+      let availableCount = 0;
+      let unavailableCount = 0;
+      const chain = chainById.get(store.chainId);
+
+      for (const item of items) {
+        if (!item.productId) {
+          unavailableCount++;
+          continue;
+        }
+
+        const priceCents = await getProductPrice(ctx, store._id, item.productId);
+        
+        if (priceCents != null) {
+          totalCents += priceCents * item.quantity;
+          availableCount++;
+        } else {
+          unavailableCount++;
+        }
+      }
+
+      // Only include stores that have at least some items priced
+      if (availableCount > 0) {
+        storeTotals.push({
+          storeId: store._id,
+          storeName: store.name,
+          chainName: chain?.name ?? "Unknown",
+          chainSlug: chain?.slug ?? "unknown",
+          totalCents,
+          itemCount: items.length,
+          availableCount,
+          substitutedCount: 0, // TODO: implement substitution detection
+          unavailableCount,
+        });
+      }
+    }
+
+    // Sort by total (cheapest first)
+    storeTotals.sort((a, b) => a.totalCents - b.totalCents);
+
+    return { stores: storeTotals };
   },
 });

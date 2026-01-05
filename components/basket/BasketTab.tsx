@@ -63,6 +63,12 @@ function BasketContent() {
       : "skip"
   );
 
+  // Fetch real store totals for comparison chips
+  const basketStoreTotals = useQuery(
+    api.baskets.getBasketStoreTotals,
+    ownerKey ? { ownerKey } : "skip"
+  );
+
   // Also fetch items as fallback (existing data)
   const legacyItems = useQuery(api.items.list, {});
 
@@ -170,30 +176,33 @@ function BasketContent() {
         delta: 0,
       };
 
-  // Mock store totals for comparison view (in production, this would come from API)
+  // Real store totals from API
   const storeTotals: StoreTotal[] = useMemo(() => {
-    if (!storesList.length || !basketItems.length) return [];
+    if (!basketStoreTotals?.stores?.length) return [];
     
-    // For now, show current store and a couple others with slightly varied prices
-    return storesList.slice(0, 4).map((store, index) => {
-      const baseTotal = totals.current || 0;
-      const variation = 1 + (index - 1) * 0.05; // -5% to +10%
-      const storeTotal = Math.round(baseTotal * variation);
-      
-      return {
-        storeId: store.id,
-        storeName: store.name,
-        chainName: store.chainName,
-        chainSlug: store.chainSlug,
-        totalCents: storeTotal,
-        itemCount: basketItems.length,
-        availableCount: basketItems.length - Math.floor(index * 0.5),
-        substitutedCount: index > 1 ? 1 : 0,
-        unavailableCount: index > 2 ? 1 : 0,
-        distance: 0.5 + index * 1.2,
-      };
-    }).sort((a, b) => a.totalCents - b.totalCents);
-  }, [storesList, basketItems.length, totals.current]);
+    return basketStoreTotals.stores.map((store: {
+      storeId: string;
+      storeName: string;
+      chainName: string;
+      chainSlug: string;
+      totalCents: number;
+      itemCount: number;
+      availableCount: number;
+      substitutedCount: number;
+      unavailableCount: number;
+    }) => ({
+      storeId: String(store.storeId),
+      storeName: store.storeName,
+      chainName: store.chainName,
+      chainSlug: store.chainSlug,
+      totalCents: store.totalCents,
+      itemCount: store.itemCount,
+      availableCount: store.availableCount,
+      substitutedCount: store.substitutedCount,
+      unavailableCount: store.unavailableCount,
+      distance: 0, // TODO: calculate from user location
+    }));
+  }, [basketStoreTotals]);
 
   // Handlers
   const handleStoreChange = useCallback((storeId: string | null) => {
