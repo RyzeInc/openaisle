@@ -5,7 +5,9 @@ import { cn } from "@/lib/utils";
 import { QuantityStepper } from "@/components/ui/quantity-stepper";
 import { MatchBadge, type MatchType } from "@/components/ui/match-badge";
 import { ConfidencePill } from "@/components/ui/confidence-pill";
-import { ChevronRight, RefreshCw } from "lucide-react";
+import { PriceBasisChip } from "@/components/ui/price-basis-chip";
+import { ChevronRight, RefreshCw, Scale } from "lucide-react";
+import type { PriceBasis } from "@/lib/priceBasisInference";
 
 export interface BasketItem {
   id: string;
@@ -16,26 +18,36 @@ export interface BasketItem {
   sizeText?: string;
   quantity: number;
   quantityUnit?: string; // "ea", "lb", etc.
+  estimatedWeight?: number; // for variable-weight items
   
   // Pricing for current store
   currentPriceCents?: number;
-  currentPriceType?: "total" | "unit";
+  currentPriceBasis?: string; // "each", "lb", "oz"
+  currentUnitPriceCents?: number;
+  currentUnitBasis?: string;
   
   // Pricing for compare store
   comparePriceCents?: number;
-  comparePriceType?: "total" | "unit";
+  comparePriceBasis?: string;
+  
+  // Promotions
+  promotionText?: string;
+  promotionEffectiveCents?: number;
   
   // Match information (when store differs from intent)
   matchType?: MatchType;
   matchExplanation?: string;
   
+  // Store brand
+  isStoreBrand?: boolean;
+  
   // Freshness
   observedAt?: number;
   
-  // Locked preferences
-  lockedBrand?: boolean;
-  lockedOrganic?: boolean;
-  lockedSize?: boolean;
+  // Locked preferences (for canonical intent basket)
+  preferredBrand?: string;
+  allowSubstitute?: boolean;
+  allowDifferentSize?: boolean;
 }
 
 interface BasketItemRowProps {
@@ -48,6 +60,8 @@ interface BasketItemRowProps {
   onRemove?: (itemId: string) => void;
   /** Called when swap options should be shown */
   onSwap?: (itemId: string) => void;
+  /** Called to update price */
+  onUpdatePrice?: (itemId: string) => void;
   /** Whether item is being updated */
   isUpdating?: boolean;
   /** Compact mode */
@@ -58,6 +72,13 @@ interface BasketItemRowProps {
 function formatPrice(cents?: number): string {
   if (cents == null) return "—";
   return `$${(cents / 100).toFixed(2)}`;
+}
+
+function formatUnitPrice(cents: number, unit: string): string {
+  if (cents < 100) {
+    return `${cents.toFixed(cents % 1 === 0 ? 0 : 2)}¢/${unit}`;
+  }
+  return `$${(cents / 100).toFixed(2)}/${unit}`;
 }
 
 function formatDelta(currentCents?: number, compareCents?: number): { text: string; isPositive: boolean } | null {
@@ -78,10 +99,13 @@ function formatDelta(currentCents?: number, compareCents?: number): { text: stri
  * Features:
  * - Product info (name, brand, size)
  * - Quantity stepper with remove action
- * - Price display with comparison delta
+ * - Price display with price basis chip
+ * - Unit price for multi-quantity or variable-weight
  * - Match badge when item was resolved differently
  * - Swap options trigger
+ * - Update price link
  * - Confidence pill for freshness
+ * - Variable-weight display (e.g., "2.3 lb @ $2.99/lb")
  */
 export function BasketItemRow({
   item,
@@ -89,14 +113,27 @@ export function BasketItemRow({
   onQuantityChange,
   onRemove,
   onSwap,
+  onUpdatePrice,
   isUpdating = false,
   compact = false,
   className,
 }: BasketItemRowProps) {
   const delta = formatDelta(item.currentPriceCents, item.comparePriceCents);
-  const lineTotal = item.currentPriceCents != null 
-    ? item.currentPriceCents * item.quantity 
-    : undefined;
+  const priceBasis = (item.currentPriceBasis ?? "each") as PriceBasis;
+  const isVariableWeight = priceBasis === "lb" || priceBasis === "kg";
+  
+  // Calculate line total
+  const lineTotal = React.useMemo(() => {
+    if (item.currentPriceCents == null) return undefined;
+    
+    if (isVariableWeight && item.estimatedWeight) {
+      // For variable-weight: price * estimated weight
+      return Math.round(item.currentPriceCents * item.estimatedWeight);
+    }
+    
+    // For per-item: price * quantity
+    return item.currentPriceCents * item.quantity;
+  }, [item.currentPriceCents, item.quantity, item.estimatedWeight, isVariableWeight]);
 
   const handleQuantityChange = (quantity: number) => {
     onQuantityChange?.(item.id, quantity);
@@ -131,7 +168,7 @@ export function BasketItemRow({
         {/* Name + Match Badge */}
         <div className="flex items-start gap-2">
           <h3 className={cn(
-            "font-medium text-zinc-900 leading-tight line-clamp-2",
+            "font-medium text-zinc-900 leading-tight line-clamp-2 flex-1",
             compact ? "text-sm" : "text-base"
           )}>
             {item.name}
@@ -145,23 +182,32 @@ export function BasketItemRow({
               className="shrink-0 mt-0.5"
             />
           )}
+          
+          {item.isStoreBrand && (
+            <span className="shrink-0 px-1.5 py-0.5 text-[9px] font-bold bg-violet-100 text-violet-700 rounded uppercase">
+              Store
+            </span>
+          )}
         </div>
 
-        {/* Brand + Size */}
+        {/* Brand + Size + Weight */}
         <div className="flex items-center gap-1.5 mt-0.5 text-xs text-zinc-500">
           {item.brand && <span>{item.brand}</span>}
           {item.brand && item.sizeText && <span>·</span>}
           {item.sizeText && <span>{item.sizeText}</span>}
-          {item.upc && (
+          {isVariableWeight && item.estimatedWeight && (
             <>
               <span>·</span>
-              <span className="font-mono text-zinc-400">{item.upc}</span>
+              <span className="flex items-center gap-0.5 text-amber-600">
+                <Scale className="size-3" />
+                ~{item.estimatedWeight} {priceBasis}
+              </span>
             </>
           )}
         </div>
 
-        {/* Swap Options + Confidence */}
-        <div className="flex items-center gap-2 mt-2">
+        {/* Action row: Swap + Update Price + Confidence */}
+        <div className="flex items-center gap-2 mt-2 flex-wrap">
           {onSwap && (item.matchType === "substitute" || item.matchType === "missing") && (
             <button
               type="button"
@@ -173,8 +219,25 @@ export function BasketItemRow({
             </button>
           )}
           
+          {onUpdatePrice && (
+            <button
+              type="button"
+              onClick={() => onUpdatePrice(item.id)}
+              className="text-xs text-zinc-500 hover:text-emerald-600"
+            >
+              Update price
+            </button>
+          )}
+          
           {item.observedAt && (
             <ConfidencePill observedAt={item.observedAt} size="sm" />
+          )}
+          
+          {/* Promotion badge */}
+          {item.promotionText && (
+            <span className="px-1.5 py-0.5 text-[9px] font-bold bg-rose-100 text-rose-700 rounded-full uppercase">
+              {item.promotionText}
+            </span>
           )}
         </div>
       </div>
@@ -187,10 +250,21 @@ export function BasketItemRow({
             {formatPrice(lineTotal)}
           </div>
           
-          {/* Unit price */}
-          {item.quantity > 1 && item.currentPriceCents != null && (
+          {/* Unit/item price breakdown */}
+          {isVariableWeight && item.currentPriceCents != null ? (
+            <div className="text-[10px] text-zinc-500">
+              {formatUnitPrice(item.currentPriceCents, priceBasis)}
+            </div>
+          ) : item.quantity > 1 && item.currentPriceCents != null && (
             <div className="text-[10px] text-zinc-500">
               {formatPrice(item.currentPriceCents)} each
+            </div>
+          )}
+          
+          {/* Effective promo price */}
+          {item.promotionEffectiveCents && (
+            <div className="text-[10px] text-emerald-600 font-medium">
+              {formatPrice(item.promotionEffectiveCents)} w/deal
             </div>
           )}
           

@@ -3,11 +3,12 @@
 import { useState, FormEvent } from "react";
 import { useQuery, useMutation } from "convex/react";
 import { api } from "@/convex/_generated/api";
+import type { Doc } from "@/convex/_generated/dataModel";
 
 export default function MessagesTextPage() {
   const [text, setText] = useState("");
 
-  const messages = useQuery(api.messages.list, {});
+  const messages = useQuery(api.messages.list, {}) as Doc<"messages">[] | undefined;
   const sendMessage = useMutation(api.messages.send);
 
   const handleSubmit = async (e: FormEvent) => {

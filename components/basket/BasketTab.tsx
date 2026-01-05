@@ -13,10 +13,12 @@ import { useToast } from "@/components/ui/toast";
 import { StoreLensSwitcher, StoreDiffSummary, type Store } from "./StoreLensSwitcher";
 import { BasketItemRow, BasketItemList, BasketSummary, type BasketItem } from "./BasketItemRow";
 import { StoreComparisonView, type StoreTotal } from "./StoreComparisonView";
+import { StoreCompareChips, SubstitutionBanner, BasketTotal } from "./StoreCompareChips";
 import { SkeletonBasketRow } from "@/components/ui/skeleton";
 import { ErrorBoundary } from "@/components/ui/error";
 import { useTabs } from "@/components/tabs/TabShell";
 import { EmptyBasketIllustration } from "@/components/ui/illustrations";
+import type { MatchType } from "@/components/ui/match-badge";
 
 /**
  * BasketTab - Modern grocery basket with store comparison
@@ -66,7 +68,8 @@ function BasketContent() {
 
   // Convert stores to Store type
   const storesList: Store[] = useMemo(() => {
-    return (stores ?? []).map((s) => ({
+    if (!stores) return [];
+    return stores.map((s: { _id: string; name: string; chainName: string; chainSlug: string }) => ({
       id: s._id,
       name: s.name,
       chainName: s.chainName,
@@ -79,9 +82,34 @@ function BasketContent() {
 
   // Transform basket data to BasketItem format
   const basketItems: BasketItem[] = useMemo(() => {
+    // Define the line type from basketData
+    type BasketLine = {
+      id: string;
+      productId?: string;
+      upc?: string;
+      name: string;
+      brand?: string;
+      sizeText?: string;
+      quantity: number;
+      currentPriceCents?: number;
+      comparePriceCents?: number;
+      currentObservedAt?: number;
+      updatedAt?: number;
+      matchType?: MatchType;
+    };
+
+    type LegacyItem = {
+      _id: string;
+      name: string;
+      brand?: string;
+      size?: string;
+      price?: number;
+      createdAt?: number;
+    };
+
     // If we have real basket data, use it
     if (basketData?.lines) {
-      return basketData.lines.map((line) => ({
+      return (basketData.lines as BasketLine[]).map((line: BasketLine) => ({
         id: line.id,
         productId: line.productId ?? line.id,
         upc: line.upc ?? undefined,
@@ -98,7 +126,7 @@ function BasketContent() {
 
     // Fallback to legacy items
     if (legacyItems) {
-      return legacyItems.map((item) => ({
+      return (legacyItems as LegacyItem[]).map((item: LegacyItem) => ({
         id: String(item._id),
         productId: String(item._id),
         name: item.name,
@@ -263,50 +291,50 @@ function BasketContent() {
           <div className="flex items-center justify-between gap-3 mb-3">
             <div>
               <h1 className="text-2xl font-semibold tracking-tight">Basket</h1>
+              {basketItems.length > 0 && (
+                <p className="text-sm text-zinc-500">
+                  {basketItems.length} item{basketItems.length !== 1 ? "s" : ""}
+                </p>
+              )}
             </div>
 
-            {/* Toggle Compare Mode */}
+            {/* View Mode Toggle */}
             <div className="flex items-center gap-2">
               <button
                 type="button"
                 onClick={() => setShowAllStores(!showAllStores)}
                 className={`px-3 py-1.5 text-sm font-medium rounded-lg transition-colors ${
                   showAllStores
-                    ? "bg-emerald-100 text-emerald-700"
+                    ? "bg-emerald-500 text-white"
                     : "bg-zinc-100 text-zinc-600 hover:bg-zinc-200"
                 }`}
               >
-                All Stores
-              </button>
-              <button
-                type="button"
-                onClick={() => setShowCompare(!showCompare)}
-                className={`px-3 py-1.5 text-sm font-medium rounded-lg transition-colors ${
-                  showCompare
-                    ? "bg-blue-100 text-blue-700"
-                    : "bg-zinc-100 text-zinc-600 hover:bg-zinc-200"
-                }`}
-              >
-                {showCompare ? "Hide Compare" : "Compare"}
+                Compare Stores
               </button>
             </div>
           </div>
 
-          {/* Store Selector */}
-          <StoreLensSwitcher
-            currentStore={currentStore}
-            stores={storesList}
-            onStoreChange={handleStoreChange}
-            compareStore={compareStore}
-            onCompareChange={handleCompareChange}
-            showCompare={showCompare}
-            isLoading={stores === undefined}
-          />
+          {/* Store Comparison Chips - the signature "same cart, different store" UX */}
+          {basketItems.length > 0 && (
+            <StoreCompareChips
+              stores={storeTotals}
+              selectedStoreId={currentStoreId ?? undefined}
+              onSelect={(storeId) => {
+                handleStoreChange(storeId);
+                addToast({
+                  type: "success",
+                  title: `Viewing prices at ${storesList.find(s => s.id === storeId)?.name ?? "store"}`,
+                });
+              }}
+              isLoading={stores === undefined}
+              className="mt-2"
+            />
+          )}
         </header>
 
         {/* Content */}
         <div className="px-4 py-4 space-y-4">
-          {/* All Stores Comparison View */}
+          {/* All Stores Comparison View (expanded list) */}
           {showAllStores && basketItems.length > 0 && (
             <StoreComparisonView
               stores={storeTotals}
@@ -316,24 +344,31 @@ function BasketContent() {
             />
           )}
 
-          {/* Summary */}
-          {!showAllStores && (
-            <BasketSummary
-              itemCount={basketItems.length}
-              totalCents={totals.current}
-              compareTotalCents={showCompare && compareStore ? totals.compare : undefined}
-              storeName={currentStore?.name}
-              compareStoreName={compareStore?.name}
+          {/* Substitution Banner - maintains trust */}
+          {!showAllStores && (matchCounts.substituted > 0 || matchCounts.missing > 0) && (
+            <SubstitutionBanner
+              substitutedCount={matchCounts.substituted}
+              unavailableCount={matchCounts.missing}
+              onReviewSubstitutions={() => {
+                addToast({
+                  type: "info",
+                  title: "Coming soon",
+                  message: "Substitution review will be available soon",
+                });
+              }}
             />
           )}
 
-          {/* Diff Summary (when comparing) */}
-          {showCompare && compareStore && basketItems.length > 0 && (
-            <StoreDiffSummary
-              matched={matchCounts.matched}
-              sizeChanged={matchCounts.sizeChanged}
-              substituted={matchCounts.substituted}
-              missing={matchCounts.missing}
+          {/* Total Summary (when not in all-stores view) */}
+          {!showAllStores && basketItems.length > 0 && (
+            <BasketTotal
+              totalCents={totals.current}
+              itemCount={basketItems.length}
+              storeName={currentStore?.name}
+              savings={storeTotals.length > 1 
+                ? Math.max(0, storeTotals[storeTotals.length - 1]?.totalCents - totals.current)
+                : undefined
+              }
             />
           )}
 

@@ -25,9 +25,17 @@ function formatRelativeTime(timestamp: number): string {
   return `${diffDay} days ago`;
 }
 
+// Comment type from Convex
+interface Comment {
+  _id: { toString(): string };
+  pseudonym?: string;
+  createdAt: number;
+  content: string;
+}
+
 export default function PostComments({ postId }: PostCommentsProps) {
   const [text, setText] = useState("");
-  const comments = useQuery(api.posts.getComments, { postId }) ?? [];
+  const comments = useQuery(api.posts.getComments, { postId }) as Comment[] ?? [];
   const createComment = useMutation(api.posts.createComment);
 
   async function handleSubmit(e: React.FormEvent) {

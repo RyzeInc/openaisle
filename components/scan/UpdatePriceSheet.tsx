@@ -1,0 +1,597 @@
+"use client";
+
+import * as React from "react";
+import { cn } from "@/lib/utils";
+import { ProductImage } from "@/components/ui/product-image";
+import { PriceModule } from "@/components/ui/price-module";
+import { PriceBasisChip } from "@/components/ui/price-basis-chip";
+import { ConfidencePill, type ConfidenceLevel } from "@/components/ui/confidence-pill";
+import { StoreChip } from "@/components/ui/store-chip";
+import { QuantityStepper } from "@/components/ui/quantity-stepper";
+import { Button } from "@/components/ui/button";
+import { 
+  Check, 
+  ChevronDown, 
+  ChevronUp, 
+  Edit3, 
+  ShoppingCart, 
+  Tag,
+  AlertCircle,
+  Camera,
+  Scale
+} from "lucide-react";
+import type { PriceBasis } from "@/lib/priceBasisInference";
+
+// ============================================
+// TYPES
+// ============================================
+
+export interface ProductMatch {
+  id: string;
+  name: string;
+  brand?: string;
+  sizeText?: string;
+  imageUrl?: string;
+  upc?: string;
+  isStoreBrand?: boolean;
+}
+
+export interface PriceData {
+  priceCents: number;
+  priceBasis: PriceBasis;
+  unitPriceCents?: number;
+  unitBasis?: string;
+  promotionText?: string;
+  promotionEffectiveCents?: number;
+  sizeMin?: number;
+  sizeMax?: number;
+  sizeUnit?: string;
+}
+
+export interface StoreInfo {
+  id: string;
+  name: string;
+  chainName?: string;
+}
+
+export interface UpdatePriceSheetProps {
+  /** Open/closed state */
+  isOpen: boolean;
+  /** Close handler */
+  onClose: () => void;
+  
+  /** Matched product (may be null if no match) */
+  product: ProductMatch | null;
+  /** Inferred/detected price data */
+  priceData: PriceData;
+  /** Selected store */
+  store: StoreInfo | null;
+  /** All available stores for selection */
+  availableStores: StoreInfo[];
+  
+  /** Match confidence */
+  matchConfidence: ConfidenceLevel;
+  /** Match method (for explainability) */
+  matchMethod?: "shelf_tag" | "barcode" | "manual";
+  /** Why this confidence level */
+  confidenceReason?: string;
+  
+  /** Whether basis was inferred with high confidence */
+  basisInferred: boolean;
+  /** Reason for basis inference (for "why?" UX) */
+  basisReason?: string;
+  
+  /** Callbacks */
+  onSavePrice: () => void;
+  onSaveAndAddToBasket: (quantity: number, estimatedWeight?: number) => void;
+  onChangeProduct: () => void;
+  onChangeStore: (storeId: string) => void;
+  onChangePriceBasis: (basis: PriceBasis) => void;
+  onEditPrice: (newPriceCents: number) => void;
+  onToggleStoreBrand: (isStoreBrand: boolean) => void;
+  
+  /** Loading/disabled states */
+  isSaving?: boolean;
+  className?: string;
+}
+
+// ============================================
+// WEIGHT PICKER FOR VARIABLE WEIGHT ITEMS
+// ============================================
+
+interface WeightPickerProps {
+  value: number;
+  onChange: (weight: number) => void;
+  unit: string;
+  className?: string;
+}
+
+const WEIGHT_PRESETS = [0.5, 1, 1.5, 2, 3, 5];
+
+function WeightPicker({ value, onChange, unit, className }: WeightPickerProps) {
+  return (
+    <div className={cn("space-y-2", className)}>
+      <label className="text-sm font-medium text-black/70">
+        About how many {unit}s?
+      </label>
+      <div className="flex flex-wrap gap-2">
+        {WEIGHT_PRESETS.map((preset) => (
+          <button
+            key={preset}
+            type="button"
+            onClick={() => onChange(preset)}
+            className={cn(
+              "px-3 py-1.5 rounded-full text-sm font-medium transition-colors",
+              value === preset
+                ? "bg-black text-white"
+                : "bg-black/5 text-black/70 hover:bg-black/10"
+            )}
+          >
+            {preset} {unit}
+          </button>
+        ))}
+      </div>
+      <div className="flex items-center gap-2">
+        <input
+          type="range"
+          min={0.25}
+          max={10}
+          step={0.25}
+          value={value}
+          onChange={(e) => onChange(parseFloat(e.target.value))}
+          className="flex-1 accent-[#6c47ff]"
+        />
+        <span className="text-sm font-medium text-black w-16 text-right">
+          {value.toFixed(2)} {unit}
+        </span>
+      </div>
+    </div>
+  );
+}
+
+// ============================================
+// PRICE EDIT MODAL (inline)
+// ============================================
+
+interface PriceEditProps {
+  value: number;
+  onSave: (newValue: number) => void;
+  onCancel: () => void;
+}
+
+function PriceEdit({ value, onSave, onCancel }: PriceEditProps) {
+  const [input, setInput] = React.useState((value / 100).toFixed(2));
+  
+  const handleSave = () => {
+    const parsed = parseFloat(input);
+    if (!isNaN(parsed) && parsed > 0) {
+      onSave(Math.round(parsed * 100));
+    }
+  };
+  
+  return (
+    <div className="flex items-center gap-2">
+      <span className="text-2xl font-bold text-black/40">$</span>
+      <input
+        type="text"
+        inputMode="decimal"
+        value={input}
+        onChange={(e) => setInput(e.target.value)}
+        className="text-2xl font-bold w-24 bg-transparent border-b-2 border-[#6c47ff] outline-none text-black"
+        autoFocus
+      />
+      <Button size="sm" onClick={handleSave}>Save</Button>
+      <Button size="sm" variant="outline" onClick={onCancel}>Cancel</Button>
+    </div>
+  );
+}
+
+// ============================================
+// BASIS SELECTOR
+// ============================================
+
+interface BasisSelectorProps {
+  value: PriceBasis;
+  onChange: (basis: PriceBasis) => void;
+  onClose: () => void;
+}
+
+const ALL_BASES: PriceBasis[] = ["each", "lb", "oz", "fl_oz", "gal", "ct"];
+
+function BasisSelector({ value, onChange, onClose }: BasisSelectorProps) {
+  return (
+    <div className="p-3 bg-white/80 rounded-2xl border border-black/10 shadow-lg">
+      <p className="text-xs text-black/50 mb-2">How is this item priced?</p>
+      <div className="flex flex-wrap gap-2">
+        {ALL_BASES.map((basis) => (
+          <button
+            key={basis}
+            type="button"
+            onClick={() => {
+              onChange(basis);
+              onClose();
+            }}
+            className={cn(
+              "px-3 py-1.5 rounded-full text-sm font-medium transition-colors",
+              value === basis
+                ? "bg-[#6c47ff] text-white"
+                : "bg-black/5 text-black/70 hover:bg-black/10"
+            )}
+          >
+            <PriceBasisChip basis={basis} size="sm" />
+          </button>
+        ))}
+      </div>
+    </div>
+  );
+}
+
+// ============================================
+// MAIN COMPONENT
+// ============================================
+
+/**
+ * UpdatePriceSheet - Modern scan confirmation UI
+ * 
+ * Displays as a bottom sheet with:
+ * - Product card preview (top)
+ * - Price module
+ * - One-tap "Save price" primary action
+ * - Optional "Add to basket" secondary action
+ * - Collapsed advanced options
+ * 
+ * Follows the spec: contribution-first, shopping is optional
+ */
+export function UpdatePriceSheet({
+  isOpen,
+  onClose,
+  product,
+  priceData,
+  store,
+  availableStores,
+  matchConfidence,
+  matchMethod,
+  confidenceReason,
+  basisInferred,
+  basisReason,
+  onSavePrice,
+  onSaveAndAddToBasket,
+  onChangeProduct,
+  onChangeStore,
+  onChangePriceBasis,
+  onEditPrice,
+  onToggleStoreBrand,
+  isSaving = false,
+  className,
+}: UpdatePriceSheetProps) {
+  const [showAddToBasket, setShowAddToBasket] = React.useState(false);
+  const [quantity, setQuantity] = React.useState(1);
+  const [estimatedWeight, setEstimatedWeight] = React.useState(1);
+  const [showAdvanced, setShowAdvanced] = React.useState(false);
+  const [isEditingPrice, setIsEditingPrice] = React.useState(false);
+  const [showBasisSelector, setShowBasisSelector] = React.useState(false);
+  const [showStoreSelector, setShowStoreSelector] = React.useState(false);
+  const [isStoreBrand, setIsStoreBrand] = React.useState(product?.isStoreBrand ?? false);
+
+  // Reset state when sheet opens
+  React.useEffect(() => {
+    if (isOpen) {
+      setShowAddToBasket(false);
+      setQuantity(1);
+      setEstimatedWeight(1);
+      setShowAdvanced(false);
+      setIsEditingPrice(false);
+      setShowBasisSelector(false);
+      setShowStoreSelector(false);
+    }
+  }, [isOpen]);
+
+  const isVariableWeight = priceData.priceBasis === "lb" || priceData.priceBasis === "kg";
+  const needsBasisConfirmation = !basisInferred || matchConfidence === "low";
+
+  const handleAddToBasket = () => {
+    if (showAddToBasket) {
+      onSaveAndAddToBasket(quantity, isVariableWeight ? estimatedWeight : undefined);
+    } else {
+      setShowAddToBasket(true);
+    }
+  };
+
+  const handleStoreBrandChange = (value: boolean) => {
+    setIsStoreBrand(value);
+    onToggleStoreBrand(value);
+  };
+
+  if (!isOpen) return null;
+
+  return (
+    <div
+      className={cn(
+        "fixed inset-x-0 bottom-0 z-50 bg-[#F4EFE6] rounded-t-3xl shadow-2xl",
+        "transform transition-transform duration-300 ease-out",
+        "max-h-[90vh] overflow-y-auto",
+        "pb-[calc(56px+env(safe-area-inset-bottom))]",
+        className
+      )}
+    >
+      {/* Handle bar */}
+      <div className="sticky top-0 bg-[#F4EFE6] pt-3 pb-2 px-4">
+        <div className="w-10 h-1 rounded-full bg-black/20 mx-auto" />
+      </div>
+
+      <div className="px-4 pb-4 space-y-4">
+        {/* ============================================ */}
+        {/* A) PRODUCT CARD PREVIEW */}
+        {/* ============================================ */}
+        <section className="flex gap-3 bg-white/70 rounded-2xl p-3 border border-black/10">
+          <ProductImage
+            src={product?.imageUrl}
+            alt={product?.name ?? "Product"}
+            size="lg"
+          />
+          
+          <div className="flex-1 min-w-0">
+            {product ? (
+              <>
+                <h2 className="font-semibold text-black text-lg leading-tight line-clamp-2">
+                  {product.name}
+                </h2>
+                
+                <div className="flex items-center gap-1.5 mt-1 text-sm text-black/50 flex-wrap">
+                  {product.brand && <span>{product.brand}</span>}
+                  {product.brand && product.sizeText && <span>·</span>}
+                  {product.sizeText && <span>{product.sizeText}</span>}
+                  {product.isStoreBrand && (
+                    <span className="px-1.5 py-0.5 text-[10px] font-medium bg-violet-100 text-violet-700 rounded">
+                      Store Brand
+                    </span>
+                  )}
+                </div>
+
+                {/* Range size indicator */}
+                {priceData.sizeMin && priceData.sizeMax && (
+                  <div className="text-xs text-black/50 mt-1">
+                    Size range: {priceData.sizeMin}–{priceData.sizeMax} {priceData.sizeUnit}
+                  </div>
+                )}
+
+                {/* Match info row */}
+                <div className="flex items-center gap-2 mt-2 flex-wrap">
+                  <ConfidencePill 
+                    confidence={matchConfidence}
+                    className="cursor-pointer"
+                    title={confidenceReason}
+                  />
+                  
+                  {matchMethod && (
+                    <span className="text-[10px] text-black/40">
+                      via {matchMethod === "shelf_tag" ? "shelf tag" : matchMethod}
+                    </span>
+                  )}
+                </div>
+              </>
+            ) : (
+              <div className="text-black/50">
+                <p className="font-medium">Unknown item</p>
+                <p className="text-sm">We couldn&apos;t identify this product</p>
+              </div>
+            )}
+
+            {/* "Not right?" link */}
+            <button
+              type="button"
+              onClick={onChangeProduct}
+              className="mt-2 text-xs text-[#6c47ff] hover:text-[#5a3dd6] font-medium"
+            >
+              Not the right item? Choose different →
+            </button>
+          </div>
+        </section>
+
+        {/* ============================================ */}
+        {/* B) PRICE MODULE */}
+        {/* ============================================ */}
+        <section className="bg-white/60 rounded-2xl p-4 border border-black/10">
+          {isEditingPrice ? (
+            <PriceEdit
+              value={priceData.priceCents}
+              onSave={(v) => {
+                onEditPrice(v);
+                setIsEditingPrice(false);
+              }}
+              onCancel={() => setIsEditingPrice(false)}
+            />
+          ) : (
+            <PriceModule
+              priceCents={priceData.priceCents}
+              priceBasis={priceData.priceBasis}
+              unitPriceCents={priceData.unitPriceCents}
+              unitBasis={priceData.unitBasis}
+              storeName={store?.name}
+              observedAt={Date.now()}
+              promotionText={priceData.promotionText}
+              promotionEffectiveCents={priceData.promotionEffectiveCents}
+              onEditBasis={() => setShowBasisSelector(true)}
+              editable
+              onEditPrice={() => setIsEditingPrice(true)}
+              size="lg"
+            />
+          )}
+
+          {/* Basis selector (conditional) */}
+          {showBasisSelector && (
+            <div className="mt-3">
+              <BasisSelector
+                value={priceData.priceBasis}
+                onChange={onChangePriceBasis}
+                onClose={() => setShowBasisSelector(false)}
+              />
+            </div>
+          )}
+
+          {/* Show basis clarification only when needed */}
+          {needsBasisConfirmation && !showBasisSelector && (
+            <div className="mt-3 p-2 bg-amber-50/80 rounded-xl flex items-start gap-2 border border-amber-200/50">
+              <AlertCircle className="size-4 text-amber-600 shrink-0 mt-0.5" />
+              <div className="text-xs text-amber-800">
+                <p className="font-medium">Is this price per lb or per item?</p>
+                <p className="text-amber-700 mt-0.5">{basisReason}</p>
+                <button
+                  type="button"
+                  onClick={() => setShowBasisSelector(true)}
+                  className="text-[#6c47ff] font-medium underline mt-1"
+                >
+                  Tap to correct
+                </button>
+              </div>
+            </div>
+          )}
+        </section>
+
+        {/* ============================================ */}
+        {/* C) ADD TO BASKET (conditional) */}
+        {/* ============================================ */}
+        {showAddToBasket && (
+          <section className="bg-white/70 rounded-2xl p-4 space-y-3 border border-black/10">
+            <div className="flex items-center gap-2 text-black">
+              <ShoppingCart className="size-4" />
+              <span className="font-medium text-sm">Add to basket</span>
+            </div>
+
+            {isVariableWeight ? (
+              <WeightPicker
+                value={estimatedWeight}
+                onChange={setEstimatedWeight}
+                unit={priceData.priceBasis}
+              />
+            ) : (
+              <div className="flex items-center justify-between">
+                <span className="text-sm text-black/60">Quantity</span>
+                <QuantityStepper
+                  value={quantity}
+                  onChange={setQuantity}
+                  min={1}
+                  max={99}
+                />
+              </div>
+            )}
+
+            <p className="text-xs text-black/50">
+              Use basket later to compare prices across stores
+            </p>
+          </section>
+        )}
+
+        {/* ============================================ */}
+        {/* D) PRIMARY ACTIONS */}
+        {/* ============================================ */}
+        <section className="flex gap-2">
+          <button
+            onClick={onSavePrice}
+            disabled={isSaving}
+            className="flex-1 flex items-center justify-center gap-2 rounded-2xl bg-black px-4 py-3.5 text-sm font-semibold text-white disabled:opacity-50 active:scale-[0.98] transition-transform"
+          >
+            <Check className="size-4" />
+            Save price
+          </button>
+          
+          <button
+            onClick={handleAddToBasket}
+            disabled={isSaving}
+            className={cn(
+              "flex-1 flex items-center justify-center gap-2 rounded-2xl px-4 py-3.5 text-sm font-semibold transition-all active:scale-[0.98]",
+              showAddToBasket
+                ? "bg-[#6c47ff] text-white"
+                : "bg-white border border-black/10 text-black hover:bg-black/5"
+            )}
+          >
+            <ShoppingCart className="size-4" />
+            {showAddToBasket ? `Add ${isVariableWeight ? `${estimatedWeight} ${priceData.priceBasis}` : quantity}` : "Add to basket"}
+          </button>
+        </section>
+
+        {/* Helper text */}
+        <p className="text-center text-xs text-black/50">
+          This keeps prices fresh for shoppers nearby 🙏
+        </p>
+
+        {/* ============================================ */}
+        {/* E) ADVANCED OPTIONS (collapsed) */}
+        {/* ============================================ */}
+        <section>
+          <button
+            type="button"
+            onClick={() => setShowAdvanced(!showAdvanced)}
+            className="w-full flex items-center justify-center gap-1 text-sm text-black/50 hover:text-black/70"
+          >
+            <span>Edit details</span>
+            {showAdvanced ? <ChevronUp className="size-4" /> : <ChevronDown className="size-4" />}
+          </button>
+
+          {showAdvanced && (
+            <div className="mt-3 space-y-3">
+              {/* Store selector */}
+              <div>
+                <label className="text-xs font-medium text-black/50 block mb-1">Store</label>
+                <select
+                  value={store?.id ?? ""}
+                  onChange={(e) => onChangeStore(e.target.value)}
+                  className="w-full rounded-2xl border border-black/10 bg-white/70 px-3 py-2.5 text-sm text-black"
+                >
+                  <option value="">Select store...</option>
+                  {availableStores.map((s) => (
+                    <option key={s.id} value={s.id}>
+                      {s.chainName ? `${s.chainName} - ${s.name}` : s.name}
+                    </option>
+                  ))}
+                </select>
+              </div>
+
+              {/* Store brand toggle */}
+              <div className="flex items-center justify-between p-3 bg-white/60 rounded-2xl border border-black/10">
+                <div>
+                  <p className="text-sm font-medium text-black/70">Store brand</p>
+                  <p className="text-xs text-black/50">This is the store&apos;s own brand</p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => handleStoreBrandChange(!isStoreBrand)}
+                  className={cn(
+                    "relative h-6 w-11 rounded-full transition-colors",
+                    isStoreBrand ? "bg-[#6c47ff]" : "bg-black/20"
+                  )}
+                >
+                  <span
+                    className={cn(
+                      "absolute top-0.5 left-0.5 size-5 rounded-full bg-white transition-transform shadow",
+                      isStoreBrand && "translate-x-5"
+                    )}
+                  />
+                </button>
+              </div>
+
+              {/* Add photo evidence */}
+              <button
+                type="button"
+                className="w-full flex items-center gap-2 p-3 bg-white/60 rounded-2xl border border-black/10 text-sm text-black/70 hover:bg-white/80"
+              >
+                <Camera className="size-4" />
+                <span>Add photo evidence (optional)</span>
+              </button>
+
+              {/* Price edit */}
+              <button
+                type="button"
+                onClick={() => setIsEditingPrice(true)}
+                className="w-full flex items-center gap-2 p-3 bg-white/60 rounded-2xl border border-black/10 text-sm text-black/70 hover:bg-white/80"
+              >
+                <Edit3 className="size-4" />
+                <span>Edit price</span>
+              </button>
+            </div>
+          )}
+        </section>
+      </div>
+    </div>
+  );
+}

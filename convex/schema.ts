@@ -144,13 +144,31 @@ const schema = defineSchema({
     productId: v.optional(v.id("products")),
     catalogItemId: v.optional(v.id("catalogItems")),
 
-    // Always store as integer cents
+    // Always store as integer cents - the "display price" (big number on shelf)
     priceCents: v.number(),
 
-    // "total" = shelf total price, "unit" = price per unit (lb/ea/etc.)
-    priceType: v.union(v.literal("total"), v.literal("unit")),
-    unit: v.optional(v.string()), // e.g. "lb", "ea"
-    unitQuantity: v.optional(v.number()), // e.g. 2 lb if shelf says $5 / 2 lb
+    // Price basis: "each" | "lb" | "oz" | "ct" etc - inferred from shelf tag when possible
+    priceBasis: v.string(), // "each", "lb", "oz", "100ct", etc.
+
+    // Unit price (smaller number on shelf, e.g., "17.48¢/oz") - stored as cents
+    unitPriceCents: v.optional(v.number()),
+    unitBasis: v.optional(v.string()), // "oz", "lb", "100ct", etc.
+
+    // For range-weight items (e.g., "9-14 oz" bags)
+    sizeMin: v.optional(v.number()), // min size in unit basis (e.g., 9)
+    sizeMax: v.optional(v.number()), // max size in unit basis (e.g., 14)
+    sizeUnit: v.optional(v.string()), // "oz", "lb", etc.
+
+    // Promotions (e.g., "BOGO", "2/$5")
+    promotionText: v.optional(v.string()), // raw text from tag
+    promotionEffectiveCents: v.optional(v.number()), // computed effective unit price
+
+    // Match confidence
+    matchConfidence: v.optional(v.union(v.literal("high"), v.literal("medium"), v.literal("low"))),
+    matchMethod: v.optional(v.string()), // "shelf_tag", "barcode", "manual"
+
+    // Evidence
+    evidencePhotoUrl: v.optional(v.string()),
 
     source: v.union(v.literal("scan"), v.literal("manual")),
     observedAt: v.number(),
@@ -168,11 +186,25 @@ const schema = defineSchema({
     brand: v.optional(v.string()),
     sizeText: v.optional(v.string()),
     searchText: v.string(),
+    isStoreBrand: v.optional(v.boolean()),
 
+    // Price fields aligned with priceObservations
     priceCents: v.number(),
-    priceType: v.union(v.literal("total"), v.literal("unit")),
-    unit: v.optional(v.string()),
-    unitQuantity: v.optional(v.number()),
+    priceBasis: v.string(), // "each", "lb", "oz"
+    unitPriceCents: v.optional(v.number()),
+    unitBasis: v.optional(v.string()),
+
+    // Range-weight support
+    sizeMin: v.optional(v.number()),
+    sizeMax: v.optional(v.number()),
+    sizeUnit: v.optional(v.string()),
+
+    // Promotions
+    promotionText: v.optional(v.string()),
+    promotionEffectiveCents: v.optional(v.number()),
+
+    // Confidence
+    matchConfidence: v.optional(v.union(v.literal("high"), v.literal("medium"), v.literal("low"))),
 
     observedAt: v.number(),
     updatedAt: v.number(),
@@ -197,8 +229,16 @@ const schema = defineSchema({
     productId: v.optional(v.id("products")),
     catalogItemId: v.optional(v.id("catalogItems")),
     quantity: v.number(),
-    // For produce later: "lb" or "ea". For now mostly "ea"
+    // For produce/variable weight: "lb", "ea", etc.
     quantityUnit: v.optional(v.string()),
+    // For variable-weight items added from a $/lb price
+    estimatedWeight: v.optional(v.number()), // e.g., 2.3 lbs
+    
+    // User preferences for "canonical intent" basket
+    preferredBrand: v.optional(v.string()),
+    allowSubstitute: v.optional(v.boolean()), // default true
+    allowDifferentSize: v.optional(v.boolean()), // default true
+    
     addedAt: v.number(),
     updatedAt: v.number(),
   })

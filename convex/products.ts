@@ -125,18 +125,85 @@ export const getProductById = query({
 export const getPriceObservationsForProduct = query({
   args: { productId: v.id("products") },
   handler: async (ctx, { productId }) => {
+    // Get all store products for this product (they have latest prices)
+    const storeProducts = await ctx.db
+      .query("storeProducts")
+      .withIndex("by_product", (q) => q.eq("productId", productId))
+      .collect();
+    
+    // Build observations with enhanced price fields
+    return storeProducts.map((sp) => ({
+      storeId: sp.storeId,
+      priceCents: sp.priceCents,
+      priceBasis: sp.priceBasis ?? "each",
+      unitPriceCents: sp.unitPriceCents,
+      unitBasis: sp.unitBasis,
+      sizeMin: sp.sizeMin,
+      sizeMax: sp.sizeMax,
+      sizeUnit: sp.sizeUnit,
+      promotionText: sp.promotionText,
+      promotionEffectiveCents: sp.promotionEffectiveCents,
+      isStoreBrand: sp.isStoreBrand,
+      matchConfidence: sp.matchConfidence,
+      observedAt: sp.observedAt,
+    }));
+  },
+});
+
+/**
+ * Get detailed product info including all store prices
+ */
+export const getProductWithPrices = query({
+  args: { productId: v.id("products") },
+  handler: async (ctx, { productId }) => {
+    const product = await ctx.db.get(productId);
+    if (!product) return null;
+    
     // Get all store products for this product
     const storeProducts = await ctx.db
       .query("storeProducts")
       .withIndex("by_product", (q) => q.eq("productId", productId))
       .collect();
     
-    // Build observations from store products (they already have latest prices)
-    return storeProducts.map((sp) => ({
-      storeId: sp.storeId,
-      priceCents: sp.priceCents,
-      observedAt: sp.observedAt,
-    }));
+    // Get store details for each
+    const storeIds = [...new Set(storeProducts.map(sp => sp.storeId))];
+    const stores = await Promise.all(storeIds.map(id => ctx.db.get(id)));
+    const storeMap = new Map(stores.filter(Boolean).map(s => [s!._id, s!]));
+    
+    // Find the best (lowest) price
+    const sortedByPrice = [...storeProducts].sort((a, b) => a.priceCents - b.priceCents);
+    const bestPrice = sortedByPrice[0];
+    
+    return {
+      _id: product._id,
+      upc: product.upc,
+      name: product.name ?? storeProducts[0]?.name ?? `Product ${product.upc}`,
+      brand: product.brand ?? storeProducts[0]?.brand,
+      sizeText: product.sizeText ?? storeProducts[0]?.sizeText,
+      
+      // Best price info
+      bestPriceCents: bestPrice?.priceCents,
+      bestPriceStoreId: bestPrice?.storeId,
+      bestPriceStoreName: bestPrice ? storeMap.get(bestPrice.storeId)?.name : undefined,
+      
+      // All store prices
+      storePrices: storeProducts.map(sp => {
+        const store = storeMap.get(sp.storeId);
+        return {
+          storeId: sp.storeId,
+          storeName: store?.name,
+          priceCents: sp.priceCents,
+          priceBasis: sp.priceBasis ?? "each",
+          unitPriceCents: sp.unitPriceCents,
+          unitBasis: sp.unitBasis,
+          promotionText: sp.promotionText,
+          promotionEffectiveCents: sp.promotionEffectiveCents,
+          isStoreBrand: sp.isStoreBrand,
+          matchConfidence: sp.matchConfidence,
+          observedAt: sp.observedAt,
+        };
+      }),
+    };
   },
 });
 
@@ -248,6 +315,10 @@ export const seedProducts = mutation({
 
       if (!productId) continue;
 
+      // Determine if this is a variable-weight item (per lb)
+      const isPerLb = item.sizeText?.includes("per lb");
+      const priceBasis = isPerLb ? "lb" : "each";
+
       // Create storeProducts entries for each store
       for (const store of stores) {
         const key = storeProductKey(store._id, productId);
@@ -255,11 +326,28 @@ export const seedProducts = mutation({
 
         // Get chain slug to apply price multiplier (from our in-memory map)
         const chain = chainById.get(store.chainId);
-        const multiplier = chainPriceMultipliers[chain?.slug ?? "publix"] ?? 1.0;
+        const chainSlug = chain?.slug ?? "publix";
+        const multiplier = chainPriceMultipliers[chainSlug] ?? 1.0;
         
         // Add some random variance (+/- 5%)
         const variance = 0.95 + Math.random() * 0.1;
         const priceCents = Math.round(item.basePriceCents * multiplier * variance);
+
+        // Calculate unit price for packaged items with size
+        let unitPriceCents: number | undefined;
+        let unitBasis: string | undefined;
+        if (!isPerLb && item.sizeText) {
+          // Extract size from sizeText (e.g., "16 oz" -> 16)
+          const sizeMatch = item.sizeText.match(/(\d+(?:\.\d+)?)\s*(oz|fl\s*oz)/i);
+          if (sizeMatch) {
+            const sizeValue = parseFloat(sizeMatch[1]);
+            unitPriceCents = Math.round(priceCents / sizeValue);
+            unitBasis = "oz";
+          }
+        }
+
+        // Determine if store brand (random for demo, or if chain slug matches brand pattern)
+        const isStoreBrand = chain && item.brand?.toLowerCase().includes(chainSlug.split("-")[0]);
 
         const searchText = [item.name, item.brand, item.upc].filter(Boolean).join(" ");
 
@@ -271,9 +359,12 @@ export const seedProducts = mutation({
           brand: item.brand ?? undefined,
           sizeText: item.sizeText,
           searchText,
+          isStoreBrand: isStoreBrand || undefined,
           priceCents,
-          priceType: item.sizeText?.includes("per lb") ? "unit" : "total",
-          unit: item.sizeText?.includes("per lb") ? "lb" : undefined,
+          priceBasis,
+          unitPriceCents,
+          unitBasis,
+          matchConfidence: "high",
           observedAt: now - Math.floor(Math.random() * 7 * 24 * 60 * 60 * 1000),
           updatedAt: now,
         });

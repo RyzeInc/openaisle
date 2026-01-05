@@ -9,13 +9,29 @@ import type { Id } from "@/convex/_generated/dataModel";
 
 import { useTabs } from "@/components/tabs/TabShell";
 import { Button } from "@/components/ui/button";
-import { Card, CardHeader, CardTitle, CardContent, CardFooter } from "@/components/ui/card";
 
 import { createScannerEngine } from "../../lib/scanner";
 import type { ScanResult, ScannerEngine } from "../../lib/scanner";
 
 import { useOwnerKey } from "@/lib/useOwnerKey";
 import { useLocalStoreIds } from "@/lib/useLocalStoreIds";
+import { useToast } from "@/components/ui/toast";
+
+import { 
+  UpdatePriceSheet,
+  type ProductMatch,
+  type PriceData,
+  type StoreInfo,
+} from "@/components/scan/UpdatePriceSheet";
+
+import { 
+  inferPriceBasis, 
+  parsePriceToCents,
+  type PriceBasis,
+  type InferredPriceData,
+} from "@/lib/priceBasisInference";
+
+import { RotateCcw, Flashlight, FlashlightOff, Camera } from "lucide-react";
 
 // ---------- tiny beep on barcode lock ----------
 function playBeep() {
@@ -40,50 +56,52 @@ function playBeep() {
 }
 
 // ---------- State machine types ----------
-type ScanPhase = "idle" | "scanningBarcode" | "scanningPrice" | "priceLocked" | "confirm";
+type ScanPhase = "idle" | "scanningBarcode" | "scanningPrice" | "confirm";
 
 interface ScanState {
   phase: ScanPhase;
   barcode?: string;
-  price?: string; // raw detected price text (e.g., "3.99")
+  rawPriceText?: string;
+  inferredPrice?: InferredPriceData;
 }
 
 type ScanEvent =
   | { type: "START" }
   | { type: "BARCODE_LOCKED"; value: string }
-  | { type: "PRICE_LOCKED"; value: string }
+  | { type: "PRICE_LOCKED"; rawText: string; inferred: InferredPriceData }
   | { type: "RESET" }
-  | { type: "BACK" }
-  | { type: "CONFIRM" };
+  | { type: "BACK" };
 
 const initialState: ScanState = {
   phase: "idle",
   barcode: undefined,
-  price: undefined,
+  rawPriceText: undefined,
+  inferredPrice: undefined,
 };
 
 function scanReducer(state: ScanState, event: ScanEvent): ScanState {
   switch (event.type) {
     case "START":
-      return { phase: "scanningBarcode", barcode: undefined, price: undefined };
+      return { phase: "scanningBarcode", barcode: undefined, rawPriceText: undefined, inferredPrice: undefined };
 
     case "BARCODE_LOCKED":
       if (state.phase !== "scanningBarcode") return state;
-      return { phase: "scanningPrice", barcode: event.value, price: undefined };
+      return { phase: "scanningPrice", barcode: event.value, rawPriceText: undefined, inferredPrice: undefined };
 
     case "PRICE_LOCKED":
       if (state.phase !== "scanningPrice") return state;
-      return { ...state, phase: "priceLocked", price: event.value };
-
-    case "CONFIRM":
-      if (state.phase !== "priceLocked") return state;
-      return { ...state, phase: "confirm" };
+      return { 
+        ...state, 
+        phase: "confirm", 
+        rawPriceText: event.rawText,
+        inferredPrice: event.inferred,
+      };
 
     case "RESET":
-      return { phase: "scanningBarcode", barcode: undefined, price: undefined };
+      return { phase: "scanningBarcode", barcode: undefined, rawPriceText: undefined, inferredPrice: undefined };
 
     case "BACK":
-      return { phase: "scanningBarcode", barcode: undefined, price: undefined };
+      return { phase: "scanningBarcode", barcode: undefined, rawPriceText: undefined, inferredPrice: undefined };
 
     default:
       return state;
@@ -93,21 +111,11 @@ function scanReducer(state: ScanState, event: ScanEvent): ScanState {
 // ---------- Stabilization constants ----------
 const PRICE_STABILITY_MS = 200;
 
-function parsePriceToCents(raw: string | undefined): number | null {
-  if (!raw) return null;
-  // keep digits + dot
-  const cleaned = raw.replace(/[^\d.]/g, "");
-  if (!cleaned) return null;
-  const num = Number(cleaned);
-  if (!Number.isFinite(num)) return null;
-  // avoid float issues
-  return Math.round(num * 100);
-}
-
 export default function ScanTab() {
   const { activeTab, setActiveTab } = useTabs();
   const ownerKey = useOwnerKey();
   const { currentStoreId, setCurrent } = useLocalStoreIds();
+  const { addToast } = useToast();
 
   // Convex calls
   const ensureSeeded = useMutation(api.stores.ensureSeeded);
@@ -116,11 +124,14 @@ export default function ScanTab() {
   // Fetch stores list
   const storesList = useQuery(api.stores.listStores, {});
 
-  // Local UI state for confirm phase
+  // Local UI state
   const [selectedStoreId, setSelectedStoreId] = useState<string | null>(currentStoreId ?? null);
-  const [priceTypeChoice, setPriceTypeChoice] = useState<"total" | "unit">("total");
-  const [unitChoice, setUnitChoice] = useState<"lb" | "ea">("lb");
   const [isStoreBrand, setIsStoreBrand] = useState(false);
+  const [isSaving, setIsSaving] = useState(false);
+
+  // Price editing state (for UpdatePriceSheet callbacks)
+  const [editedPriceCents, setEditedPriceCents] = useState<number | null>(null);
+  const [editedPriceBasis, setEditedPriceBasis] = useState<PriceBasis | null>(null);
 
   // Keep selected store synced when local store changes
   useEffect(() => {
@@ -128,7 +139,6 @@ export default function ScanTab() {
   }, [currentStoreId, selectedStoreId]);
 
   useEffect(() => {
-    // Seed chains/stores if available
     ensureSeeded?.({}).catch(() => {});
   }, [ensureSeeded]);
 
@@ -145,8 +155,6 @@ export default function ScanTab() {
   const [barcodePing, setBarcodePing] = useState(false);
   const [barcodeBox, setBarcodeBox] = useState<{ x: number; y: number; w: number; h: number } | null>(null);
 
-  const [sheetOpen, setSheetOpen] = useState(false);
-
   const videoTrackRef = useRef<MediaStreamTrack | null>(null);
   const [torchAvailable, setTorchAvailable] = useState(false);
   const [torchOn, setTorchOn] = useState(false);
@@ -157,6 +165,12 @@ export default function ScanTab() {
     if (state.phase !== "scanningBarcode") {
       setLiveBarcode(null);
       setBarcodeBox(null);
+    }
+    // Reset edited values when starting new scan
+    if (state.phase === "scanningBarcode") {
+      setEditedPriceCents(null);
+      setEditedPriceBasis(null);
+      setIsStoreBrand(false);
     }
   }, [state.phase]);
 
@@ -178,7 +192,7 @@ export default function ScanTab() {
     setBarcodePing(true);
     window.setTimeout(() => setBarcodePing(false), 150);
 
-    // Rough bounding box from ZXing result points (best-effort)
+    // Rough bounding box from ZXing result points
     const raw: any = result.raw;
     const videoEl = videoRef.current;
     if (raw && typeof raw.getResultPoints === "function" && videoEl) {
@@ -208,7 +222,6 @@ export default function ScanTab() {
     if (lastBarcodeValueRef.current === value) {
       playBeep();
       dispatch({ type: "BARCODE_LOCKED", value });
-      setSheetOpen(true);
 
       lastBarcodeValueRef.current = null;
       lastBarcodeSeenAtRef.current = null;
@@ -223,19 +236,30 @@ export default function ScanTab() {
     if (phaseRef.current !== "scanningPrice") return;
 
     const now = Date.now();
-    const value = result.value;
+    const rawText = result.value;
 
-    if (lastPriceValueRef.current === value) {
+    // Parse and infer price data
+    const priceCents = parsePriceToCents(rawText);
+    if (priceCents === null) return;
+
+    // Stabilization: wait for consistent reads
+    if (lastPriceValueRef.current === rawText) {
       const firstSeen = lastPriceSeenAtRef.current ?? now;
       if (now - firstSeen >= PRICE_STABILITY_MS) {
-        dispatch({ type: "PRICE_LOCKED", value });
-        setSheetOpen(true);
+        // Infer price basis from the OCR text
+        const inferred = inferPriceBasis(rawText, priceCents);
+        
+        dispatch({ 
+          type: "PRICE_LOCKED", 
+          rawText,
+          inferred,
+        });
 
         lastPriceValueRef.current = null;
         lastPriceSeenAtRef.current = null;
       }
     } else {
-      lastPriceValueRef.current = value;
+      lastPriceValueRef.current = rawText;
       lastPriceSeenAtRef.current = now;
     }
   }, []);
@@ -331,7 +355,7 @@ export default function ScanTab() {
       return;
     }
 
-    // Returning to Scan tab: resume camera; only auto-advance from idle.
+    // Returning to Scan tab: resume camera
     void ensureBarcodeScannerRunning(state.phase === "idle");
   }, [activeTab, ensureBarcodeScannerRunning, state.phase, torchOn, turnTorchOff]);
 
@@ -380,7 +404,9 @@ export default function ScanTab() {
     lastPriceSeenAtRef.current = null;
     setLiveBarcode(null);
     setBarcodeBox(null);
-    setSheetOpen(false);
+    setEditedPriceCents(null);
+    setEditedPriceBasis(null);
+    setIsStoreBrand(false);
   };
 
   const backToBarcode = () => {
@@ -394,9 +420,157 @@ export default function ScanTab() {
     lastPriceSeenAtRef.current = null;
     setLiveBarcode(null);
     setBarcodeBox(null);
-    setSheetOpen(false);
   };
 
+  // ---------- Convert stores to UI format ----------
+  const availableStores: StoreInfo[] = useMemo(() => {
+    if (!storesList || !Array.isArray(storesList)) return [];
+    return storesList.map((s) => ({
+      id: String(s._id),
+      name: s.name,
+      chainName: s.chainName,
+    }));
+  }, [storesList]);
+
+  const currentStore = useMemo(() => {
+    return availableStores.find(s => s.id === selectedStoreId) ?? null;
+  }, [availableStores, selectedStoreId]);
+
+  // ---------- Price data for the sheet ----------
+  const priceData: PriceData = useMemo(() => {
+    const inferred = state.inferredPrice;
+    if (!inferred) {
+      return {
+        priceCents: 0,
+        priceBasis: "each" as PriceBasis,
+      };
+    }
+    return {
+      priceCents: editedPriceCents ?? inferred.displayPriceCents,
+      priceBasis: editedPriceBasis ?? inferred.priceBasis,
+      unitPriceCents: inferred.unitPriceCents,
+      unitBasis: inferred.unitBasis,
+      promotionText: inferred.promotionText,
+      promotionEffectiveCents: inferred.promotionEffectiveCents,
+      sizeMin: inferred.sizeMin,
+      sizeMax: inferred.sizeMax,
+      sizeUnit: inferred.sizeUnit,
+    };
+  }, [state.inferredPrice, editedPriceCents, editedPriceBasis]);
+
+  // ---------- Mock product match (in real app, would query Convex) ----------
+  const productMatch: ProductMatch | null = useMemo(() => {
+    if (!state.barcode) return null;
+    // TODO: Query Convex for product by UPC
+    return {
+      id: state.barcode,
+      name: `Product (UPC ${state.barcode})`,
+      upc: state.barcode,
+      isStoreBrand,
+    };
+  }, [state.barcode, isStoreBrand]);
+
+  // ---------- Save handlers ----------
+  const handleSavePrice = async () => {
+    if (!state.barcode || !selectedStoreId || priceData.priceCents === 0) {
+      addToast({ type: "error", title: "Missing required data" });
+      return;
+    }
+
+    setIsSaving(true);
+    try {
+      setCurrent(selectedStoreId);
+
+      await confirmShelfScan({
+        ownerKey: ownerKey || "anon",
+        upc: state.barcode,
+        storeId: selectedStoreId as Id<"stores">,
+        priceCents: priceData.priceCents,
+        priceBasis: priceData.priceBasis,
+        unitPriceCents: priceData.unitPriceCents,
+        unitBasis: priceData.unitBasis,
+        sizeMin: priceData.sizeMin,
+        sizeMax: priceData.sizeMax,
+        sizeUnit: priceData.sizeUnit,
+        promotionText: priceData.promotionText,
+        promotionEffectiveCents: priceData.promotionEffectiveCents,
+        matchConfidence: state.inferredPrice?.confidence ?? "medium",
+        matchMethod: "shelf_tag",
+        isStoreBrand,
+        addToBasket: false,
+      });
+
+      addToast({ 
+        type: "success", 
+        title: "Price saved!", 
+        message: "Thanks for keeping prices fresh 🙏" 
+      });
+      
+      resetAll();
+    } catch (err) {
+      console.error("Save failed:", err);
+      addToast({ 
+        type: "error", 
+        title: "Save failed", 
+        message: "Please try again" 
+      });
+    } finally {
+      setIsSaving(false);
+    }
+  };
+
+  const handleSaveAndAddToBasket = async (quantity: number, estimatedWeight?: number) => {
+    if (!state.barcode || !selectedStoreId || priceData.priceCents === 0) {
+      addToast({ type: "error", title: "Missing required data" });
+      return;
+    }
+
+    setIsSaving(true);
+    try {
+      setCurrent(selectedStoreId);
+
+      await confirmShelfScan({
+        ownerKey: ownerKey || "anon",
+        upc: state.barcode,
+        storeId: selectedStoreId as Id<"stores">,
+        priceCents: priceData.priceCents,
+        priceBasis: priceData.priceBasis,
+        unitPriceCents: priceData.unitPriceCents,
+        unitBasis: priceData.unitBasis,
+        sizeMin: priceData.sizeMin,
+        sizeMax: priceData.sizeMax,
+        sizeUnit: priceData.sizeUnit,
+        promotionText: priceData.promotionText,
+        promotionEffectiveCents: priceData.promotionEffectiveCents,
+        matchConfidence: state.inferredPrice?.confidence ?? "medium",
+        matchMethod: "shelf_tag",
+        isStoreBrand,
+        addToBasket: true,
+        quantity,
+        estimatedWeight,
+      });
+
+      addToast({ 
+        type: "success", 
+        title: "Added to basket!", 
+        message: `${quantity}${estimatedWeight ? ` ${priceData.priceBasis}` : ''} added` 
+      });
+      
+      setActiveTab("basket");
+      resetAll();
+    } catch (err) {
+      console.error("Save failed:", err);
+      addToast({ 
+        type: "error", 
+        title: "Save failed", 
+        message: "Please try again" 
+      });
+    } finally {
+      setIsSaving(false);
+    }
+  };
+
+  // ---------- UI State ----------
   const statusText = useMemo(() => {
     switch (state.phase) {
       case "idle":
@@ -404,11 +578,9 @@ export default function ScanTab() {
       case "scanningBarcode":
         return "Align the barcode inside the frame and hold steady.";
       case "scanningPrice":
-        return "Align the shelf price inside the frame and hold steady.";
-      case "priceLocked":
-        return "Review the detected price and confirm.";
+        return "Now scan the price on the shelf tag.";
       case "confirm":
-        return "Select store + interpretation, then save.";
+        return "Review and save the price.";
       default:
         return "";
     }
@@ -419,77 +591,21 @@ export default function ScanTab() {
   const frameBorderClasses = useMemo(() => {
     if (state.phase === "scanningBarcode") return "border-green-400";
     if (state.phase === "scanningPrice") return "border-blue-400";
-    if (state.phase === "priceLocked" || state.phase === "confirm") return "border-emerald-400";
+    if (state.phase === "confirm") return "border-emerald-400";
     return "border-white/20";
   }, [state.phase]);
-
-  const showBottomSheet = state.phase === "scanningPrice" || state.phase === "priceLocked" || state.phase === "confirm";
-
-  // normalize stores data into a simple array of options
-  const storeOptions: Array<{ id: string; label: string }> = useMemo(() => {
-    if (!storesList || !Array.isArray(storesList)) return [];
-    
-    return storesList.map((s) => ({
-      id: String(s._id),
-      label: `${s.chainName}${s.kind === "location" ? ` — ${s.name}` : ""}`,
-    }));
-  }, [storesList]);
-
-  const onSave = async () => {
-    const upc = state.barcode;
-    const cents = parsePriceToCents(state.price);
-
-    if (!upc || cents == null) return;
-
-    // If you haven't loaded stores, allow saving without a store (but you likely want to block this)
-    const storeId = selectedStoreId;
-    if (!storeId) {
-      alert("Select a store before saving.");
-      return;
-    }
-
-    try {
-      // persist local store selection
-      setCurrent(storeId);
-
-      // Call Convex
-      await confirmShelfScan({
-        ownerKey: ownerKey || "anon",
-        upc,
-        storeId: storeId as Id<"stores">,
-        priceCents: cents,
-        priceType: priceTypeChoice,
-        unit: priceTypeChoice === "unit" ? unitChoice : undefined,
-        isStoreBrand,
-      });
-
-      // go to basket
-      setActiveTab("basket");
-      resetAll();
-    } catch (err) {
-      console.error("Save failed:", err);
-      alert("Save failed (check console). This usually means Convex functions aren't wired yet.");
-    }
-  };
-
-  const canEnterConfirm = state.phase === "priceLocked";
-  const canSave =
-    state.phase === "confirm" &&
-    !!state.barcode &&
-    parsePriceToCents(state.price) != null &&
-    !!selectedStoreId;
 
   return (
     <main className="h-screen w-screen overflow-hidden bg-black text-white relative">
       {/* Fullscreen camera */}
       <video ref={videoRef} className="absolute inset-0 w-full h-full object-cover bg-black" autoPlay muted playsInline />
 
-      {/* Top overlay */}
+      {/* Top overlay - clean, minimal */}
       <div className="absolute top-0 inset-x-0 flex items-start justify-between px-4 py-3 pointer-events-none">
         <div className="flex flex-col gap-2 pointer-events-auto">
-          <div className="flex flex-col gap-0.5">
-            <span className="text-xs font-semibold">OpenAisle</span>
-            <span className="text-[10px] text-gray-300">Scan</span>
+          <div className="bg-black/60 backdrop-blur-sm rounded-xl px-3 py-2">
+            <span className="text-sm font-semibold">OpenAisle</span>
+            <span className="text-xs text-gray-300 ml-2">Scan</span>
           </div>
 
           <div className="flex gap-2">
@@ -497,58 +613,63 @@ export default function ScanTab() {
               <button
                 type="button"
                 onClick={backToBarcode}
-                className="px-3 py-2 rounded-full bg-black/60 border border-white/15 text-[11px]"
+                className="px-3 py-2 rounded-xl bg-black/60 backdrop-blur-sm border border-white/15 text-xs hover:bg-white/10 transition-colors"
               >
-                Back
+                ← Back
               </button>
             )}
             <button
               type="button"
               onClick={resetAll}
-              className="px-3 py-2 rounded-full bg-black/60 border border-white/15 text-[11px]"
+              className="p-2 rounded-xl bg-black/60 backdrop-blur-sm border border-white/15 hover:bg-white/10 transition-colors"
+              aria-label="Reset"
             >
-              Reset
+              <RotateCcw className="size-4" />
             </button>
           </div>
         </div>
 
         <div className="flex items-center gap-2 pointer-events-auto">
           {state.phase === "scanningBarcode" && liveBarcode && (
-            <div className="px-2 py-1 rounded bg-black/70 text-[10px] font-mono">Reading: {liveBarcode}</div>
+            <div className="px-3 py-1.5 rounded-lg bg-black/70 backdrop-blur-sm text-xs font-mono">
+              {liveBarcode}
+            </div>
           )}
 
           {torchAvailable && (
             <button
               type="button"
               onClick={toggleTorch}
-              className="w-8 h-8 rounded-full bg-black/70 border border-white/30 flex items-center justify-center text-xs"
-              aria-label="Toggle torch"
+              className="p-2 rounded-xl bg-black/70 backdrop-blur-sm border border-white/30 hover:bg-white/10 transition-colors"
+              aria-label="Toggle flashlight"
             >
-              {torchOn ? "🔦" : "💡"}
+              {torchOn ? <Flashlight className="size-5 text-yellow-400" /> : <FlashlightOff className="size-5" />}
             </button>
           )}
         </div>
       </div>
 
-      {/* Frame label + status */}
-      <div className="absolute inset-x-0 top-20 px-4 flex flex-col items-center pointer-events-none">
-        <span className="text-[10px] uppercase tracking-wide text-gray-200 bg-black/60 px-2 py-1 rounded-full mb-2">
+      {/* Frame label + status - modern pill style */}
+      <div className="absolute inset-x-0 top-24 px-4 flex flex-col items-center pointer-events-none">
+        <span className="text-xs uppercase tracking-wider text-white/90 bg-black/60 backdrop-blur-sm px-4 py-1.5 rounded-full mb-3 font-medium">
           {frameLabel}
         </span>
-        <p className="text-[11px] text-gray-200 text-center bg-black/40 px-3 py-1 rounded-full">{statusText}</p>
+        <p className="text-sm text-white/80 text-center bg-black/50 backdrop-blur-sm px-4 py-2 rounded-2xl max-w-xs">
+          {statusText}
+        </p>
       </div>
 
-      {/* Central framing box + detected rect */}
+      {/* Central framing box */}
       <div className="absolute inset-0 flex items-center justify-center pointer-events-none">
         <div
-          className={`w-3/4 max-w-xs h-32 rounded-xl border-2 transition-colors ${
-            barcodePing && state.phase === "scanningBarcode" ? "border-green-300" : frameBorderClasses
+          className={`w-3/4 max-w-xs h-32 rounded-2xl border-2 transition-colors ${
+            barcodePing && state.phase === "scanningBarcode" ? "border-green-300 shadow-lg shadow-green-500/30" : frameBorderClasses
           }`}
         />
 
         {state.phase === "scanningBarcode" && barcodeBox && (
           <div
-            className="absolute border-2 border-green-300/80 rounded-lg"
+            className="absolute border-2 border-green-300/80 rounded-lg shadow-lg shadow-green-500/20"
             style={{
               left: `${barcodeBox.x * 100}%`,
               top: `${barcodeBox.y * 100}%`,
@@ -559,177 +680,49 @@ export default function ScanTab() {
         )}
       </div>
 
-      {/* Bottom sheet */}
-      {showBottomSheet && (
-        <div
-          className={`absolute inset-x-0 bottom-[calc(56px+env(safe-area-inset-bottom))] transition-transform duration-300 pointer-events-auto ${
-            sheetOpen ? "translate-y-0" : "translate-y-[68%]"
-          }`}
-        >
-          <Card className="rounded-t-3xl rounded-b-none border-t border-zinc-800 bg-zinc-900/95 text-white overflow-hidden">
-            <CardHeader className="pt-2 pb-2 px-4">
-              <button
-                type="button"
-                onClick={() => setSheetOpen((o) => !o)}
-                className="w-full flex flex-col items-center gap-2"
-                aria-label="Toggle captured data"
-              >
-                <div className="h-1 w-10 rounded-full bg-zinc-500/80" />
-                <div className="w-full flex items-center justify-start">
-                  <CardTitle className="text-sm">Captured data</CardTitle>
-                </div>
-              </button>
-            </CardHeader>
-
-            <CardContent className="px-4 pb-2 text-xs space-y-3">
-              <div>
-                <p className="text-gray-400">Barcode</p>
-                <p className="font-mono">{state.barcode ?? "— not locked yet —"}</p>
-              </div>
-
-              <div>
-                <p className="text-gray-400">Price</p>
-                <p className="font-mono">{state.price ? `$${state.price}` : "— not locked yet —"}</p>
-              </div>
-
-              {state.phase === "confirm" && (
-                <div className="pt-1 space-y-3">
-                  <div>
-                    <p className="text-gray-400 mb-1">Store</p>
-                    <select
-                      value={selectedStoreId ?? ""}
-                      onChange={(e) => setSelectedStoreId(e.target.value || null)}
-                      className="w-full rounded-xl border border-zinc-700 bg-zinc-950 px-3 py-2 text-sm text-white"
-                    >
-                      <option value="">Select store…</option>
-                      {storeOptions.map((s) => (
-                        <option key={s.id} value={s.id}>
-                          {s.label}
-                        </option>
-                      ))}
-                    </select>
-                    <p className="mt-1 text-[11px] text-zinc-400">
-                      This is the store the shelf label was scanned at.
-                    </p>
-                    {!storeOptions.length && (
-                      <p className="mt-1 text-[11px] text-amber-300">
-                        No store list loaded yet (Convex stores query not wired). You can still develop the UI.
-                      </p>
-                    )}
-                  </div>
-
-                  <div>
-                    <p className="text-gray-400 mb-1">Interpretation</p>
-                    <div className="flex gap-2">
-                      <button
-                        type="button"
-                        onClick={() => setPriceTypeChoice("total")}
-                        className={`flex-1 rounded-xl border px-3 py-2 text-xs ${
-                          priceTypeChoice === "total"
-                            ? "border-emerald-500 bg-emerald-500/10"
-                            : "border-zinc-700 bg-zinc-950"
-                        }`}
-                      >
-                        Total price
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => setPriceTypeChoice("unit")}
-                        className={`flex-1 rounded-xl border px-3 py-2 text-xs ${
-                          priceTypeChoice === "unit"
-                            ? "border-emerald-500 bg-emerald-500/10"
-                            : "border-zinc-700 bg-zinc-950"
-                        }`}
-                      >
-                        Unit price
-                      </button>
-                    </div>
-
-                    {priceTypeChoice === "unit" && (
-                      <div className="mt-2">
-                        <p className="text-gray-400 mb-1">Unit</p>
-                        <select
-                          value={unitChoice}
-                          onChange={(e) => setUnitChoice(e.target.value as "lb" | "ea")}
-                          className="w-full rounded-xl border border-zinc-700 bg-zinc-950 px-3 py-2 text-sm text-white"
-                        >
-                          <option value="lb">$/lb</option>
-                          <option value="ea">$/each</option>
-                        </select>
-                      </div>
-                    )}
-
-                    <p className="mt-2 text-[11px] text-zinc-400">
-                      Produce and deli often use unit prices — saving this correctly now prevents bad comparisons later.
-                    </p>
-                  </div>
-
-                  <div className="flex items-center justify-between rounded-xl border border-zinc-700 bg-zinc-950 px-3 py-2">
-                    <div>
-                      <p className="text-gray-300 text-xs">Store brand</p>
-                      <p className="text-[11px] text-zinc-400">Flag this as the store’s own brand (foundation for swaps).</p>
-                    </div>
-                    <button
-                      type="button"
-                      onClick={() => setIsStoreBrand((v) => !v)}
-                      className={`h-7 w-12 rounded-full border transition-colors ${
-                        isStoreBrand ? "border-emerald-500 bg-emerald-500/20" : "border-zinc-700 bg-zinc-900"
-                      }`}
-                      aria-label="Toggle store brand"
-                    >
-                      <div
-                        className={`h-5 w-5 rounded-full bg-white transition-transform ${
-                          isStoreBrand ? "translate-x-5" : "translate-x-1"
-                        }`}
-                      />
-                    </button>
-                  </div>
-                </div>
-              )}
-            </CardContent>
-
-            <CardFooter className="px-4 pb-4 flex justify-between gap-2">
-              {state.phase === "priceLocked" ? (
-                <>
-                  <Button variant="outline" size="sm" className="flex-1" onClick={resetAll}>
-                    Reset
-                  </Button>
-                  <Button
-                    size="sm"
-                    className="flex-1"
-                    onClick={() => {
-                      if (canEnterConfirm) {
-                        // default selected store to currentStoreId if available
-                        if (!selectedStoreId && currentStoreId) setSelectedStoreId(currentStoreId);
-                        dispatch({ type: "CONFIRM" });
-                      }
-                    }}
-                  >
-                    Confirm
-                  </Button>
-                </>
-              ) : state.phase === "confirm" ? (
-                <>
-                  <Button variant="outline" size="sm" className="flex-1" onClick={resetAll}>
-                    Reset
-                  </Button>
-                  <Button size="sm" className="flex-1" onClick={onSave} disabled={!canSave}>
-                    Save to Basket
-                  </Button>
-                </>
-              ) : (
-                <Button variant="outline" size="sm" className="flex-1" onClick={resetAll}>
-                  Reset
-                </Button>
-              )}
-            </CardFooter>
-          </Card>
+      {/* Locked barcode indicator during price scan */}
+      {state.phase === "scanningPrice" && state.barcode && (
+        <div className="absolute bottom-32 inset-x-0 flex justify-center pointer-events-none">
+          <div className="bg-emerald-500/90 backdrop-blur-sm text-white px-4 py-2 rounded-2xl flex items-center gap-2 text-sm font-medium">
+            <span className="size-2 bg-white rounded-full animate-pulse" />
+            Barcode locked: {state.barcode}
+          </div>
         </div>
       )}
 
+      {/* Update Price Sheet - modern bottom sheet */}
+      <UpdatePriceSheet
+        isOpen={state.phase === "confirm"}
+        onClose={resetAll}
+        product={productMatch}
+        priceData={priceData}
+        store={currentStore}
+        availableStores={availableStores}
+        matchConfidence={state.inferredPrice?.confidence ?? "medium"}
+        matchMethod="shelf_tag"
+        confidenceReason={state.inferredPrice?.inferenceReason}
+        basisInferred={state.inferredPrice?.confidence === "high"}
+        basisReason={state.inferredPrice?.inferenceReason}
+        onSavePrice={handleSavePrice}
+        onSaveAndAddToBasket={handleSaveAndAddToBasket}
+        onChangeProduct={() => {
+          // TODO: Open product search modal
+          addToast({ type: "info", title: "Coming soon", message: "Product search will be available soon" });
+        }}
+        onChangeStore={(storeId) => setSelectedStoreId(storeId)}
+        onChangePriceBasis={(basis) => setEditedPriceBasis(basis)}
+        onEditPrice={(cents) => setEditedPriceCents(cents)}
+        onToggleStoreBrand={(val) => setIsStoreBrand(val)}
+        isSaving={isSaving}
+      />
+
+      {/* Camera error */}
       {cameraError && (
-        <div className="absolute inset-x-0 top-14 px-4">
-          <p className="text-xs text-red-400 text-center bg-black/70 px-3 py-2 rounded-xl">Camera error: {cameraError}</p>
+        <div className="absolute inset-x-0 top-40 px-4">
+          <div className="bg-red-500/90 backdrop-blur-sm text-white px-4 py-3 rounded-2xl text-sm text-center">
+            <Camera className="size-5 mx-auto mb-2" />
+            Camera error: {cameraError}
+          </div>
         </div>
       )}
     </main>

@@ -191,10 +191,37 @@ function SearchContent() {
   const results = useMemo(() => {
     if (!rawResults) return undefined;
 
-    // Map store info
-    const storeById = new Map((stores ?? []).map((s) => [s._id, s]));
+    // Map store info - add type annotation
+    type StoreInfo = { _id: string; name?: string; chainName?: string };
+    const storeById = new Map<string, StoreInfo>((stores ?? []).map((s: StoreInfo) => [s._id, s]));
     
-    const mapped: SearchResultItem[] = rawResults.map((item) => {
+    // Type for raw results from searchStoreProducts
+    type RawItem = {
+      _id: unknown;
+      storeId: string;
+      productId: unknown;
+      upc: string;
+      name: string;
+      brand?: string;
+      sizeText?: string;
+      priceCents: number;
+      priceBasis?: string;
+      unitPriceCents?: number;
+      unitBasis?: string;
+      priceType?: "total" | "unit";
+      unit?: string;
+      unitQuantity?: number;
+      sizeMin?: number;
+      sizeMax?: number;
+      sizeUnit?: string;
+      promotionText?: string;
+      promotionEffectiveCents?: number;
+      isStoreBrand?: boolean;
+      observedAt: number;
+      updatedAt: number;
+    };
+    
+    const mapped: SearchResultItem[] = (rawResults as RawItem[]).map((item: RawItem) => {
       const store = storeById.get(item.storeId);
       return {
         ...item,
@@ -242,8 +269,9 @@ function SearchContent() {
   }, [brand]);
 
   // Convert stores to Store type for switcher
+  type StoreListItem = { _id: string; name: string; chainName: string; chainSlug: string };
   const storesList: Store[] = useMemo(() => {
-    return (stores ?? []).map((s) => ({
+    return (stores ?? []).map((s: StoreListItem) => ({
       id: s._id,
       name: s.name,
       chainName: s.chainName,
