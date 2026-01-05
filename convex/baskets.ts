@@ -421,85 +421,113 @@ export const getBasketStoreTotals = query({
     ownerKey: v.string(),
   },
   handler: async (ctx, { ownerKey }) => {
-    const basket = await ctx.db
-      .query("baskets")
-      .withIndex("by_owner", (q) => q.eq("ownerKey", ownerKey))
-      .first();
+    try {
+      const basket = await ctx.db
+        .query("baskets")
+        .withIndex("by_owner", (q) => q.eq("ownerKey", ownerKey))
+        .first();
 
-    if (!basket) {
-      return { stores: [] };
-    }
+      if (!basket) {
+        return { stores: [] };
+      }
 
-    const items = await ctx.db
-      .query("basketItems")
-      .withIndex("by_basket", (q) => q.eq("basketId", basket._id))
-      .collect();
+      const items = await ctx.db
+        .query("basketItems")
+        .withIndex("by_basket", (q) => q.eq("basketId", basket._id))
+        .collect();
 
-    if (items.length === 0) {
-      return { stores: [] };
-    }
+      if (items.length === 0) {
+        return { stores: [] };
+      }
 
-    // Get all stores
-    const allStores = await ctx.db.query("stores").collect();
-    
-    // Get chain info for each store
-    const storeChains = await ctx.db.query("storeChains").collect();
-    const chainById = new Map(storeChains.map(c => [c._id, c]));
+      // Get all stores
+      const allStores = await ctx.db.query("stores").collect();
+      
+      // Get chain info for each store
+      const storeChains = await ctx.db.query("storeChains").collect();
+      const chainById = new Map(storeChains.map(c => [c._id.toString(), c]));
 
-    // For each store, calculate the basket total
-    const storeTotals: Array<{
-      storeId: Id<"stores">;
-      storeName: string;
-      chainName: string;
-      chainSlug: string;
-      totalCents: number;
-      itemCount: number;
-      availableCount: number;
-      substitutedCount: number;
-      unavailableCount: number;
-    }> = [];
+      // Get all productIds from basket items
+      const productIds = items
+        .filter(item => item.productId != null)
+        .map(item => item.productId!);
 
-    for (const store of allStores) {
-      let totalCents = 0;
-      let availableCount = 0;
-      let unavailableCount = 0;
-      const chain = chainById.get(store.chainId);
+      if (productIds.length === 0) {
+        return { stores: [] };
+      }
 
-      for (const item of items) {
-        if (!item.productId) {
-          unavailableCount++;
-          continue;
+      // Pre-fetch all storeProducts for efficiency
+      const allStoreProducts = await ctx.db.query("storeProducts").collect();
+      
+      // Build a map: storeId -> productId -> priceCents
+      const priceMap = new Map<string, Map<string, number>>();
+      for (const sp of allStoreProducts) {
+        const storeKey = sp.storeId.toString();
+        if (!priceMap.has(storeKey)) {
+          priceMap.set(storeKey, new Map());
+        }
+        priceMap.get(storeKey)!.set(sp.productId.toString(), sp.priceCents);
+      }
+
+      // Calculate totals for each store
+      const storeTotals: Array<{
+        storeId: string;
+        storeName: string;
+        chainName: string;
+        chainSlug: string;
+        totalCents: number;
+        itemCount: number;
+        availableCount: number;
+        substitutedCount: number;
+        unavailableCount: number;
+      }> = [];
+
+      for (const store of allStores) {
+        let totalCents = 0;
+        let availableCount = 0;
+        let unavailableCount = 0;
+        const chain = chainById.get(store.chainId.toString());
+        const storePrices = priceMap.get(store._id.toString());
+
+        for (const item of items) {
+          if (!item.productId) {
+            unavailableCount++;
+            continue;
+          }
+
+          const priceCents = storePrices?.get(item.productId.toString());
+          
+          if (priceCents != null) {
+            totalCents += priceCents * item.quantity;
+            availableCount++;
+          } else {
+            unavailableCount++;
+          }
         }
 
-        const priceCents = await getProductPrice(ctx, store._id, item.productId);
-        
-        if (priceCents != null) {
-          totalCents += priceCents * item.quantity;
-          availableCount++;
-        } else {
-          unavailableCount++;
+        // Only include stores that have at least some items priced
+        if (availableCount > 0) {
+          storeTotals.push({
+            storeId: store._id.toString(),
+            storeName: store.name,
+            chainName: chain?.name ?? "Unknown",
+            chainSlug: chain?.slug ?? "unknown",
+            totalCents,
+            itemCount: items.length,
+            availableCount,
+            substitutedCount: 0,
+            unavailableCount,
+          });
         }
       }
 
-      // Only include stores that have at least some items priced
-      if (availableCount > 0) {
-        storeTotals.push({
-          storeId: store._id,
-          storeName: store.name,
-          chainName: chain?.name ?? "Unknown",
-          chainSlug: chain?.slug ?? "unknown",
-          totalCents,
-          itemCount: items.length,
-          availableCount,
-          substitutedCount: 0, // TODO: implement substitution detection
-          unavailableCount,
-        });
-      }
+      // Sort by total (cheapest first)
+      storeTotals.sort((a, b) => a.totalCents - b.totalCents);
+
+      return { stores: storeTotals };
+    } catch (error) {
+      console.error("getBasketStoreTotals error:", error);
+      return { stores: [] };
     }
-
-    // Sort by total (cheapest first)
-    storeTotals.sort((a, b) => a.totalCents - b.totalCents);
-
-    return { stores: storeTotals };
   },
 });
