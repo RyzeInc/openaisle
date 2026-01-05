@@ -348,96 +348,121 @@ export const seedAllAchievements = mutation({
 export const getMyBadges = query({
   args: {},
   handler: async (ctx) => {
-    const identity = await ctx.auth.getUserIdentity();
-    if (!identity) return { badges: [], unlockedBadges: [] };
-    
-    const user = await ctx.db
-      .query("users")
-      .withIndex("by_clerkUserId", (q) => q.eq("clerkUserId", identity.subject))
-      .first();
-    
-    if (!user) return { badges: [], unlockedBadges: [] };
-    
-    // Get all badges
-    const allBadges = await ctx.db.query("badges").collect();
-    
-    // Get user's unlocked badges
-    const userBadges = await ctx.db
-      .query("userBadges")
-      .withIndex("by_user", (q) => q.eq("userId", user._id))
-      .collect();
-    
-    const unlockedBadgeIds = new Set(userBadges.map((ub) => ub.badgeId));
-    
-    return {
-      badges: allBadges.map((badge) => ({
-        ...badge,
-        unlocked: unlockedBadgeIds.has(badge._id),
-        unlockedAt: userBadges.find((ub) => ub.badgeId === badge._id)?.unlockedAt,
-      })),
-      unlockedBadges: userBadges,
-    };
+    try {
+      const identity = await ctx.auth.getUserIdentity();
+      if (!identity) return { badges: [], unlockedBadges: [] };
+      
+      const user = await ctx.db
+        .query("users")
+        .withIndex("by_clerkUserId", (q) => q.eq("clerkUserId", identity.subject))
+        .first();
+      
+      if (!user) return { badges: [], unlockedBadges: [] };
+      
+      // Get all badges
+      const allBadges = await ctx.db.query("badges").collect();
+      
+      // If no badges exist yet, return empty
+      if (allBadges.length === 0) {
+        return { badges: [], unlockedBadges: [] };
+      }
+      
+      // Get user's unlocked badges
+      const userBadges = await ctx.db
+        .query("userBadges")
+        .withIndex("by_user", (q) => q.eq("userId", user._id))
+        .collect();
+      
+      const unlockedBadgeIds = new Set(userBadges.map((ub) => ub.badgeId));
+      
+      return {
+        badges: allBadges.map((badge) => ({
+          ...badge,
+          unlocked: unlockedBadgeIds.has(badge._id),
+          unlockedAt: userBadges.find((ub) => ub.badgeId === badge._id)?.unlockedAt,
+        })),
+        unlockedBadges: userBadges,
+      };
+    } catch (error) {
+      console.error("Error in getMyBadges:", error);
+      return { badges: [], unlockedBadges: [] };
+    }
   },
 });
 
 export const getMyStreaks = query({
   args: {},
   handler: async (ctx) => {
-    const identity = await ctx.auth.getUserIdentity();
-    if (!identity) return [];
-    
-    const user = await ctx.db
-      .query("users")
-      .withIndex("by_clerkUserId", (q) => q.eq("clerkUserId", identity.subject))
-      .first();
-    
-    if (!user) return [];
-    
-    return ctx.db
-      .query("userStreaks")
-      .withIndex("by_user", (q) => q.eq("userId", user._id))
-      .collect();
+    try {
+      const identity = await ctx.auth.getUserIdentity();
+      if (!identity) return [];
+      
+      const user = await ctx.db
+        .query("users")
+        .withIndex("by_clerkUserId", (q) => q.eq("clerkUserId", identity.subject))
+        .first();
+      
+      if (!user) return [];
+      
+      return ctx.db
+        .query("userStreaks")
+        .withIndex("by_user", (q) => q.eq("userId", user._id))
+        .collect();
+    } catch (error) {
+      console.error("Error in getMyStreaks:", error);
+      return [];
+    }
   },
 });
 
 export const getMyCosmetics = query({
   args: {},
   handler: async (ctx) => {
-    const identity = await ctx.auth.getUserIdentity();
-    if (!identity) return { cosmetics: [], unlockedCosmetics: [], equipped: [] };
-    
-    const user = await ctx.db
-      .query("users")
-      .withIndex("by_clerkUserId", (q) => q.eq("clerkUserId", identity.subject))
-      .first();
-    
-    if (!user) return { cosmetics: [], unlockedCosmetics: [], equipped: [] };
-    
-    // Get all cosmetics
-    const allCosmetics = await ctx.db.query("avatarCosmetics").collect();
-    
-    // Get user's unlocked cosmetics
-    const userCosmetics = await ctx.db
-      .query("userCosmetics")
-      .withIndex("by_user", (q) => q.eq("userId", user._id))
-      .collect();
-    
-    const unlockedCosmeticIds = new Set(userCosmetics.map((uc) => uc.cosmeticId));
-    
-    // Default cosmetics are always unlocked
-    const defaultCosmeticSlugs: string[] = COSMETIC_DEFINITIONS
-      .filter((c) => c.unlockMethod === "default")
-      .map((c) => c.slug as string);
-    
-    return {
-      cosmetics: allCosmetics.map((cosmetic) => ({
-        ...cosmetic,
-        unlocked: unlockedCosmeticIds.has(cosmetic._id) || defaultCosmeticSlugs.includes(cosmetic.slug),
-        equipped: userCosmetics.find((uc) => uc.cosmeticId === cosmetic._id)?.equipped ?? false,
-      })),
-      unlockedCosmetics: userCosmetics,
-      equipped: userCosmetics.filter((uc) => uc.equipped),
-    };
+    try {
+      const identity = await ctx.auth.getUserIdentity();
+      if (!identity) return { cosmetics: [], unlockedCosmetics: [], equipped: [] };
+      
+      const user = await ctx.db
+        .query("users")
+        .withIndex("by_clerkUserId", (q) => q.eq("clerkUserId", identity.subject))
+        .first();
+      
+      if (!user) return { cosmetics: [], unlockedCosmetics: [], equipped: [] };
+      
+      // Get all cosmetics
+      const allCosmetics = await ctx.db.query("avatarCosmetics").collect();
+      
+      // If no cosmetics exist yet, return empty
+      if (allCosmetics.length === 0) {
+        return { cosmetics: [], unlockedCosmetics: [], equipped: [] };
+      }
+      
+      // Get user's unlocked cosmetics
+      const userCosmetics = await ctx.db
+        .query("userCosmetics")
+        .withIndex("by_user", (q) => q.eq("userId", user._id))
+        .collect();
+      
+      const unlockedCosmeticIds = new Set(userCosmetics.map((uc) => uc.cosmeticId));
+      
+      // Default cosmetics are always unlocked
+      const defaultCosmeticSlugs: string[] = COSMETIC_DEFINITIONS
+        .filter((c) => c.unlockMethod === "default")
+        .map((c) => c.slug as string);
+      
+      return {
+        cosmetics: allCosmetics.map((cosmetic) => ({
+          ...cosmetic,
+          unlocked: unlockedCosmeticIds.has(cosmetic._id) || defaultCosmeticSlugs.includes(cosmetic.slug),
+          equipped: userCosmetics.find((uc) => uc.cosmeticId === cosmetic._id)?.equipped ?? false,
+        })),
+        unlockedCosmetics: userCosmetics,
+        equipped: userCosmetics.filter((uc) => uc.equipped),
+      };
+    } catch (error) {
+      console.error("Error in getMyCosmetics:", error);
+      return { cosmetics: [], unlockedCosmetics: [], equipped: [] };
+    }
   },
 });
 
@@ -465,32 +490,37 @@ export const getMyContributions = query({
 export const getContributionStats = query({
   args: {},
   handler: async (ctx) => {
-    const identity = await ctx.auth.getUserIdentity();
-    if (!identity) return null;
-    
-    const user = await ctx.db
-      .query("users")
-      .withIndex("by_clerkUserId", (q) => q.eq("clerkUserId", identity.subject))
-      .first();
-    
-    if (!user) return null;
-    
-    const contributions = await ctx.db
-      .query("contributionLog")
-      .withIndex("by_user", (q) => q.eq("userId", user._id))
-      .collect();
-    
-    const stats = {
-      totalContributions: contributions.length,
-      totalPoints: contributions.reduce((sum, c) => sum + c.pointsEarned, 0),
-      priceScans: contributions.filter((c) => c.type === "price_scan").length,
-      priceUpdates: contributions.filter((c) => c.type === "price_update").length,
-      newProducts: contributions.filter((c) => c.type === "new_product").length,
-      photoEvidence: contributions.filter((c) => c.type === "photo_evidence").length,
-      communityPosts: contributions.filter((c) => c.type === "community_post").length,
-    };
-    
-    return stats;
+    try {
+      const identity = await ctx.auth.getUserIdentity();
+      if (!identity) return null;
+      
+      const user = await ctx.db
+        .query("users")
+        .withIndex("by_clerkUserId", (q) => q.eq("clerkUserId", identity.subject))
+        .first();
+      
+      if (!user) return null;
+      
+      const contributions = await ctx.db
+        .query("contributionLog")
+        .withIndex("by_user", (q) => q.eq("userId", user._id))
+        .collect();
+      
+      const stats = {
+        totalContributions: contributions.length,
+        totalPoints: contributions.reduce((sum, c) => sum + c.pointsEarned, 0),
+        priceScans: contributions.filter((c) => c.type === "price_scan").length,
+        priceUpdates: contributions.filter((c) => c.type === "price_update").length,
+        newProducts: contributions.filter((c) => c.type === "new_product").length,
+        photoEvidence: contributions.filter((c) => c.type === "photo_evidence").length,
+        communityPosts: contributions.filter((c) => c.type === "community_post").length,
+      };
+      
+      return stats;
+    } catch (error) {
+      console.error("Error in getContributionStats:", error);
+      return null;
+    }
   },
 });
 
