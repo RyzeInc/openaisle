@@ -113,6 +113,12 @@ const schema = defineSchema({
     name: v.optional(v.string()),
     brand: v.optional(v.string()),
     sizeText: v.optional(v.string()),
+    // Open Food Facts integration fields
+    imageUrl: v.optional(v.string()),
+    offLastModifiedT: v.optional(v.number()), // OFF last_modified_t (ms)
+    source: v.optional(
+      v.union(v.literal("openfoodfacts"), v.literal("manual"), v.literal("seed"))
+    ),
     createdAt: v.number(),
     updatedAt: v.number(),
   }).index("by_upc", ["upc"]),
