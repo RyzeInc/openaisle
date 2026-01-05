@@ -553,7 +553,7 @@ export default function ScanTab() {
 
       await confirmShelfScan({
         ownerKey: ownerKey || "anon",
-        upc: state.barcode,
+        upc: state.barcode!, // Validated in validateScanData
         storeId: selectedStoreId as Id<"stores">,
         priceCents: priceData.priceCents,
         priceBasis: priceData.priceBasis,
@@ -579,10 +579,11 @@ export default function ScanTab() {
       resetAll();
     } catch (err) {
       console.error("Save failed:", err);
+      const errorMessage = err instanceof Error ? err.message : "Please try again";
       addToast({ 
         type: "error", 
         title: "Save failed", 
-        message: "Please try again" 
+        message: errorMessage,
       });
     } finally {
       setIsSaving(false);
@@ -606,7 +607,7 @@ export default function ScanTab() {
 
       await confirmShelfScan({
         ownerKey: ownerKey || "anon",
-        upc: state.barcode,
+        upc: state.barcode!, // Validated in validateScanData
         storeId: selectedStoreId as Id<"stores">,
         priceCents: priceData.priceCents,
         priceBasis: priceData.priceBasis,
@@ -635,10 +636,11 @@ export default function ScanTab() {
       resetAll();
     } catch (err) {
       console.error("Save failed:", err);
+      const errorMessage = err instanceof Error ? err.message : "Please try again";
       addToast({ 
         type: "error", 
         title: "Save failed", 
-        message: "Please try again" 
+        message: errorMessage,
       });
     } finally {
       setIsSaving(false);

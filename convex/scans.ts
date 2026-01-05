@@ -122,12 +122,25 @@ export const confirmShelfScan = mutation({
     if (!existingStoreProduct) {
       await ctx.db.insert("storeProducts", storeProductData);
     } else {
+      // Update existing storeProduct - omit immutable fields (storeId, productId, upc)
       await ctx.db.patch(existingStoreProduct._id, {
-        ...storeProductData,
-        // Don't overwrite storeId/productId/upc
-        storeId: undefined,
-        productId: undefined,
-        upc: undefined,
+        name,
+        brand,
+        sizeText,
+        searchText,
+        isStoreBrand: args.isStoreBrand,
+        priceCents: args.priceCents,
+        priceBasis: args.priceBasis,
+        unitPriceCents: args.unitPriceCents,
+        unitBasis: args.unitBasis,
+        sizeMin: args.sizeMin,
+        sizeMax: args.sizeMax,
+        sizeUnit: args.sizeUnit,
+        promotionText: args.promotionText,
+        promotionEffectiveCents: args.promotionEffectiveCents,
+        matchConfidence: args.matchConfidence,
+        observedAt: now,
+        updatedAt: now,
       });
     }
 
