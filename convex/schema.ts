@@ -148,7 +148,10 @@ const schema = defineSchema({
     priceCents: v.number(),
 
     // Price basis: "each" | "lb" | "oz" | "ct" etc - inferred from shelf tag when possible
-    priceBasis: v.string(), // "each", "lb", "oz", "100ct", etc.
+    priceBasis: v.optional(v.string()), // "each", "lb", "oz", "100ct", etc. - optional for backward compat
+
+    // Legacy field for backward compatibility
+    priceType: v.optional(v.string()),
 
     // Unit price (smaller number on shelf, e.g., "17.48¢/oz") - stored as cents
     unitPriceCents: v.optional(v.number()),
