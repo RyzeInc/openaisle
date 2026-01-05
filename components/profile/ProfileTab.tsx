@@ -1,7 +1,7 @@
 "use client";
 
-import { useMemo, useState } from "react";
-import { SignedIn, SignedOut, SignInButton, useClerk } from "@clerk/nextjs";
+import { useMemo, useState, useEffect } from "react";
+import { SignedIn, SignedOut, SignInButton, useClerk, useAuth } from "@clerk/nextjs";
 import { useQuery, useMutation } from "convex/react";
 import { api } from "@/convex/_generated/api";
 import ScreenNamePicker from "@/components/profile/ScreenNamePicker";
@@ -112,13 +112,26 @@ function getCosmeticIcon(type: string) {
 
 export default function ProfileTab() {
   const { signOut } = useClerk();
+  const { isSignedIn } = useAuth();
   const me = useQuery(api.users.getMyProfile, {});
   
-  // Achievements queries
-  const badgesData = useQuery(api.achievements.getMyBadges, {});
-  const streaksData = useQuery(api.achievements.getMyStreaks, {});
-  const cosmeticsData = useQuery(api.achievements.getMyCosmetics, {});
-  const contributionStats = useQuery(api.achievements.getContributionStats, {});
+  // Achievements queries - only run when signed in
+  const badgesData = useQuery(
+    api.achievements.getMyBadges, 
+    isSignedIn ? {} : "skip"
+  );
+  const streaksData = useQuery(
+    api.achievements.getMyStreaks, 
+    isSignedIn ? {} : "skip"
+  );
+  const cosmeticsData = useQuery(
+    api.achievements.getMyCosmetics, 
+    isSignedIn ? {} : "skip"
+  );
+  const contributionStats = useQuery(
+    api.achievements.getContributionStats, 
+    isSignedIn ? {} : "skip"
+  );
   
   // Demo mode mutations
   const ensureSeeded = useMutation(api.stores.ensureSeeded);
@@ -141,6 +154,16 @@ export default function ProfileTab() {
     () => (user?.createdAt ? `${daysSince(user.createdAt)}d` : "—"),
     [user],
   );
+  
+  // Auto-seed achievements data on first load if empty
+  const [achievementsSeeded, setAchievementsSeeded] = useState(false);
+  useEffect(() => {
+    // If signed in and badges data loaded but empty, seed the achievements
+    if (isSignedIn && badgesData && badgesData.badges.length === 0 && !achievementsSeeded) {
+      setAchievementsSeeded(true);
+      seedAchievements({}).catch(console.error);
+    }
+  }, [isSignedIn, badgesData, achievementsSeeded, seedAchievements]);
 
   const handleSeedDemoData = async () => {
     setSeeding(true);
