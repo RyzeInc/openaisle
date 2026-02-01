@@ -124,7 +124,9 @@ export function useProductLookup() {
 
       try {
         // Step 1: Check our database first
+        console.log(`[ProductLookup] Looking up barcode: ${barcode}`);
         const dbResult = await convex.query(api.products.lookupByUpc, { upc: barcode });
+        console.log(`[ProductLookup] DB result:`, dbResult);
         
         if (dbResult.found && dbResult.product) {
           // Product exists in our DB - use it directly, skip OFF API
@@ -153,8 +155,11 @@ export function useProductLookup() {
         }
 
         // Step 2: Not in our DB - fetch from Open Food Facts API (server-side proxy)
+        console.log(`[ProductLookup] Fetching from OFF API: /api/products/${barcode}`);
         const offResponse = await fetch(`/api/products/${barcode}`);
+        console.log(`[ProductLookup] OFF API response status: ${offResponse.status}`);
         const offData: OFFApiResponse = await offResponse.json();
+        console.log(`[ProductLookup] OFF API data:`, offData);
 
         if (!offResponse.ok || offData.error) {
           // API error or timeout - still return not found to allow manual entry
