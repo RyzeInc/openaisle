@@ -146,7 +146,8 @@ export function ManualProductEntry({
         name: name.trim(),
         brand: brand.trim() || undefined,
         sizeText: sizeText.trim() || undefined,
-        imageStorageId: imageStorageId as any, // Type assertion for storage ID
+        // eslint-disable-next-line @typescript-eslint/no-explicit-any
+        imageStorageId: imageStorageId as any,
         submittedBy: ownerKey,
       });
       

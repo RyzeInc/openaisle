@@ -15,7 +15,7 @@ import type { ScanResult, ScannerEngine } from "../../lib/scanner";
 import { useOwnerKey } from "@/lib/useOwnerKey";
 import { useLocalStoreIds } from "@/lib/useLocalStoreIds";
 import { useToast } from "@/components/ui/toast";
-import { useProductLookup, useProductFromDB, type LookedUpProduct } from "@/lib/useProductLookup";
+import { useProductLookup, type LookedUpProduct } from "@/lib/useProductLookup";
 
 import { 
   UpdatePriceSheet,
@@ -39,19 +39,15 @@ import { ManualProductEntry } from "@/components/scan/ManualProductEntry";
 // New utilities
 import { 
   validateBarcode, 
-  normalizeBarcode, 
-  type ScannedProduct, 
-  findDuplicateScan,
-  type BarcodeValidationResult,
+  normalizeBarcode,
 } from "@/lib/barcodeUtils";
 import { 
   playBarcodeLockSound,
   playPriceLockSound,
   playSaveSuccessSound,
   triggerHaptic,
-  initAudioContext,
 } from "@/lib/audioFeedback";
-import { getCameraTroubleshooting, type CameraTroubleshootingInfo } from "@/lib/cameraTroubleshooting";
+import { getCameraTroubleshooting } from "@/lib/cameraTroubleshooting";
 
 // Note: Audio feedback is now handled by lib/audioFeedback.ts
 // which provides distinct sounds for barcode lock, price lock, and save success
@@ -166,9 +162,6 @@ export default function ScanTab() {
 
   // Product lookup hook
   const {
-    status: productLookupStatus,
-    product: lookedUpProduct,
-    requiresManualEntry,
     lookupProduct,
     reset: resetProductLookup,
   } = useProductLookup();
@@ -177,7 +170,6 @@ export default function ScanTab() {
   const [selectedStoreId, setSelectedStoreId] = useState<string | null>(currentStoreId ?? null);
   const [isStoreBrand, setIsStoreBrand] = useState(false);
   const [isSaving, setIsSaving] = useState(false);
-  const [showManualEntry, setShowManualEntry] = useState(false);
   
   // Manual barcode entry state
   const [showManualBarcodeEntry, setShowManualBarcodeEntry] = useState(false);
@@ -226,7 +218,7 @@ export default function ScanTab() {
       setEditedPriceCents(null);
       setEditedPriceBasis(null);
       setIsStoreBrand(false);
-      setShowManualEntry(false);
+      setShowManualBarcodeEntry(false);
       resetProductLookup();
     }
   }, [state.phase, resetProductLookup]);
@@ -246,7 +238,7 @@ export default function ScanTab() {
         dispatch({ type: "PRODUCT_FOUND", product: result.product });
       } else {
         dispatch({ type: "PRODUCT_NOT_FOUND", error: result.error || undefined });
-        setShowManualEntry(true);
+        setShowManualBarcodeEntry(false); // Manual entry handled via productNotFound phase
       }
     };
 
@@ -410,7 +402,7 @@ export default function ScanTab() {
 
   // ---------- Start / resume barcode scanning ----------
   const ensureBarcodeScannerRunning = useCallback(
-    async (_shouldSetPhaseToScanning: boolean) => {
+    async () => {
       if (!videoRef.current) return;
 
       try {
@@ -452,7 +444,7 @@ export default function ScanTab() {
 
     // Only resume camera if we're past the store selection phase
     if (state.phase !== "storeSelect") {
-      void ensureBarcodeScannerRunning(false);
+      void ensureBarcodeScannerRunning();
     }
   }, [activeTab, ensureBarcodeScannerRunning, state.phase, torchOn, turnTorchOff]);
 
@@ -498,7 +490,7 @@ export default function ScanTab() {
     setCurrent(storeId);
     dispatch({ type: "SELECT_STORE" });
     // Start camera after store is selected
-    void ensureBarcodeScannerRunning(false);
+    void ensureBarcodeScannerRunning();
   };
 
   const endTrip = () => {
@@ -834,7 +826,7 @@ export default function ScanTab() {
         source: "database" as const,
       }
     });
-    setShowManualEntry(false);
+    setShowManualBarcodeEntry(false);
   }, []);
 
   return (
