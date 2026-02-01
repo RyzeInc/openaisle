@@ -1,0 +1,282 @@
+/**
+ * Product Lookup Hook
+ * 
+ * Handles the flow of:
+ * 1. Check our DB first (if product exists, skip OFF)
+ * 2. If not found in DB, fetch from Open Food Facts
+ * 3. Cache OFF data in our DB
+ * 4. Return product data or "not found" state
+ */
+
+import { useState, useCallback } from "react";
+import { useMutation, useQuery, useConvex } from "convex/react";
+import { api } from "@/convex/_generated/api";
+
+// ============================================
+// TYPES
+// ============================================
+
+export interface LookedUpProduct {
+  id: string;
+  upc: string;
+  name: string;
+  brand?: string;
+  sizeText?: string;
+  imageUrl?: string;
+  imageUrlSmall?: string;
+  categories?: string[];
+  isUSProduct?: boolean;
+  moderationStatus?: "pending" | "approved" | "rejected";
+  source: "database" | "openfoodfacts";
+}
+
+export interface ProductLookupState {
+  status: "idle" | "loading" | "found" | "not_found" | "error";
+  product: LookedUpProduct | null;
+  requiresManualEntry: boolean;
+  isPending: boolean; // Awaiting moderation
+  error: string | null;
+}
+
+// ============================================
+// OFF API RESPONSE TYPE
+// ============================================
+
+interface OFFApiResponse {
+  found: boolean;
+  source: string;
+  error?: string;
+  product?: {
+    upc: string;
+    name: string;
+    brand?: string;
+    sizeText?: string;
+    servingSize?: string;
+    productType: "food" | "beauty" | "petfood" | "products" | "other";
+    categories?: string[];
+    imageUrls: {
+      front?: string;
+      frontSmall?: string;
+      frontThumb?: string;
+      ingredients?: string;
+      nutrition?: string;
+    };
+    nutrition?: {
+      calories100g?: number;
+      caloriesServing?: number;
+      fat100g?: number;
+      fatServing?: number;
+      saturatedFat100g?: number;
+      saturatedFatServing?: number;
+      carbs100g?: number;
+      carbsServing?: number;
+      sugars100g?: number;
+      sugarsServing?: number;
+      fiber100g?: number;
+      fiberServing?: number;
+      protein100g?: number;
+      proteinServing?: number;
+      sodium100g?: number;
+      sodiumServing?: number;
+    };
+    nutriscoreGrade?: string;
+    nutriscoreScore?: number;
+    novaGroup?: number;
+    ingredientsText?: string;
+    allergens?: string[];
+    traces?: string[];
+    offLastModifiedT: number;
+    offCreatedT?: number;
+    offCompleteness?: number;
+    isUSProduct: boolean;
+  };
+}
+
+// ============================================
+// HOOK
+// ============================================
+
+export function useProductLookup() {
+  const [state, setState] = useState<ProductLookupState>({
+    status: "idle",
+    product: null,
+    requiresManualEntry: false,
+    isPending: false,
+    error: null,
+  });
+
+  const convex = useConvex();
+  const upsertFromOFF = useMutation(api.products.upsertFromOFF);
+
+  /**
+   * Look up a product by barcode.
+   * First checks our DB, then falls back to Open Food Facts.
+   */
+  const lookupProduct = useCallback(
+    async (barcode: string): Promise<ProductLookupState> => {
+      setState({
+        status: "loading",
+        product: null,
+        requiresManualEntry: false,
+        isPending: false,
+        error: null,
+      });
+
+      try {
+        // Step 1: Check our database first
+        const dbResult = await convex.query(api.products.lookupByUpc, { upc: barcode });
+        
+        if (dbResult.found && dbResult.product) {
+          // Product exists in our DB - use it directly, skip OFF API
+          const product = dbResult.product;
+          const newState: ProductLookupState = {
+            status: "found",
+            product: {
+              id: product._id,
+              upc: product.upc,
+              name: product.name,
+              brand: product.brand,
+              sizeText: product.sizeText,
+              imageUrl: product.imageUrl,
+              imageUrlSmall: product.imageUrlSmall,
+              categories: product.categories,
+              isUSProduct: product.isUSProduct,
+              moderationStatus: product.moderationStatus,
+              source: "database",
+            },
+            requiresManualEntry: false,
+            isPending: dbResult.isPending ?? false,
+            error: null,
+          };
+          setState(newState);
+          return newState;
+        }
+
+        // Step 2: Not in our DB - fetch from Open Food Facts API (server-side proxy)
+        const offResponse = await fetch(`/api/products/${barcode}`);
+        const offData: OFFApiResponse = await offResponse.json();
+
+        if (!offResponse.ok || offData.error) {
+          // API error or timeout - still return not found to allow manual entry
+          const newState: ProductLookupState = {
+            status: "not_found",
+            product: null,
+            requiresManualEntry: true,
+            isPending: false,
+            error: offData.error || null,
+          };
+          setState(newState);
+          return newState;
+        }
+
+        if (!offData.found || !offData.product) {
+          // Product not found in OFF - prompt for manual entry
+          const newState: ProductLookupState = {
+            status: "not_found",
+            product: null,
+            requiresManualEntry: true,
+            isPending: false,
+            error: null,
+          };
+          setState(newState);
+          return newState;
+        }
+
+        // Step 3: Found in OFF - cache it in our database
+        const offProduct = offData.product;
+        
+        const cacheResult = await upsertFromOFF({
+          upc: offProduct.upc,
+          name: offProduct.name,
+          brand: offProduct.brand,
+          sizeText: offProduct.sizeText,
+          servingSize: offProduct.servingSize,
+          productType: offProduct.productType,
+          categories: offProduct.categories,
+          imageUrl: offProduct.imageUrls.front,
+          imageUrlSmall: offProduct.imageUrls.frontSmall,
+          imageUrlOriginal: offProduct.imageUrls.front, // Store original URL
+          imageIngredientsUrl: offProduct.imageUrls.ingredients,
+          imageNutritionUrl: offProduct.imageUrls.nutrition,
+          nutrition: offProduct.nutrition,
+          nutriscoreGrade: offProduct.nutriscoreGrade,
+          nutriscoreScore: offProduct.nutriscoreScore,
+          novaGroup: offProduct.novaGroup,
+          ingredientsText: offProduct.ingredientsText,
+          allergens: offProduct.allergens,
+          traces: offProduct.traces,
+          offLastModifiedT: offProduct.offLastModifiedT,
+          offCreatedT: offProduct.offCreatedT,
+          offCompleteness: offProduct.offCompleteness,
+          isUSProduct: offProduct.isUSProduct,
+        });
+
+        // Return the product
+        const newState: ProductLookupState = {
+          status: "found",
+          product: {
+            id: cacheResult.productId,
+            upc: offProduct.upc,
+            name: offProduct.name,
+            brand: offProduct.brand,
+            sizeText: offProduct.sizeText,
+            imageUrl: offProduct.imageUrls.front,
+            imageUrlSmall: offProduct.imageUrls.frontSmall,
+            categories: offProduct.categories,
+            isUSProduct: offProduct.isUSProduct,
+            source: "openfoodfacts",
+          },
+          requiresManualEntry: false,
+          isPending: false,
+          error: null,
+        };
+        setState(newState);
+        return newState;
+
+      } catch (error) {
+        console.error("Product lookup error:", error);
+        const newState: ProductLookupState = {
+          status: "error",
+          product: null,
+          requiresManualEntry: true,
+          isPending: false,
+          error: error instanceof Error ? error.message : "Unknown error",
+        };
+        setState(newState);
+        return newState;
+      }
+    },
+    [convex, upsertFromOFF]
+  );
+
+  /**
+   * Reset the lookup state
+   */
+  const reset = useCallback(() => {
+    setState({
+      status: "idle",
+      product: null,
+      requiresManualEntry: false,
+      isPending: false,
+      error: null,
+    });
+  }, []);
+
+  return {
+    ...state,
+    lookupProduct,
+    reset,
+  };
+}
+
+/**
+ * Hook to check if product exists in our database (real-time)
+ */
+export function useProductFromDB(upc: string | null) {
+  const result = useQuery(
+    api.products.lookupByUpc,
+    upc ? { upc } : "skip"
+  );
+  
+  return result;
+}

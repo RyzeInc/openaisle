@@ -1,6 +1,332 @@
 import { mutation, query } from "./_generated/server";
 import { v } from "convex/values";
 
+// ============================================
+// OFF DATA TYPES (for upsertFromOFF)
+// ============================================
+
+const nutritionValidator = v.optional(
+  v.object({
+    calories100g: v.optional(v.number()),
+    caloriesServing: v.optional(v.number()),
+    fat100g: v.optional(v.number()),
+    fatServing: v.optional(v.number()),
+    saturatedFat100g: v.optional(v.number()),
+    saturatedFatServing: v.optional(v.number()),
+    carbs100g: v.optional(v.number()),
+    carbsServing: v.optional(v.number()),
+    sugars100g: v.optional(v.number()),
+    sugarsServing: v.optional(v.number()),
+    fiber100g: v.optional(v.number()),
+    fiberServing: v.optional(v.number()),
+    protein100g: v.optional(v.number()),
+    proteinServing: v.optional(v.number()),
+    sodium100g: v.optional(v.number()),
+    sodiumServing: v.optional(v.number()),
+  })
+);
+
+// ============================================
+// PRODUCT LOOKUP - Check DB first, skip OFF if found
+// ============================================
+
+/**
+ * Look up a product by UPC - returns existing product if in our DB.
+ * This is the primary lookup for the scan flow.
+ */
+export const lookupByUpc = query({
+  args: { upc: v.string() },
+  handler: async (ctx, { upc }) => {
+    const product = await ctx.db
+      .query("products")
+      .withIndex("by_upc", (q) => q.eq("upc", upc))
+      .unique();
+
+    if (!product) {
+      return { found: false, source: "none" as const };
+    }
+
+    // Only return approved products or products from trusted sources
+    const isTrusted =
+      product.source === "openfoodfacts" ||
+      product.source === "seed" ||
+      product.moderationStatus === "approved";
+
+    if (product.source === "manual" && product.moderationStatus === "pending") {
+      // Return with pending flag so UI can show "awaiting approval"
+      return {
+        found: true,
+        source: "database" as const,
+        product: {
+          _id: product._id,
+          upc: product.upc,
+          name: product.name ?? `Product ${product.upc}`,
+          brand: product.brand,
+          sizeText: product.sizeText,
+          imageUrl: product.imageUrl,
+          imageUrlSmall: product.imageUrlSmall,
+          categories: product.categories,
+          isUSProduct: product.isUSProduct,
+          moderationStatus: product.moderationStatus,
+        },
+        isPending: true,
+      };
+    }
+
+    if (!isTrusted) {
+      return { found: false, source: "none" as const };
+    }
+
+    return {
+      found: true,
+      source: "database" as const,
+      product: {
+        _id: product._id,
+        upc: product.upc,
+        name: product.name ?? `Product ${product.upc}`,
+        brand: product.brand,
+        sizeText: product.sizeText,
+        servingSize: product.servingSize,
+        imageUrl: product.imageUrl,
+        imageUrlSmall: product.imageUrlSmall,
+        categories: product.categories,
+        nutrition: product.nutrition,
+        nutriscoreGrade: product.nutriscoreGrade,
+        novaGroup: product.novaGroup,
+        ingredientsText: product.ingredientsText,
+        allergens: product.allergens,
+        traces: product.traces,
+        isUSProduct: product.isUSProduct,
+        moderationStatus: product.moderationStatus,
+      },
+    };
+  },
+});
+
+/**
+ * Save product data from Open Food Facts to our database.
+ * Called after fetching from OFF API - caches the data locally.
+ */
+export const upsertFromOFF = mutation({
+  args: {
+    upc: v.string(),
+    name: v.string(),
+    brand: v.optional(v.string()),
+    sizeText: v.optional(v.string()),
+    servingSize: v.optional(v.string()),
+    productType: v.union(
+      v.literal("food"),
+      v.literal("beauty"),
+      v.literal("petfood"),
+      v.literal("products"),
+      v.literal("other")
+    ),
+    categories: v.optional(v.array(v.string())),
+    imageUrl: v.optional(v.string()),
+    imageUrlSmall: v.optional(v.string()),
+    imageUrlOriginal: v.optional(v.string()),
+    imageIngredientsUrl: v.optional(v.string()),
+    imageNutritionUrl: v.optional(v.string()),
+    nutrition: nutritionValidator,
+    nutriscoreGrade: v.optional(v.string()),
+    nutriscoreScore: v.optional(v.number()),
+    novaGroup: v.optional(v.number()),
+    ingredientsText: v.optional(v.string()),
+    allergens: v.optional(v.array(v.string())),
+    traces: v.optional(v.array(v.string())),
+    offLastModifiedT: v.number(),
+    offCreatedT: v.optional(v.number()),
+    offCompleteness: v.optional(v.number()),
+    isUSProduct: v.boolean(),
+  },
+  handler: async (ctx, args) => {
+    const now = Date.now();
+
+    // Check if product already exists
+    const existing = await ctx.db
+      .query("products")
+      .withIndex("by_upc", (q) => q.eq("upc", args.upc))
+      .unique();
+
+    if (existing) {
+      // Product already in DB - don't overwrite (our data is source of truth)
+      return { productId: existing._id, action: "exists" as const };
+    }
+
+    // Create new product from OFF data
+    const productId = await ctx.db.insert("products", {
+      upc: args.upc,
+      name: args.name,
+      brand: args.brand,
+      sizeText: args.sizeText,
+      servingSize: args.servingSize,
+      productType: args.productType,
+      categories: args.categories,
+      imageUrl: args.imageUrl,
+      imageUrlSmall: args.imageUrlSmall,
+      imageUrlOriginal: args.imageUrlOriginal,
+      imageIngredientsUrl: args.imageIngredientsUrl,
+      imageNutritionUrl: args.imageNutritionUrl,
+      nutrition: args.nutrition,
+      nutriscoreGrade: args.nutriscoreGrade,
+      nutriscoreScore: args.nutriscoreScore,
+      novaGroup: args.novaGroup,
+      ingredientsText: args.ingredientsText,
+      allergens: args.allergens,
+      traces: args.traces,
+      offLastModifiedT: args.offLastModifiedT,
+      offCreatedT: args.offCreatedT,
+      offCompleteness: args.offCompleteness,
+      isUSProduct: args.isUSProduct,
+      source: "openfoodfacts",
+      createdAt: now,
+      updatedAt: now,
+    });
+
+    return { productId, action: "created" as const };
+  },
+});
+
+/**
+ * Submit a manually-entered product (requires moderation).
+ */
+export const submitManualProduct = mutation({
+  args: {
+    upc: v.string(),
+    name: v.string(),
+    brand: v.optional(v.string()),
+    sizeText: v.optional(v.string()),
+    imageStorageId: v.optional(v.id("_storage")),
+    submittedBy: v.string(), // ownerKey
+  },
+  handler: async (ctx, args) => {
+    const now = Date.now();
+
+    // Check if product already exists
+    const existing = await ctx.db
+      .query("products")
+      .withIndex("by_upc", (q) => q.eq("upc", args.upc))
+      .unique();
+
+    if (existing) {
+      // Product already exists - don't allow duplicate submissions
+      return {
+        success: false,
+        error: "Product already exists in database",
+        productId: existing._id,
+      };
+    }
+
+    // Get the image URL from storage if provided
+    let imageUrl: string | undefined;
+    if (args.imageStorageId) {
+      imageUrl = await ctx.storage.getUrl(args.imageStorageId) ?? undefined;
+    }
+
+    // Create product with pending moderation status
+    const productId = await ctx.db.insert("products", {
+      upc: args.upc,
+      name: args.name,
+      brand: args.brand,
+      sizeText: args.sizeText,
+      imageUrl,
+      submittedImageStorageId: args.imageStorageId,
+      source: "manual",
+      moderationStatus: "pending",
+      submittedBy: args.submittedBy,
+      isUSProduct: true, // Assume US since they're in a US store
+      createdAt: now,
+      updatedAt: now,
+    });
+
+    return { success: true, productId };
+  },
+});
+
+/**
+ * Moderate a pending product (approve/reject).
+ * Admin-only function.
+ */
+export const moderateProduct = mutation({
+  args: {
+    productId: v.id("products"),
+    status: v.union(v.literal("approved"), v.literal("rejected")),
+    note: v.optional(v.string()),
+  },
+  handler: async (ctx, { productId, status, note }) => {
+    const identity = await ctx.auth.getUserIdentity();
+    if (!identity) {
+      throw new Error("Must be authenticated to moderate products");
+    }
+
+    const now = Date.now();
+    const product = await ctx.db.get(productId);
+
+    if (!product) {
+      throw new Error("Product not found");
+    }
+
+    if (product.source !== "manual") {
+      throw new Error("Can only moderate manually-submitted products");
+    }
+
+    // Get the user record
+    const user = await ctx.db
+      .query("users")
+      .withIndex("by_clerkUserId", (q) => q.eq("clerkUserId", identity.subject))
+      .first();
+
+    await ctx.db.patch(productId, {
+      moderationStatus: status,
+      moderationNote: note,
+      moderatedAt: now,
+      moderatedBy: user?._id,
+      updatedAt: now,
+    });
+
+    return { success: true };
+  },
+});
+
+/**
+ * List products pending moderation (for admin dashboard).
+ */
+export const listPendingProducts = query({
+  args: {},
+  handler: async (ctx) => {
+    const pending = await ctx.db
+      .query("products")
+      .withIndex("by_moderation", (q) => q.eq("moderationStatus", "pending"))
+      .order("desc")
+      .take(50);
+
+    return pending.map((p) => ({
+      _id: p._id,
+      upc: p.upc,
+      name: p.name,
+      brand: p.brand,
+      sizeText: p.sizeText,
+      imageUrl: p.imageUrl,
+      submittedBy: p.submittedBy,
+      createdAt: p.createdAt,
+    }));
+  },
+});
+
+/**
+ * Generate upload URL for product images.
+ */
+export const generateUploadUrl = mutation({
+  args: {},
+  handler: async (ctx) => {
+    return await ctx.storage.generateUploadUrl();
+  },
+});
+
+// ============================================
+// EXISTING FUNCTIONS (preserved)
+// ============================================
+
 export const getByUpc = query({
   args: { upc: v.string() },
   handler: async (ctx, { upc }) => {

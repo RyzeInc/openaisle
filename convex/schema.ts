@@ -113,15 +113,97 @@ const schema = defineSchema({
     name: v.optional(v.string()),
     brand: v.optional(v.string()),
     sizeText: v.optional(v.string()),
+    servingSize: v.optional(v.string()),
+
+    // Product Type / Department (maps to OFF databases)
+    // - food: Open Food Facts (food products)
+    // - beauty: Open Beauty Facts (cosmetics, personal care)
+    // - petfood: Open Pet Food Facts (pet food, treats)
+    // - products: Open Products Facts (household, cleaning, etc.)
+    // - other: Uncategorized or manual entries
+    productType: v.optional(
+      v.union(
+        v.literal("food"),
+        v.literal("beauty"),
+        v.literal("petfood"),
+        v.literal("products"),
+        v.literal("other")
+      )
+    ),
+
+    // Categories within the productType (EN-only from OFF taxonomy)
+    // e.g., ["en:beverages", "en:sodas", "en:colas"] for food
+    // e.g., ["en:shampoos", "en:hair-care"] for beauty
+    categories: v.optional(v.array(v.string())),
+
     // Open Food Facts integration fields
-    imageUrl: v.optional(v.string()),
+    // Images - stored locally after fetching from OFF
+    imageUrl: v.optional(v.string()), // Primary product image (our storage)
+    imageUrlSmall: v.optional(v.string()), // Thumbnail version
+    imageUrlOriginal: v.optional(v.string()), // Original OFF URL (for re-fetch if needed)
+    imageIngredientsUrl: v.optional(v.string()),
+    imageNutritionUrl: v.optional(v.string()),
+
+    // Nutrition data (stored as JSON object)
+    nutrition: v.optional(
+      v.object({
+        calories100g: v.optional(v.number()),
+        caloriesServing: v.optional(v.number()),
+        fat100g: v.optional(v.number()),
+        fatServing: v.optional(v.number()),
+        saturatedFat100g: v.optional(v.number()),
+        saturatedFatServing: v.optional(v.number()),
+        carbs100g: v.optional(v.number()),
+        carbsServing: v.optional(v.number()),
+        sugars100g: v.optional(v.number()),
+        sugarsServing: v.optional(v.number()),
+        fiber100g: v.optional(v.number()),
+        fiberServing: v.optional(v.number()),
+        protein100g: v.optional(v.number()),
+        proteinServing: v.optional(v.number()),
+        sodium100g: v.optional(v.number()),
+        sodiumServing: v.optional(v.number()),
+      })
+    ),
+    nutriscoreGrade: v.optional(v.string()), // "a", "b", "c", "d", "e"
+    nutriscoreScore: v.optional(v.number()),
+    novaGroup: v.optional(v.number()), // 1-4 (food processing level)
+
+    // Ingredients & allergens
+    ingredientsText: v.optional(v.string()),
+    allergens: v.optional(v.array(v.string())),
+    traces: v.optional(v.array(v.string())),
+
+    // OFF metadata
     offLastModifiedT: v.optional(v.number()), // OFF last_modified_t (ms)
+    offCreatedT: v.optional(v.number()),
+    offCompleteness: v.optional(v.number()), // 0-1 score
+
+    // Location/availability
+    isUSProduct: v.optional(v.boolean()),
+
+    // Data source tracking
     source: v.optional(
       v.union(v.literal("openfoodfacts"), v.literal("manual"), v.literal("seed"))
     ),
+
+    // Moderation for user-submitted products
+    moderationStatus: v.optional(
+      v.union(v.literal("pending"), v.literal("approved"), v.literal("rejected"))
+    ),
+    moderationNote: v.optional(v.string()),
+    moderatedAt: v.optional(v.number()),
+    moderatedBy: v.optional(v.id("users")),
+
+    // Submission tracking for manual entries
+    submittedBy: v.optional(v.string()), // ownerKey of submitter
+    submittedImageStorageId: v.optional(v.id("_storage")), // Convex storage ID for uploaded image
+
     createdAt: v.number(),
     updatedAt: v.number(),
-  }).index("by_upc", ["upc"]),
+  })
+    .index("by_upc", ["upc"])
+    .index("by_moderation", ["moderationStatus"]),
 
   // Canonical concept for swap/equivalence ("Whole milk 1 gal", "Gala apples", etc.)
   catalogItems: defineTable({
