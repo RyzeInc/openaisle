@@ -17,18 +17,19 @@ import { NextRequest, NextResponse } from "next/server";
  * for maximum coverage, but filters to US products only.
  */
 
-// All Open Food Facts databases
+// All Open Food Facts databases - using WORLD endpoints for maximum coverage
+// The US-specific endpoints (us.openfoodfacts.org) have much smaller datasets
 const OFF_DATABASES = {
-  food: "https://us.openfoodfacts.org/api/v2",       // US Open Food Facts
-  beauty: "https://us.openbeautyfacts.org/api/v2",   // US Open Beauty Facts
-  petfood: "https://us.openpetfoodfacts.org/api/v2", // US Open Pet Food Facts
-  products: "https://us.openproductsfacts.org/api/v2", // US Open Products Facts
+  food: "https://world.openfoodfacts.org/api/v2",       // World Open Food Facts
+  beauty: "https://world.openbeautyfacts.org/api/v2",   // World Open Beauty Facts
+  petfood: "https://world.openpetfoodfacts.org/api/v2", // World Open Pet Food Facts
+  products: "https://world.openproductsfacts.org/api/v2", // World Open Products Facts
 } as const;
 
 type ProductType = keyof typeof OFF_DATABASES | "other";
 
 const USER_AGENT = "OpenAisle - Web - Version 1.0 - https://openaisle.app - dylan@ryzenexus.com";
-const TIMEOUT_MS = 2500; // Slightly reduced for parallel requests
+const TIMEOUT_MS = 5000; // 5 seconds for world endpoints
 
 interface OFFApiResponse {
   code: string;
@@ -101,8 +102,11 @@ async function fetchFromDatabase(
   productType: ProductType,
   signal: AbortSignal
 ): Promise<{ productType: ProductType; data: OFFApiResponse | null }> {
+  const url = `${baseUrl}/product/${barcode}.json`;
   try {
-    const response = await fetch(`${baseUrl}/product/${barcode}.json`, {
+    console.log(`[OFF API] Fetching from ${productType}: ${url}`);
+    
+    const response = await fetch(url, {
       method: "GET",
       headers: {
         "User-Agent": USER_AGENT,
@@ -111,18 +115,25 @@ async function fetchFromDatabase(
       signal,
     });
 
+    console.log(`[OFF API] ${productType} response status: ${response.status}`);
+
     if (!response.ok) {
+      console.log(`[OFF API] ${productType} HTTP error: ${response.status}`);
       return { productType, data: null };
     }
 
     const data: OFFApiResponse = await response.json();
     
+    console.log(`[OFF API] ${productType} API status: ${data.status}, has product: ${!!data.product}`);
+    
     if (data.status !== 1 || !data.product) {
       return { productType, data: null };
     }
 
+    console.log(`[OFF API] ${productType} FOUND product: ${data.product.product_name || data.product.code}`);
     return { productType, data };
-  } catch {
+  } catch (err) {
+    console.error(`[OFF API] ${productType} fetch error:`, err);
     return { productType, data: null };
   }
 }
