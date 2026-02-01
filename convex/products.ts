@@ -707,3 +707,84 @@ export const seedProducts = mutation({
     };
   },
 });
+
+/**
+ * Clears all seed data from the database.
+ * Removes products with source="seed" and their associated storeProducts.
+ */
+export const clearSeedData = mutation({
+  args: {},
+  handler: async (ctx) => {
+    let productsDeleted = 0;
+    let storeProductsDeleted = 0;
+
+    // Find all seed products
+    const seedProducts = await ctx.db
+      .query("products")
+      .filter((q) => q.eq(q.field("source"), "seed"))
+      .collect();
+
+    // Delete associated storeProducts first
+    for (const product of seedProducts) {
+      const storeProducts = await ctx.db
+        .query("storeProducts")
+        .withIndex("by_product", (q) => q.eq("productId", product._id))
+        .collect();
+      
+      for (const sp of storeProducts) {
+        await ctx.db.delete(sp._id);
+        storeProductsDeleted++;
+      }
+    }
+
+    // Delete the seed products
+    for (const product of seedProducts) {
+      await ctx.db.delete(product._id);
+      productsDeleted++;
+    }
+
+    return {
+      ok: true,
+      productsDeleted,
+      storeProductsDeleted,
+      message: `Deleted ${productsDeleted} seed products and ${storeProductsDeleted} store products`,
+    };
+  },
+});
+
+/**
+ * Clears ALL product data from the database for a fresh start.
+ * Use with caution - this deletes everything!
+ */
+export const clearAllProducts = mutation({
+  args: { confirmDelete: v.literal("DELETE_ALL_PRODUCTS") },
+  handler: async (ctx, { confirmDelete }) => {
+    if (confirmDelete !== "DELETE_ALL_PRODUCTS") {
+      throw new Error("Must confirm deletion with 'DELETE_ALL_PRODUCTS'");
+    }
+
+    let productsDeleted = 0;
+    let storeProductsDeleted = 0;
+
+    // Delete all storeProducts first
+    const allStoreProducts = await ctx.db.query("storeProducts").collect();
+    for (const sp of allStoreProducts) {
+      await ctx.db.delete(sp._id);
+      storeProductsDeleted++;
+    }
+
+    // Delete all products
+    const allProducts = await ctx.db.query("products").collect();
+    for (const product of allProducts) {
+      await ctx.db.delete(product._id);
+      productsDeleted++;
+    }
+
+    return {
+      ok: true,
+      productsDeleted,
+      storeProductsDeleted,
+      message: `Deleted ALL ${productsDeleted} products and ${storeProductsDeleted} store products`,
+    };
+  },
+});

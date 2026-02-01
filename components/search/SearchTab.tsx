@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useState, useCallback } from "react";
+import { useEffect, useMemo, useState, useCallback, useRef } from "react";
 import { Authenticated, Unauthenticated, AuthLoading, useQuery, useMutation } from "convex/react";
 import { api } from "@/convex/_generated/api";
 import type { Id } from "@/convex/_generated/dataModel";
@@ -21,6 +21,25 @@ import { ErrorBoundary } from "@/components/ui/error";
 import { VoiceInputOverlay } from "@/components/ui/voice-input";
 import { FilterDrawer, FilterTrigger, FilterSection, CheckboxFilter } from "@/components/ui/filter-drawer";
 import { EmptySearchIllustration, SearchPromptIllustration } from "@/components/ui/illustrations";
+import { Barcode } from "lucide-react";
+
+// OFF search result type
+interface OFFSearchProduct {
+  code: string;
+  product_name?: string;
+  product_name_en?: string;
+  brands?: string;
+  quantity?: string;
+  image_front_small_url?: string;
+  image_front_thumb_url?: string;
+  categories_tags?: string[];
+}
+
+interface OFFSearchResponse {
+  success: boolean;
+  count: number;
+  products: OFFSearchProduct[];
+}
 
 type SortOption = "relevance" | "price_asc" | "price_desc";
 
@@ -166,6 +185,11 @@ function SearchContent() {
 
   const { recentSearches, addRecentSearch, clearRecentSearches } = useRecentSearches();
   const { getQuantity, setQuantity } = useBasketState(ownerKey);
+  
+  // OFF discovery search state
+  const [offResults, setOffResults] = useState<OFFSearchProduct[]>([]);
+  const [offSearching, setOffSearching] = useState(false);
+  const offAbortRef = useRef<AbortController | null>(null);
 
   // Debounce search query
   useEffect(() => {
@@ -179,13 +203,95 @@ function SearchContent() {
     return () => window.clearTimeout(timer);
   }, [query, addRecentSearch]);
 
-  // Search query
+  // Search query - local store products
   const rawResults = useQuery(api.products.searchStoreProducts, {
     query: debouncedQuery,
     storeId: storeId ?? undefined,
     brand,
     limit: 50,
   });
+  
+  // Detect if query looks like a barcode (8-14 digits)
+  const isBarcode = (q: string) => /^\d{8,14}$/.test(q.trim());
+  
+  // OFF discovery search - triggers when local results are empty
+  useEffect(() => {
+    // Cancel previous search
+    if (offAbortRef.current) {
+      offAbortRef.current.abort();
+    }
+    
+    // Clear OFF results if no query
+    if (!debouncedQuery) {
+      setOffResults([]);
+      setOffSearching(false);
+      return;
+    }
+    
+    // Only search OFF if local results are loaded and empty
+    if (rawResults === undefined) return; // Still loading local
+    if (rawResults.length > 0) {
+      setOffResults([]); // Clear OFF results when we have local
+      return;
+    }
+    
+    // Search OFF API - use different endpoint for barcodes vs text search
+    const controller = new AbortController();
+    offAbortRef.current = controller;
+    setOffSearching(true);
+    
+    const queryIsBarcode = isBarcode(debouncedQuery);
+    
+    // For barcodes, use the product lookup API directly
+    // For text, use the search API
+    const fetchUrl = queryIsBarcode
+      ? `/api/products/${debouncedQuery}`  // Direct barcode lookup
+      : `/api/search?search_terms=${encodeURIComponent(debouncedQuery)}&page_size=20`;
+    
+    fetch(fetchUrl, { signal: controller.signal })
+      .then(res => res.json())
+      .then((data) => {
+        if (queryIsBarcode) {
+          // Barcode lookup returns single product in different format
+          if (data.found && data.product) {
+            // Convert to the same format as search results
+            const product: OFFSearchProduct = {
+              code: data.product.upc,
+              product_name: data.product.name,
+              brands: data.product.brand,
+              quantity: data.product.sizeText,
+              image_front_small_url: data.product.imageUrls?.frontSmall,
+              image_front_thumb_url: data.product.imageUrls?.frontThumb,
+              categories_tags: data.product.categories?.map((c: string) => `en:${c}`),
+            };
+            setOffResults([product]);
+          } else {
+            setOffResults([]);
+          }
+        } else {
+          // Text search returns array
+          const searchData = data as OFFSearchResponse;
+          if (searchData.success && searchData.products) {
+            setOffResults(searchData.products);
+          } else {
+            setOffResults([]);
+          }
+        }
+      })
+      .catch(err => {
+        if (err.name !== 'AbortError') {
+          console.error('[SearchTab] OFF search error:', err);
+          setOffResults([]);
+        }
+      })
+      .finally(() => {
+        setOffSearching(false);
+      });
+    
+    return () => {
+      controller.abort();
+    };
+  }, [debouncedQuery, rawResults]);
 
   // Transform and sort results
   const results = useMemo(() => {
@@ -345,6 +451,8 @@ function SearchContent() {
   const isLoading = rawResults === undefined;
   const hasResults = results && results.length > 0;
   const hasQuery = debouncedQuery.length > 0;
+  const hasOffResults = offResults.length > 0;
+  const showOffResults = !isLoading && !hasResults && hasQuery && (hasOffResults || offSearching);
 
   return (
     <main className="min-h-dvh bg-[#F4EFE6] text-zinc-950 pb-28">
@@ -404,9 +512,13 @@ function SearchContent() {
                 ? "Searching..."
                 : hasResults
                   ? `${results.length} result${results.length === 1 ? "" : "s"}`
-                  : hasQuery
-                    ? "No results found"
-                    : "Start typing to search"}
+                  : showOffResults
+                    ? offSearching 
+                      ? "Searching product database..." 
+                      : `${offResults.length} product${offResults.length === 1 ? "" : "s"} found - scan to add prices`
+                    : hasQuery
+                      ? "No results found"
+                      : "Start typing to search"}
             </p>
 
             {/* Brand filter dropdown (when brands available) */}
@@ -433,9 +545,75 @@ function SearchContent() {
               ))}
             </SearchResultList>
           )}
+          
+          {/* OFF Searching State */}
+          {!isLoading && !hasResults && hasQuery && offSearching && (
+            <SearchResultList>
+              {Array.from({ length: 3 }).map((_, i) => (
+                <SkeletonSearchRow key={i} />
+              ))}
+            </SearchResultList>
+          )}
+          
+          {/* OFF Discovery Results - products found in Open Food Facts */}
+          {showOffResults && !offSearching && hasOffResults && (
+            <div className="space-y-3">
+              <div className="bg-amber-50 border border-amber-200 rounded-xl p-3 text-sm">
+                <p className="text-amber-800 font-medium">📦 Products found in Open Food Facts</p>
+                <p className="text-amber-600 text-xs mt-1">
+                  These products don&apos;t have prices at your selected store yet. Scan them in-store to add prices!
+                </p>
+              </div>
+              
+              <div className="space-y-2">
+                {offResults.map((product) => (
+                  <div 
+                    key={product.code}
+                    className="bg-white rounded-xl border border-zinc-200 p-3 flex items-center gap-3"
+                  >
+                    {/* Product Image */}
+                    {product.image_front_small_url ? (
+                      <img
+                        src={product.image_front_small_url}
+                        alt=""
+                        className="w-14 h-14 object-contain rounded-lg bg-zinc-50"
+                      />
+                    ) : (
+                      <div className="w-14 h-14 rounded-lg bg-zinc-100 flex items-center justify-center">
+                        <Barcode className="w-6 h-6 text-zinc-400" />
+                      </div>
+                    )}
+                    
+                    {/* Product Info */}
+                    <div className="flex-1 min-w-0">
+                      <p className="font-medium text-sm text-zinc-900 truncate">
+                        {product.product_name || product.product_name_en || "Unknown Product"}
+                      </p>
+                      {product.brands && (
+                        <p className="text-xs text-zinc-500 truncate">{product.brands}</p>
+                      )}
+                      {product.quantity && (
+                        <p className="text-xs text-zinc-400">{product.quantity}</p>
+                      )}
+                      <p className="text-xs text-zinc-400 font-mono mt-0.5">{product.code}</p>
+                    </div>
+                    
+                    {/* Scan prompt */}
+                    <button
+                      onClick={() => router.push("/scan")}
+                      className="flex items-center gap-1 text-xs text-emerald-600 hover:text-emerald-700 font-medium px-2 py-1 rounded-lg hover:bg-emerald-50 transition-colors"
+                    >
+                      <Barcode className="w-4 h-4" />
+                      Scan
+                    </button>
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
 
-          {/* Empty State */}
-          {!isLoading && !hasResults && hasQuery && (
+          {/* Empty State - no local AND no OFF results */}
+          {!isLoading && !hasResults && hasQuery && !showOffResults && (
             <div className="text-center py-12">
               <div className="flex justify-center mb-4">
                 <EmptySearchIllustration />
