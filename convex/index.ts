@@ -10,6 +10,9 @@ export * as products from "./products.js";
 export * as scans from "./scans.js";
 export * as baskets from "./baskets.js";
 
+// Open Food Facts API actions
+export * as offApi from "./offApi.js";
+
 // achievements & gamification
 export * as achievements from "./achievements.js";
 

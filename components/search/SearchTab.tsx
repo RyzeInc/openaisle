@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useMemo, useState, useCallback, useRef } from "react";
-import { Authenticated, Unauthenticated, AuthLoading, useQuery, useMutation } from "convex/react";
+import { Authenticated, Unauthenticated, AuthLoading, useQuery, useMutation, useAction } from "convex/react";
 import { api } from "@/convex/_generated/api";
 import type { Id } from "@/convex/_generated/dataModel";
 import { useLocalStoreIds } from "@/lib/useLocalStoreIds";
@@ -23,7 +23,7 @@ import { FilterDrawer, FilterTrigger, FilterSection, CheckboxFilter } from "@/co
 import { EmptySearchIllustration, SearchPromptIllustration } from "@/components/ui/illustrations";
 import { Barcode } from "lucide-react";
 
-// OFF search result type
+// OFF search result type (matches what Convex action returns)
 interface OFFSearchProduct {
   code: string;
   product_name?: string;
@@ -33,12 +33,6 @@ interface OFFSearchProduct {
   image_front_small_url?: string;
   image_front_thumb_url?: string;
   categories_tags?: string[];
-}
-
-interface OFFSearchResponse {
-  success: boolean;
-  count: number;
-  products: OFFSearchProduct[];
 }
 
 type SortOption = "relevance" | "price_asc" | "price_desc";
@@ -186,10 +180,11 @@ function SearchContent() {
   const { recentSearches, addRecentSearch, clearRecentSearches } = useRecentSearches();
   const { getQuantity, setQuantity } = useBasketState(ownerKey);
   
-  // OFF discovery search state
+  // OFF discovery search - uses Convex action (runs on Convex servers)
+  const searchProductsAction = useAction(api.offApi.searchProducts);
   const [offResults, setOffResults] = useState<OFFSearchProduct[]>([]);
   const [offSearching, setOffSearching] = useState(false);
-  const offAbortRef = useRef<AbortController | null>(null);
+  const offSearchIdRef = useRef(0); // Track search ID to avoid race conditions
 
   // Debounce search query
   useEffect(() => {
@@ -215,12 +210,8 @@ function SearchContent() {
   const isBarcode = (q: string) => /^\d{8,14}$/.test(q.trim());
   
   // OFF discovery search - triggers when local results are empty
+  // Uses Convex action so it works from anywhere (phone, desktop, etc.)
   useEffect(() => {
-    // Cancel previous search
-    if (offAbortRef.current) {
-      offAbortRef.current.abort();
-    }
-    
     // Clear OFF results if no query
     if (!debouncedQuery) {
       setOffResults([]);
@@ -235,63 +226,34 @@ function SearchContent() {
       return;
     }
     
-    // Search OFF API - use different endpoint for barcodes vs text search
-    const controller = new AbortController();
-    offAbortRef.current = controller;
+    // Track this search to avoid race conditions
+    const searchId = ++offSearchIdRef.current;
     setOffSearching(true);
     
-    const queryIsBarcode = isBarcode(debouncedQuery);
-    
-    // For barcodes, use the product lookup API directly
-    // For text, use the search API
-    const fetchUrl = queryIsBarcode
-      ? `/api/products/${debouncedQuery}`  // Direct barcode lookup
-      : `/api/search?search_terms=${encodeURIComponent(debouncedQuery)}&page_size=20`;
-    
-    fetch(fetchUrl, { signal: controller.signal })
-      .then(res => res.json())
+    // Use Convex action - runs on Convex servers, not local machine
+    searchProductsAction({ query: debouncedQuery, pageSize: 20 })
       .then((data) => {
-        if (queryIsBarcode) {
-          // Barcode lookup returns single product in different format
-          if (data.found && data.product) {
-            // Convert to the same format as search results
-            const product: OFFSearchProduct = {
-              code: data.product.upc,
-              product_name: data.product.name,
-              brands: data.product.brand,
-              quantity: data.product.sizeText,
-              image_front_small_url: data.product.imageUrls?.frontSmall,
-              image_front_thumb_url: data.product.imageUrls?.frontThumb,
-              categories_tags: data.product.categories?.map((c: string) => `en:${c}`),
-            };
-            setOffResults([product]);
-          } else {
-            setOffResults([]);
-          }
+        // Only update if this is still the current search
+        if (searchId !== offSearchIdRef.current) return;
+        
+        if (data.success && data.products) {
+          // For barcode searches, the action handles both barcode and text
+          setOffResults(data.products as OFFSearchProduct[]);
         } else {
-          // Text search returns array
-          const searchData = data as OFFSearchResponse;
-          if (searchData.success && searchData.products) {
-            setOffResults(searchData.products);
-          } else {
-            setOffResults([]);
-          }
-        }
-      })
-      .catch(err => {
-        if (err.name !== 'AbortError') {
-          console.error('[SearchTab] OFF search error:', err);
           setOffResults([]);
         }
       })
+      .catch(err => {
+        if (searchId !== offSearchIdRef.current) return;
+        console.error('[SearchTab] OFF search error:', err);
+        setOffResults([]);
+      })
       .finally(() => {
-        setOffSearching(false);
+        if (searchId === offSearchIdRef.current) {
+          setOffSearching(false);
+        }
       });
-    
-    return () => {
-      controller.abort();
-    };
-  }, [debouncedQuery, rawResults]);
+  }, [debouncedQuery, rawResults, searchProductsAction]);
 
   // Transform and sort results
   const results = useMemo(() => {

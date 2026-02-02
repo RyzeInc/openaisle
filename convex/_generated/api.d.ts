@@ -14,6 +14,7 @@ import type * as debug from "../debug.js";
 import type * as index from "../index.js";
 import type * as items from "../items.js";
 import type * as messages from "../messages.js";
+import type * as offApi from "../offApi.js";
 import type * as posts from "../posts.js";
 import type * as products from "../products.js";
 import type * as scans from "../scans.js";
@@ -34,6 +35,7 @@ declare const fullApi: ApiFromModules<{
   index: typeof index;
   items: typeof items;
   messages: typeof messages;
+  offApi: typeof offApi;
   posts: typeof posts;
   products: typeof products;
   scans: typeof scans;

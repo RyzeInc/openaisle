@@ -3,13 +3,13 @@
  * 
  * Handles the flow of:
  * 1. Check our DB first (if product exists, skip OFF)
- * 2. If not found in DB, fetch from Open Food Facts
+ * 2. If not found in DB, fetch from Open Food Facts via Convex action
  * 3. Cache OFF data in our DB
  * 4. Return product data or "not found" state
  */
 
 import { useState, useCallback } from "react";
-import { useMutation, useQuery, useConvex } from "convex/react";
+import { useMutation, useConvex, useAction, useQuery } from "convex/react";
 import { api } from "@/convex/_generated/api";
 
 // ============================================
@@ -107,10 +107,11 @@ export function useProductLookup() {
 
   const convex = useConvex();
   const upsertFromOFF = useMutation(api.products.upsertFromOFF);
+  const lookupBarcodeAction = useAction(api.offApi.lookupBarcode);
 
   /**
    * Look up a product by barcode.
-   * First checks our DB, then falls back to Open Food Facts.
+   * First checks our DB, then falls back to Open Food Facts via Convex action.
    */
   const lookupProduct = useCallback(
     async (barcode: string): Promise<ProductLookupState> => {
@@ -154,21 +155,20 @@ export function useProductLookup() {
           return newState;
         }
 
-        // Step 2: Not in our DB - fetch from Open Food Facts API (server-side proxy)
-        console.log(`[ProductLookup] Fetching from OFF API: /api/products/${barcode}`);
-        const offResponse = await fetch(`/api/products/${barcode}`);
-        console.log(`[ProductLookup] OFF API response status: ${offResponse.status}`);
-        const offData: OFFApiResponse = await offResponse.json();
+        // Step 2: Not in our DB - fetch from Open Food Facts via Convex action
+        // This runs on Convex servers, not the client or Next.js server
+        console.log(`[ProductLookup] Fetching from OFF API via Convex action`);
+        const offData = await lookupBarcodeAction({ barcode });
         console.log(`[ProductLookup] OFF API data:`, offData);
 
-        if (!offResponse.ok || offData.error) {
+        if (offData.error) {
           // API error or timeout - still return not found to allow manual entry
           const newState: ProductLookupState = {
             status: "not_found",
             product: null,
             requiresManualEntry: true,
             isPending: false,
-            error: offData.error || null,
+            error: offData.error,
           };
           setState(newState);
           return newState;
@@ -251,7 +251,7 @@ export function useProductLookup() {
         return newState;
       }
     },
-    [convex, upsertFromOFF]
+    [convex, upsertFromOFF, lookupBarcodeAction]
   );
 
   /**
