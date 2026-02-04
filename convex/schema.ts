@@ -431,6 +431,35 @@ const schema = defineSchema({
   })
     .index("by_basket", ["basketId"])
     .index("by_basket_product", ["basketId", "productId"]),
+
+  // ---- Training data collection (for model improvement) ----
+  trainingScans: defineTable({
+    // Raw image data
+    imageBase64: v.string(),  // base64 encoded image
+    imageHash: v.string(),     // hash to deduplicate exact same images
+    
+    // Model's detection
+    detectedPrice: v.optional(v.number()),
+    detectedConfidence: v.optional(v.number()),
+    
+    // User's correction (if model was wrong)
+    correctedPrice: v.optional(v.number()),
+    userCorrected: v.boolean(),  // true if user corrected the model
+    
+    // Context
+    storeId: v.optional(v.string()),
+    barcode: v.optional(v.string()),
+    modelVersion: v.string(),  // which model version made the prediction
+    
+    // Status
+    timestamp: v.number(),
+    usedForTraining: v.boolean(),  // has this been used in a training run yet?
+    trainingRunId: v.optional(v.string()),  // ID of the training run that used this
+  })
+    .index("by_userCorrected", ["userCorrected"])
+    .index("by_usedForTraining", ["usedForTraining"])
+    .index("by_timestamp", ["timestamp"])
+    .index("by_imageHash", ["imageHash"]),
 });
 
 export default schema;

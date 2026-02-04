@@ -1,6 +1,7 @@
 "use client";
 
 import * as React from "react";
+import Image from "next/image";
 import { cn } from "@/lib/utils";
 import { useMutation } from "convex/react";
 import { api } from "@/convex/_generated/api";
@@ -307,9 +308,11 @@ export function ManualProductEntry({
             
             {imagePreview ? (
               <div className="relative">
-                <img
+                <Image
                   src={imagePreview}
                   alt="Product preview"
+                  width={400}
+                  height={300}
                   className="w-full h-48 object-contain bg-white rounded-2xl border"
                 />
                 <button

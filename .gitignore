@@ -12,6 +12,7 @@
 
 # testing
 /coverage
+/ml-pipeline
 
 # next.js
 /.next/

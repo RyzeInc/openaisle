@@ -9,6 +9,7 @@
  */
 
 import type * as achievements from "../achievements.js";
+import type * as adminQueries from "../adminQueries.js";
 import type * as baskets from "../baskets.js";
 import type * as debug from "../debug.js";
 import type * as index from "../index.js";
@@ -19,6 +20,8 @@ import type * as posts from "../posts.js";
 import type * as products from "../products.js";
 import type * as scans from "../scans.js";
 import type * as stores from "../stores.js";
+import type * as training from "../training.js";
+import type * as trainingQueries from "../trainingQueries.js";
 import type * as usernames from "../usernames.js";
 import type * as users from "../users.js";
 
@@ -30,6 +33,7 @@ import type {
 
 declare const fullApi: ApiFromModules<{
   achievements: typeof achievements;
+  adminQueries: typeof adminQueries;
   baskets: typeof baskets;
   debug: typeof debug;
   index: typeof index;
@@ -40,6 +44,8 @@ declare const fullApi: ApiFromModules<{
   products: typeof products;
   scans: typeof scans;
   stores: typeof stores;
+  training: typeof training;
+  trainingQueries: typeof trainingQueries;
   usernames: typeof usernames;
   users: typeof users;
 }>;

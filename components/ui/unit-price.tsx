@@ -40,6 +40,7 @@ const unitLabels: Record<UnitType, string> = {
   each: "ea",
 };
 
+// eslint-disable-next-line @typescript-eslint/no-unused-vars
 const _standardUnits: Record<UnitType, { target: UnitType; factor: number } | null> = {
   oz: { target: "lb", factor: 16 },
   g: { target: "kg", factor: 1000 },

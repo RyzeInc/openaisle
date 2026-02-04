@@ -1,0 +1,174 @@
+/**
+ * lib/training/recordTrainingData.ts
+ * 
+ * Integration point: Records training data when user confirms/corrects scan
+ * Called after successful price save with information about what model detected vs user correction
+ * 
+ * Supports dev (ngrok) and production environments
+ */
+
+import { InferredPriceData } from "@/lib/priceBasisInference";
+
+/**
+ * Get the API base URL for training endpoints
+ * Supports:
+ * - Browser (same origin)
+ * - Native app with ngrok tunneling
+ * - Production deployment
+ */
+function getTrainingApiBaseUrl(): string {
+  // Check for ngrok tunnel in env (set via .env.local)
+  const ngrokUrl = process.env.NEXT_PUBLIC_NGROK_URL;
+  if (ngrokUrl) {
+    return ngrokUrl;
+  }
+
+  // Check for custom training API URL
+  const customUrl = process.env.NEXT_PUBLIC_TRAINING_API_URL;
+  if (customUrl) {
+    return customUrl;
+  }
+
+  // Default: same origin (works in browser)
+  return typeof window !== "undefined" ? window.location.origin : "";
+}
+
+interface TrainingScanRecord {
+  imageBase64: string;
+  detectedPrice?: number;
+  detectedConfidence?: number;
+  correctedPrice?: number;
+  userCorrected: boolean;
+  storeId?: string;
+  barcode?: string;
+  modelVersion: string;
+}
+
+/**
+ * Convert canvas/video frame to base64
+ * Used to capture the image that was scanned
+ */
+export function canvasToBase64(canvas: HTMLCanvasElement): string {
+  return canvas.toDataURL("image/jpeg", 0.7).split(",")[1] || "";
+}
+
+/**
+ * Record a training scan to Convex
+ * Called after user confirms or corrects a price
+ */
+export async function recordTrainingData(record: TrainingScanRecord): Promise<boolean> {
+  const IS_DEV = process.env.NODE_ENV === "development";
+  
+  if (IS_DEV) {
+    console.log("[Training] Recording training data...", {
+      hasImage: !!record.imageBase64,
+      imageSize: record.imageBase64?.length ?? 0,
+      detectedPrice: record.detectedPrice,
+      correctedPrice: record.correctedPrice,
+      userCorrected: record.userCorrected,
+      barcode: record.barcode,
+    });
+  }
+
+  try {
+    const baseUrl = getTrainingApiBaseUrl();
+    const url = `${baseUrl}/api/training/record-scan`;
+    
+    if (IS_DEV) console.log("[Training] Sending to:", url);
+
+    const response = await fetch(url, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify(record),
+    });
+
+    if (!response.ok) {
+      const errorText = await response.text();
+      if (IS_DEV) {
+        console.warn(
+          `[Training] Failed to record training data: ${response.status}`,
+          errorText
+        );
+      }
+      return false;
+    }
+
+    const result = await response.json();
+    if (IS_DEV) console.log("✅ [Training] Training data recorded successfully!", result);
+    return true;
+  } catch (error) {
+    if (IS_DEV) console.error("[Training] Error recording training data:", error);
+    return false;
+  }
+}
+
+/**
+ * Create a training record when user confirms a price
+ * This is called from ScanTab.tsx when price is saved
+ */
+export function createTrainingScanRecord(params: {
+  capturedImage: HTMLCanvasElement | null;  // The image from the camera
+  detectedPrice?: number;  // What the model detected
+  detectedConfidence?: number;  // Model's confidence
+  correctedPrice?: number;  // What user entered (if different from detected)
+  storeId?: string;
+  barcode?: string;
+  inferredPrice?: InferredPriceData;
+}): TrainingScanRecord | null {
+  // Need at least the image
+  if (!params.capturedImage) {
+    return null;
+  }
+
+  // Determine if user corrected the model
+  const detectedPrice = params.detectedPrice;
+  const correctedPrice = params.correctedPrice;
+  const userCorrected =
+    correctedPrice !== undefined && detectedPrice !== undefined
+      ? Math.abs(correctedPrice - detectedPrice) > 0.01  // Account for rounding
+      : false;
+
+  return {
+    imageBase64: canvasToBase64(params.capturedImage),
+    detectedPrice: params.detectedPrice,
+    detectedConfidence:
+      params.detectedConfidence ||
+      (typeof params.inferredPrice?.confidence === "number"
+        ? params.inferredPrice.confidence
+        : undefined),
+    correctedPrice: params.correctedPrice,
+    userCorrected,
+    storeId: params.storeId,
+    barcode: params.barcode,
+    modelVersion: "v1.0",  // Update as new models deploy
+  };
+}
+
+/**
+ * Check training data stats
+ * Useful for monitoring how much data we've collected
+ */
+export async function getTrainingStats(): Promise<{
+  pendingScans: number;
+  pendingCorrections: number;
+  readyForTraining: boolean;
+  lastScanTime?: number;
+} | null> {
+  try {
+    const baseUrl = getTrainingApiBaseUrl();
+    const url = `${baseUrl}/api/training/record-scan`;
+
+    const response = await fetch(url);
+
+    if (!response.ok) {
+      return null;
+    }
+
+    return await response.json();
+  } catch (error) {
+    console.error("Error fetching training stats:", error);
+    return null;
+  }
+}

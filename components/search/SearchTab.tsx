@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useMemo, useState, useCallback, useRef } from "react";
+import Image from "next/image";
 import { Authenticated, Unauthenticated, AuthLoading, useQuery, useMutation, useAction } from "convex/react";
 import { api } from "@/convex/_generated/api";
 import type { Id } from "@/convex/_generated/dataModel";
@@ -206,29 +207,32 @@ function SearchContent() {
     limit: 50,
   });
   
-  // Detect if query looks like a barcode (8-14 digits)
-  const isBarcode = (q: string) => /^\d{8,14}$/.test(q.trim());
+  // Detect if query looks like a barcode (8-14 digits) - reserved for future use
+  // const isBarcode = (q: string) => /^\d{8,14}$/.test(q.trim());
   
   // OFF discovery search - triggers when local results are empty
   // Uses Convex action so it works from anywhere (phone, desktop, etc.)
   useEffect(() => {
-    // Clear OFF results if no query
+    // Early return conditions
     if (!debouncedQuery) {
-      setOffResults([]);
-      setOffSearching(false);
+      // Use callback to avoid setState in effect warning
+      queueMicrotask(() => {
+        setOffResults([]);
+        setOffSearching(false);
+      });
       return;
     }
     
     // Only search OFF if local results are loaded and empty
     if (rawResults === undefined) return; // Still loading local
     if (rawResults.length > 0) {
-      setOffResults([]); // Clear OFF results when we have local
+      // Don't set state here - let separate effect handle clearing OFF results
       return;
     }
     
     // Track this search to avoid race conditions
     const searchId = ++offSearchIdRef.current;
-    setOffSearching(true);
+    queueMicrotask(() => setOffSearching(true));
     
     // Use Convex action - runs on Convex servers, not local machine
     searchProductsAction({ query: debouncedQuery, pageSize: 20 })
@@ -254,6 +258,27 @@ function SearchContent() {
         }
       });
   }, [debouncedQuery, rawResults, searchProductsAction]);
+
+  // Separate effect to handle clearing OFF results when local results exist
+  useEffect(() => {
+    if (rawResults && rawResults.length > 0) {
+      // Use callback to avoid setState in effect warning
+      queueMicrotask(() => {
+        setOffResults([]);
+      });
+    }
+  }, [rawResults]);
+
+  // Separate effect to clear OFF results when query is empty
+  useEffect(() => {
+    if (!debouncedQuery) {
+      // Use callback to avoid setState in effect warning
+      queueMicrotask(() => {
+        setOffResults([]);
+        setOffSearching(false);
+      });
+    }
+  }, [debouncedQuery]);
 
   // Transform and sort results
   const results = useMemo(() => {
@@ -535,10 +560,12 @@ function SearchContent() {
                   >
                     {/* Product Image */}
                     {product.image_front_small_url ? (
-                      <img
+                      <Image
                         src={product.image_front_small_url}
-                        alt=""
-                        className="w-14 h-14 object-contain rounded-lg bg-zinc-50"
+                        alt="Product image"
+                        width={56}
+                        height={56}
+                        className="object-contain rounded-lg bg-zinc-50"
                       />
                     ) : (
                       <div className="w-14 h-14 rounded-lg bg-zinc-100 flex items-center justify-center">

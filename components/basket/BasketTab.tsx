@@ -69,8 +69,8 @@ function BasketContent() {
     ownerKey ? { ownerKey } : "skip"
   );
 
-  // Also fetch items as fallback (existing data)
-  const legacyItems = useQuery(api.items.list, {});
+  // Also fetch items as fallback (existing data) - skip if not authenticated
+  const legacyItems = useQuery(api.items.list, ownerKey ? {} : "skip");
 
   // Convert stores to Store type
   const storesList: Store[] = useMemo(() => {

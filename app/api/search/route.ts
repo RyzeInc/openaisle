@@ -87,7 +87,8 @@ export async function GET(request: NextRequest) {
         products: [],
       });
       
-    } catch (error) {
+    } catch {
+      // Error handling
       clearTimeout(timeoutId);
       return NextResponse.json({
         success: true,

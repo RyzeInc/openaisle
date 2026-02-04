@@ -544,7 +544,8 @@ async function getUserFromOwnerKey(ctx: MutationCtx, ownerKey: string): Promise<
 async function checkAndAwardBadges(
   ctx: MutationCtx,
   userId: Id<"users">,
-  _contributionType: string
+  // eslint-disable-next-line @typescript-eslint/no-unused-vars
+  _contributionType: string, // captured for logging and future extensibility
 ): Promise<string[]> {
   const awardedBadges: string[] = [];
   const now = Date.now();

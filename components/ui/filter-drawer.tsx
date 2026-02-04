@@ -192,6 +192,7 @@ export function CheckboxFilter({
   const visible = showAll ? filtered : filtered.slice(0, maxVisible);
   const hasMore = filtered.length > maxVisible;
 
+  // eslint-disable-next-line @typescript-eslint/no-unused-vars
   const _handleToggle = (id: string) => {
     if (selected.includes(id)) {
       onChange(selected.filter((s) => s !== id));

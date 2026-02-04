@@ -1,0 +1,63 @@
+{
+  "version": "1.0.0",
+  "models": {
+    "yolo": {
+      "name": "YOLO v8 Nano",
+      "type": "object_detection",
+      "file": "yolo-v8-nano.onnx",
+      "size": 6000000,
+      "inputShape": [1, 3, 640, 640],
+      "outputNames": ["output0"],
+      "classes": ["price_tag"],
+      "framework": "PyTorch → ONNX",
+      "accuracy": {
+        "precision": null,
+        "recall": null,
+        "mAP50": null
+      }
+    },
+    "paddleocr": {
+      "name": "PaddleOCR Mobile",
+      "type": "text_detection",
+      "file": "paddleocr-mobile.onnx",
+      "size": 10000000,
+      "inputShape": [1, 3, 480, 640],
+      "outputNames": ["output"],
+      "languages": ["en"],
+      "framework": "PaddleOCR → ONNX",
+      "accuracy": {
+        "precision": null,
+        "recall": null,
+        "f1": null
+      }
+    },
+    "llava": {
+      "name": "LLaVA Quantized",
+      "type": "vision_language",
+      "file": "llava-quantized.onnx",
+      "size": 50000000,
+      "inputShape": [1, 3, 336, 336],
+      "outputNames": ["output"],
+      "quantization": "int8",
+      "framework": "HuggingFace Transformers → ONNX",
+      "accuracy": null
+    }
+  },
+  "training": {
+    "lastUpdated": null,
+    "datasetSize": 0,
+    "epochsCompleted": 0
+  },
+  "deployment": {
+    "browser": {
+      "runtime": "ONNX Runtime Web",
+      "executionProvider": "wasm",
+      "maxModelSize": 100000000
+    },
+    "mobile": {
+      "runtime": "ONNX Runtime React Native",
+      "executionProvider": "cpu",
+      "maxModelSize": 50000000
+    }
+  }
+}

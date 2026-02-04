@@ -6,7 +6,7 @@
  */
 
 import { useState, useCallback, useEffect, useRef } from "react";
-import type { OFFSearchParams, OFFProduct, TaxonomyType } from "./openFoodFacts";
+import type { OFFSearchParams, TaxonomyType } from "./openFoodFacts";
 
 // ============================================
 // TYPES

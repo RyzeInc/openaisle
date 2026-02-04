@@ -1,0 +1,43 @@
+{
+  "yolo": {
+    "name": "SSD MobileNet v1 - Object Detection",
+    "version": "1.0.0",
+    "type": "detection",
+    "status": "ready",
+    "modelPath": "/models/yolo-v8-nano.onnx",
+    "size_mb": 27.9,
+    "classes": ["object"],
+    "input_size": [300, 300],
+    "notes": "SSD MobileNet from ONNX Model Zoo for general object detection"
+  },
+  "paddleocr_det": {
+    "name": "PaddleOCR Text Detection",
+    "version": "1.0.0",
+    "type": "ocr_detection",
+    "status": "ready",
+    "modelPath": "/models/paddleocr-det.onnx",
+    "size_mb": 33.9,
+    "notes": "Text region detection model"
+  },
+  "paddleocr_rec": {
+    "name": "PaddleOCR PP-OCRv4 Recognition",
+    "version": "4.0.0",
+    "type": "ocr_recognition",
+    "status": "ready",
+    "modelPath": "/models/paddleocr-rec.onnx",
+    "size_mb": 7.4,
+    "notes": "English text recognition model converted from PaddlePaddle"
+  },
+  "lastUpdated": "2026-02-03T20:35:00Z",
+  "fallback": "tesseract",
+  "trainingStatus": {
+    "dataCollected": 0,
+    "dataRequired": 50,
+    "lastTrainingRun": null
+  },
+  "summary": {
+    "detection": "ready",
+    "ocr": "ready",
+    "message": "All models ready. PaddleOCR PP-OCRv4 active for text recognition."
+  }
+}

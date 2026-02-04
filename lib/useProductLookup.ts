@@ -39,9 +39,8 @@ export interface ProductLookupState {
 }
 
 // ============================================
-// OFF API RESPONSE TYPE
-// ============================================
-
+// OFF API RESPONSE TYPE - Reserved for future use
+/*
 interface OFFApiResponse {
   found: boolean;
   source: string;
@@ -91,6 +90,7 @@ interface OFFApiResponse {
     isUSProduct: boolean;
   };
 }
+*/
 
 // ============================================
 // HOOK

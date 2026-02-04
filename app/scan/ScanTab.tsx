@@ -3,6 +3,7 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
 
 import React, { useCallback, useEffect, useMemo, useReducer, useRef, useState } from "react";
+import Image from "next/image";
 import { useMutation, useQuery } from "convex/react";
 import { api } from "@/convex/_generated/api";
 import type { Id } from "@/convex/_generated/dataModel";
@@ -48,6 +49,22 @@ import {
   triggerHaptic,
 } from "@/lib/audioFeedback";
 import { getCameraTroubleshooting } from "@/lib/cameraTroubleshooting";
+
+// Low-light optimizations
+import {
+  enableTorch,
+  disableTorch,
+  logCameraCapabilities,
+} from "@/lib/scanner/lowLightOptimizations";
+
+// Training data collection for self-improving ML
+import {
+  recordTrainingData,
+  createTrainingScanRecord,
+} from "@/lib/training/recordTrainingData";
+
+// Dev mode check - only show debug UI in development
+const IS_DEV = process.env.NODE_ENV === "development";
 
 // Note: Audio feedback is now handled by lib/audioFeedback.ts
 // which provides distinct sounds for barcode lock, price lock, and save success
@@ -145,7 +162,9 @@ function scanReducer(state: ScanState, event: ScanEvent): ScanState {
 }
 
 // ---------- Stabilization constants ----------
-const PRICE_STABILITY_MS = 200;
+// Target: 4 OCRs/second = 250ms total cycle
+// With 150ms scan interval, use 100ms stability for quick lock-in
+const PRICE_STABILITY_MS = 100;
 
 export default function ScanTab() {
   const { activeTab, setActiveTab } = useTabs();
@@ -192,11 +211,21 @@ export default function ScanTab() {
   const [state, dispatch] = useReducer(scanReducer, initialState);
 
   const videoRef = useRef<HTMLVideoElement | null>(null);
+  const trainingCanvasRef = useRef<HTMLCanvasElement | null>(null); // For capturing training images
   const barcodeEngineRef = useRef<ScannerEngine | null>(null);
   const priceEngineRef = useRef<ScannerEngine | null>(null);
 
   const [cameraError, setCameraError] = useState<string | null>(null);
   const [liveBarcode, setLiveBarcode] = useState<string | null>(null);
+
+  // OCR debug display - shows raw text from model/LLM
+  const [ocrDebugText, setOcrDebugText] = useState<string | null>(null);
+  const [ocrDebugConfidence, setOcrDebugConfidence] = useState<number | null>(null);
+  const [lastOcrTime, setLastOcrTime] = useState<number | null>(null);
+
+  // Capture button state (for Safari/iOS API mode)
+  const [useCaptureButton, setUseCaptureButton] = useState(false);
+  const [isCapturing, setIsCapturing] = useState(false);
 
   // visual feedback for barcode detection
   const [barcodePing, setBarcodePing] = useState(false);
@@ -212,6 +241,12 @@ export default function ScanTab() {
     if (state.phase !== "scanningBarcode") {
       setLiveBarcode(null);
       setBarcodeBox(null);
+    }
+    // Clear OCR debug when not in price scanning phase
+    if (state.phase !== "scanningPrice") {
+      setOcrDebugText(null);
+      setOcrDebugConfidence(null);
+      setLastOcrTime(null);
     }
     // Reset edited values when starting new scan
     if (state.phase === "scanningBarcode") {
@@ -322,17 +357,46 @@ export default function ScanTab() {
 
     const now = Date.now();
     const rawText = result.value;
+    
+    // Update OCR debug display (only in dev mode)
+    if (IS_DEV) {
+      const rawOcrText = typeof result.raw === 'string' ? result.raw : rawText;
+      setOcrDebugText(rawOcrText);
+      setOcrDebugConfidence(result.confidence ?? null);
+      setLastOcrTime(now);
+      console.log(`[OCR Debug] Raw: "${rawOcrText}" | Parsed: "${rawText}" | Confidence: ${result.confidence ?? 'N/A'}`);
+    }
 
     // Parse and infer price data
     const priceCents = parsePriceToCents(rawText);
     if (priceCents === null) return;
 
-    // Stabilization: wait for consistent reads
-    if (lastPriceValueRef.current === rawText) {
+    // For capture button mode (API/Safari), lock immediately on single read
+    // For continuous mode (ONNX), require stabilization (two consecutive identical reads)
+    const shouldLockImmediately = useCaptureButton;
+    
+    if (shouldLockImmediately || lastPriceValueRef.current === rawText) {
       const firstSeen = lastPriceSeenAtRef.current ?? now;
-      if (now - firstSeen >= PRICE_STABILITY_MS) {
+      // In capture mode, skip the stabilization delay
+      if (shouldLockImmediately || now - firstSeen >= PRICE_STABILITY_MS) {
         // Infer price basis from the OCR text
         const inferred = inferPriceBasis(rawText, priceCents);
+        
+        // Enhance inferred data with OCR-extracted unit price if available
+        if (result.priceData) {
+          // If OCR extracted a unit price directly, use it (more accurate)
+          if (result.priceData.unitPrice) {
+            const unitPriceCents = Math.round(parseFloat(result.priceData.unitPrice) * 100);
+            if (!isNaN(unitPriceCents)) {
+              inferred.unitPriceCents = unitPriceCents;
+              inferred.unitBasis = result.priceData.unitBasis || undefined;
+            }
+          }
+          // If OCR detected promotion text, include it
+          if (result.priceData.promoText && !inferred.promotionText) {
+            inferred.promotionText = result.priceData.promoText;
+          }
+        }
         
         // Play price lock confirmation sound and haptic
         playPriceLockSound();
@@ -344,6 +408,27 @@ export default function ScanTab() {
           inferred,
         });
 
+        // Show low-light feedback if detected
+        if (result.lightingProfile) {
+          if (result.lightingProfile.category === "veryDark") {
+            if (torchAvailable && !torchOn) {
+              addToast({
+                type: "info",
+                title: "Low light detected",
+                message: "Tap the flash button for better results"
+              });
+            }
+          } else if (result.lightingProfile.category === "moderateDark") {
+            if (torchAvailable && !torchOn) {
+              addToast({
+                type: "info",
+                title: "Dim lighting",
+                message: "Flash available if needed"
+              });
+            }
+          }
+        }
+
         lastPriceValueRef.current = null;
         lastPriceSeenAtRef.current = null;
       }
@@ -351,7 +436,7 @@ export default function ScanTab() {
       lastPriceValueRef.current = rawText;
       lastPriceSeenAtRef.current = now;
     }
-  }, []);
+  }, [addToast, torchAvailable, torchOn]);
 
   // ---------- Torch helpers ----------
   const initTorchFromVideo = useCallback(() => {
@@ -365,6 +450,10 @@ export default function ScanTab() {
     if (!track) return;
 
     videoTrackRef.current = track;
+    
+    // Log camera capabilities for debugging low-light optimizations
+    logCameraCapabilities(track);
+    
     const anyTrack = track as any;
     const caps = typeof anyTrack.getCapabilities === "function" ? anyTrack.getCapabilities() : {};
     if (caps && "torch" in caps) setTorchAvailable(true);
@@ -387,16 +476,21 @@ export default function ScanTab() {
     if (!track) return;
 
     try {
-      const desired = !torchOn;
-      const anyTrack = track as any;
-      if (typeof anyTrack.applyConstraints === "function") {
-        await anyTrack.applyConstraints({ advanced: [{ torch: desired }] } as any);
-        setTorchOn(desired);
+      if (torchOn) {
+        await disableTorch(track);
+        setTorchOn(false);
+      } else {
+        const success = await enableTorch(track);
+        if (success) {
+          setTorchOn(true);
+        } else {
+          console.log("Torch not supported on this device");
+          setTorchAvailable(false);
+        }
       }
     } catch (err) {
       console.error("Torch toggle failed:", err);
       setTorchAvailable(false);
-      setTorchOn(false);
     }
   };
 
@@ -454,9 +548,18 @@ export default function ScanTab() {
 
     if (shouldRunPrice && videoRef.current) {
       if (!priceEngineRef.current) {
-        const engine = createScannerEngine("tesseract");
+        // Use PaddleOCR ONNX engine for faster, more accurate OCR
+        const engine = createScannerEngine("paddleocr");
         priceEngineRef.current = engine;
         engine.onResult(handlePriceResult);
+
+        // Check if engine uses capture button mode (Safari/iOS)
+        if (engine.useCaptureButton) {
+          setUseCaptureButton(true);
+          console.log("[ScanTab] Capture button mode enabled for price scanning");
+        } else {
+          setUseCaptureButton(false);
+        }
 
         engine
           .start({
@@ -472,8 +575,36 @@ export default function ScanTab() {
     if (!shouldRunPrice && priceEngineRef.current) {
       priceEngineRef.current.stop();
       priceEngineRef.current = null;
+      setUseCaptureButton(false);
+      setIsCapturing(false);
     }
   }, [state.phase, activeTab, handlePriceResult]);
+
+  // ---------- Capture button handler (for Safari/iOS API mode) ----------
+  const handleCapturePrice = useCallback(async () => {
+    if (!priceEngineRef.current) return;
+    if (isCapturing) return;
+    
+    const engine = priceEngineRef.current;
+    if (!engine.captureNow) return;
+    
+    setIsCapturing(true);
+    
+    // Haptic feedback for button press
+    triggerHaptic("light");
+    
+    try {
+      const started = await engine.captureNow();
+      if (!started) {
+        console.log("[ScanTab] Capture already in progress");
+      }
+    } catch (err) {
+      console.error("[ScanTab] Capture error:", err);
+    } finally {
+      // Brief delay before allowing next capture
+      setTimeout(() => setIsCapturing(false), 500);
+    }
+  }, [isCapturing]);
 
   // ---------- Cleanup ----------
   useEffect(() => {
@@ -655,6 +786,96 @@ export default function ScanTab() {
     return { valid: true };
   };
 
+  // ---------- Training data capture (self-improving ML) ----------
+  const captureAndRecordTrainingData = useCallback(async (
+    detectedPrice: number | undefined,
+    confirmedPrice: number,
+    barcode: string | undefined
+  ) => {
+    if (IS_DEV) {
+      console.log("[ScanTab Training] Starting training data capture...", {
+        detectedPrice,
+        confirmedPrice,
+        barcode,
+      });
+    }
+
+    try {
+      // Capture current video frame to canvas
+      const video = videoRef.current;
+      if (!video || video.videoWidth === 0) {
+        if (IS_DEV) console.warn("[ScanTab Training] No video frame available for training data");
+        return;
+      }
+
+      if (IS_DEV) {
+        console.log("[ScanTab Training] Video available:", {
+          videoWidth: video.videoWidth,
+          videoHeight: video.videoHeight,
+          readyState: video.readyState,
+        });
+      }
+
+      // Create canvas if needed
+      if (!trainingCanvasRef.current) {
+        trainingCanvasRef.current = document.createElement("canvas");
+      }
+      const canvas = trainingCanvasRef.current;
+      
+      // Size canvas to video (scaled down for efficiency)
+      const scale = 0.5; // 50% size to reduce data
+      canvas.width = video.videoWidth * scale;
+      canvas.height = video.videoHeight * scale;
+      
+      const ctx = canvas.getContext("2d");
+      if (!ctx) {
+        if (IS_DEV) console.warn("[ScanTab Training] Could not get canvas context");
+        return;
+      }
+      
+      // Draw current frame
+      ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
+
+      // Create training record
+      const record = createTrainingScanRecord({
+        capturedImage: canvas,
+        detectedPrice,
+        detectedConfidence: state.inferredPrice?.confidence === "high" ? 0.9 
+          : state.inferredPrice?.confidence === "medium" ? 0.7 
+          : 0.5,
+        correctedPrice: confirmedPrice,
+        storeId: selectedStoreId || undefined,
+        barcode,
+        inferredPrice: state.inferredPrice,
+      });
+
+      if (record) {
+        if (IS_DEV) {
+          console.log("[ScanTab Training] Record created, sending to API...", {
+            imageSize: record.imageBase64.length,
+            userCorrected: record.userCorrected,
+          });
+        }
+        
+        // Send to API (non-blocking) - always record, even in production
+        recordTrainingData(record).then((success) => {
+          if (IS_DEV) {
+            if (success) {
+              console.log("✅ [ScanTab Training] Training data recorded successfully");
+            } else {
+              console.warn("[ScanTab Training] Training data recording failed");
+            }
+          }
+        });
+      } else {
+        if (IS_DEV) console.warn("[ScanTab Training] Failed to create training record");
+      }
+    } catch (err) {
+      // Don't let training data collection break the main flow
+      if (IS_DEV) console.warn("[ScanTab Training] Failed to capture training data:", err);
+    }
+  }, [state.inferredPrice, selectedStoreId]);
+
   // ---------- Save handlers ----------
   const handleSavePrice = async () => {
     const validation = validateScanData();
@@ -693,6 +914,13 @@ export default function ScanTab() {
       // Play success sound and haptic
       playSaveSuccessSound();
       triggerHaptic("success");
+
+      // Record training data for self-improving ML (non-blocking)
+      captureAndRecordTrainingData(
+        state.inferredPrice?.displayPriceCents ? state.inferredPrice.displayPriceCents / 100 : undefined, // What OCR detected
+        priceData.priceCents / 100,  // What user confirmed/edited
+        state.barcode
+      );
 
       addToast({ 
         type: "success", 
@@ -754,6 +982,13 @@ export default function ScanTab() {
       playSaveSuccessSound();
       triggerHaptic("success");
 
+      // Record training data for self-improving ML (non-blocking)
+      captureAndRecordTrainingData(
+        state.inferredPrice?.displayPriceCents ? state.inferredPrice.displayPriceCents / 100 : undefined, // What OCR detected
+        priceData.priceCents / 100,  // What user confirmed/edited
+        state.barcode
+      );
+
       addToast({ 
         type: "success", 
         title: "Added to basket!", 
@@ -787,13 +1022,19 @@ export default function ScanTab() {
       case "productNotFound":
         return "Product not found. Add it manually.";
       case "scanningPrice":
+        // Different text for capture button mode vs continuous scanning
+        if (useCaptureButton) {
+          return isCapturing 
+            ? "Reading price..." 
+            : "Frame the shelf tag and tap to capture.";
+        }
         return "Now scan the price on the shelf tag.";
       case "confirm":
         return "Review and save the price.";
       default:
         return "";
     }
-  }, [state.phase]);
+  }, [state.phase, useCaptureButton, isCapturing]);
 
   const frameLabel = useMemo(() => {
     if (state.phase === "scanningBarcode") return "Barcode";
@@ -1020,13 +1261,38 @@ export default function ScanTab() {
         </p>
       </div>
 
-      {/* Central framing box */}
+      {/* Central framing box - different sizes for barcode vs price */}
       <div className="absolute inset-0 flex items-center justify-center pointer-events-none">
         <div
-          className={`w-3/4 max-w-xs h-32 rounded-2xl border-2 transition-colors ${
+          className={`relative rounded-2xl border-2 transition-all duration-200 ${
+            state.phase === "scanningPrice" 
+              ? "w-[80%] max-w-[350px] h-28" // Taller for price (capture full tag)
+              : "w-3/4 max-w-xs h-32" // Taller for barcodes
+          } ${
             barcodePing && state.phase === "scanningBarcode" ? "border-green-300 shadow-lg shadow-green-500/30" : frameBorderClasses
           }`}
-        />
+        >
+          {/* Capture button - shown during price scanning in capture mode (Safari/iOS) */}
+          {state.phase === "scanningPrice" && useCaptureButton && (
+            <button
+              type="button"
+              onClick={handleCapturePrice}
+              disabled={isCapturing}
+              className={`absolute inset-0 m-auto w-16 h-16 rounded-full pointer-events-auto transition-all duration-200 flex items-center justify-center ${
+                isCapturing 
+                  ? "bg-blue-500/80 scale-95" 
+                  : "bg-white/20 hover:bg-white/30 active:scale-95 active:bg-blue-500/60"
+              } backdrop-blur-sm border-2 border-white/50 shadow-lg`}
+              aria-label="Capture price"
+            >
+              {isCapturing ? (
+                <Loader2 className="size-7 text-white animate-spin" />
+              ) : (
+                <Camera className="size-7 text-white" />
+              )}
+            </button>
+          )}
+        </div>
 
         {state.phase === "scanningBarcode" && barcodeBox && (
           <div
@@ -1041,16 +1307,34 @@ export default function ScanTab() {
         )}
       </div>
 
+      {/* OCR Debug Display - DEV ONLY - shows raw model/LLM output during price scanning */}
+      {IS_DEV && state.phase === "scanningPrice" && ocrDebugText && (
+        <div className="absolute top-40 inset-x-0 flex justify-center pointer-events-none px-4 z-10">
+          <div className="bg-purple-600/90 backdrop-blur-sm text-white px-4 py-2 rounded-xl max-w-sm">
+            <div className="text-xs uppercase tracking-wide text-purple-200 mb-1">🔧 DEV: OCR Reading</div>
+            <div className="font-mono text-sm break-all">{ocrDebugText}</div>
+            {ocrDebugConfidence !== null && (
+              <div className="text-xs text-purple-200 mt-1">
+                Confidence: {(ocrDebugConfidence * 100).toFixed(0)}%
+                {lastOcrTime && ` • ${((Date.now() - lastOcrTime) / 1000).toFixed(1)}s ago`}
+              </div>
+            )}
+          </div>
+        </div>
+      )}
+
       {/* Locked barcode indicator during price scan - shows product info */}
       {state.phase === "scanningPrice" && state.barcode && (
         <div className="absolute bottom-32 inset-x-0 flex justify-center pointer-events-none px-4">
           <div className="bg-emerald-500/90 backdrop-blur-sm text-white px-4 py-3 rounded-2xl flex items-center gap-3 text-sm font-medium max-w-sm">
             {/* Product image thumbnail if available */}
             {state.product?.imageUrl && (
-              <img 
+              <Image 
                 src={state.product.imageUrl} 
-                alt="" 
-                className="size-10 rounded-lg bg-white/20 object-cover flex-shrink-0"
+                alt="Product thumbnail" 
+                width={40}
+                height={40}
+                className="rounded-lg bg-white/20 object-cover flex-shrink-0"
               />
             )}
             <div className="flex-1 min-w-0">
