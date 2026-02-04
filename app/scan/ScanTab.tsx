@@ -177,8 +177,8 @@ export default function ScanTab() {
   const ensureSeeded = useMutation(api.stores.ensureSeeded);
   const confirmShelfScan = useMutation(api.scans.confirmShelfScan);
 
-  // Fetch stores list
-  const storesList = useQuery(api.stores.listStores, {});
+  // Fetch stores list (only visible locations for PWA)
+  const storesList = useQuery(api.stores.listVisibleStoreLocations, {});
 
   // Product lookup hook
   const {
