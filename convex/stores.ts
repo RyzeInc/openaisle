@@ -251,7 +251,7 @@ export const listVisibleStoreLocations = query({
       .collect();
     
     // Filter out hidden stores
-    const visibleStores = stores.filter((s) => s.hidden !== true);
+    const visibleStores = stores.filter((s) => !s.hidden);
     
     const chains = await ctx.db.query("storeChains").collect();
     const chainById = new Map(chains.map((c) => [c._id, c]));

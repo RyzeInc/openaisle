@@ -64,8 +64,8 @@ function BasketContent() {
   const removeItem = useMutation(api.baskets.removeItem);
   const clearBasket = useMutation(api.baskets.clearBasket);
 
-  // Fetch stores from Convex
-  const stores = useQuery(api.stores.listStores, {});
+  // Fetch stores from Convex (only visible locations)
+  const stores = useQuery(api.stores.listVisibleStoreLocations, {});
   
   // Fetch detailed basket data with full price info
   const basketData = useQuery(

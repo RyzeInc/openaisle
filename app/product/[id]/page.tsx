@@ -30,8 +30,8 @@ export default function ProductDetailPage() {
     productId: productId as Id<"products">,
   });
   
-  // Fetch stores
-  const stores = useQuery(api.stores.listStores, {});
+  // Fetch stores (only visible locations)
+  const stores = useQuery(api.stores.listVisibleStoreLocations, {});
   
   // Basket mutations
   const addItem = useMutation(api.baskets.addItem);

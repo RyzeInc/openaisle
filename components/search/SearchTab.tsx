@@ -173,7 +173,7 @@ function SearchContent() {
   const [selectedBrands, setSelectedBrands] = useState<Set<string>>(new Set());
 
   const { currentStoreId, setCurrent } = useLocalStoreIds();
-  const stores = useQuery(api.stores.listStores, {});
+  const stores = useQuery(api.stores.listVisibleStoreLocations, {});
   const [storeId, setStoreId] = useState<Id<"stores"> | null>(
     (currentStoreId as Id<"stores"> | null) ?? null
   );
