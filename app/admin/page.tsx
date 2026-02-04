@@ -4346,7 +4346,8 @@ function ProductsTab({ stats, onViewImage }: ProductsTabProps) {
           {filteredProducts.map((product) => (
             <div 
               key={product._id} 
-              onClick={() => { setSelectedProduct(product); if (!selectMode) onViewImage(product.imageUrl || product.imageUrlSmall!, product.name); }}
+              onClick={() => setSelectedProduct(product)}
+              onDoubleClick={() => startEdit(product)}
               className={`bg-white/[0.03] backdrop-blur-xl border rounded-2xl overflow-hidden transition-all group relative cursor-pointer ${
                 selectedProduct?._id === product._id ? "ring-2 ring-orange-500" : ""
               } ${
@@ -4396,7 +4397,8 @@ function ProductsTab({ stats, onViewImage }: ProductsTabProps) {
           {filteredProducts.map((product) => (
             <div 
               key={product._id} 
-              onClick={() => { setSelectedProduct(product); }}
+              onClick={() => setSelectedProduct(product)}
+              onDoubleClick={() => startEdit(product)}
               className={`bg-white/[0.03] backdrop-blur-xl border rounded-2xl overflow-hidden transition-all group relative cursor-pointer ${
                 selectedProduct?._id === product._id ? "ring-2 ring-orange-500" : ""
               } ${
@@ -4447,6 +4449,7 @@ function ProductsTab({ stats, onViewImage }: ProductsTabProps) {
             <div 
               key={product._id} 
               onClick={() => setSelectedProduct(product)}
+              onDoubleClick={() => startEdit(product)}
               className={`bg-white/[0.03] border rounded-xl overflow-hidden transition-all group relative cursor-pointer ${
                 selectedProduct?._id === product._id ? "ring-2 ring-orange-500" : ""
               } ${
@@ -4496,6 +4499,7 @@ function ProductsTab({ stats, onViewImage }: ProductsTabProps) {
             <div 
               key={product._id} 
               onClick={() => setSelectedProduct(product)}
+              onDoubleClick={() => startEdit(product)}
               className={`bg-white/[0.02] border rounded-lg overflow-hidden transition-all cursor-pointer ${
                 selectedProduct?._id === product._id ? "ring-2 ring-orange-500" : ""
               } ${
@@ -4545,6 +4549,7 @@ function ProductsTab({ stats, onViewImage }: ProductsTabProps) {
             <div 
               key={product._id}
               onClick={() => setSelectedProduct(product)}
+              onDoubleClick={() => startEdit(product)}
               className={`flex items-center gap-2 px-2 py-1 rounded transition-colors cursor-pointer ${
                 selectedProduct?._id === product._id ? "bg-orange-500/20" : ""
               } ${
@@ -4593,6 +4598,7 @@ function ProductsTab({ stats, onViewImage }: ProductsTabProps) {
                 <tr 
                   key={product._id} 
                   onClick={() => setSelectedProduct(product)}
+                  onDoubleClick={() => startEdit(product)}
                   className={`transition-colors cursor-pointer ${
                     selectedProduct?._id === product._id ? "bg-orange-500/20" : "hover:bg-white/5"
                   } ${selectedIds.has(product._id) ? "bg-orange-500/10" : ""}`}
@@ -4640,6 +4646,7 @@ function ProductsTab({ stats, onViewImage }: ProductsTabProps) {
             <div 
               key={product._id}
               onClick={() => setSelectedProduct(product)}
+              onDoubleClick={() => startEdit(product)}
               className={`flex gap-3 p-3 bg-white/[0.03] border rounded-xl transition-all cursor-pointer ${
                 selectedProduct?._id === product._id ? "ring-2 ring-orange-500" : ""
               } ${
@@ -4692,6 +4699,7 @@ function ProductsTab({ stats, onViewImage }: ProductsTabProps) {
             <div 
               key={product._id}
               onClick={() => setSelectedProduct(product)}
+              onDoubleClick={() => startEdit(product)}
               className={`flex gap-4 p-4 bg-white/[0.03] border rounded-xl transition-all cursor-pointer ${
                 selectedProduct?._id === product._id ? "ring-2 ring-orange-500" : ""
               } ${
