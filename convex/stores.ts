@@ -1,6 +1,36 @@
 import { mutation, query } from "./_generated/server";
 import { v } from "convex/values";
 
+// ============ OVERPASS IMPORT TYPES ============
+
+const overpassElementValidator = v.object({
+  type: v.string(),
+  id: v.number(),
+  lat: v.optional(v.number()),
+  lon: v.optional(v.number()),
+  center: v.optional(v.object({
+    lat: v.number(),
+    lon: v.number(),
+  })),
+  tags: v.optional(v.object({
+    name: v.optional(v.string()),
+    brand: v.optional(v.string()),
+    "addr:housenumber": v.optional(v.string()),
+    "addr:street": v.optional(v.string()),
+    "addr:city": v.optional(v.string()),
+    "addr:state": v.optional(v.string()),
+    "addr:postcode": v.optional(v.string()),
+    "addr:country": v.optional(v.string()),
+    "addr:unit": v.optional(v.string()),
+    phone: v.optional(v.string()),
+    website: v.optional(v.string()),
+    opening_hours: v.optional(v.string()),
+    shop: v.optional(v.string()),
+    branch: v.optional(v.string()),
+    ref: v.optional(v.string()),
+  })),
+});
+
 /** Seeds a few chains + chain-level placeholder stores so the app isn't empty. */
 export const ensureSeeded = mutation({
   args: {},
@@ -83,5 +113,221 @@ export const setUserStoreState = mutation({
 
     await ctx.db.patch(existing._id, { ...args, updatedAt: now });
     return existing._id;
+  },
+});
+
+// ============ OVERPASS IMPORT ============
+
+/** Import store locations from Overpass API JSON data */
+export const importOverpassLocations = mutation({
+  args: {
+    elements: v.array(v.any()),
+    defaultStoreName: v.optional(v.string()),
+  },
+  handler: async (ctx, { elements, defaultStoreName }) => {
+    const now = Date.now();
+    const results = {
+      imported: 0,
+      skipped: 0,
+      errors: [] as string[],
+      storeIds: [] as string[],
+    };
+
+    for (const element of elements) {
+      try {
+        // Extract coordinates - nodes have lat/lon directly, ways/relations have center
+        const lat = element.lat ?? element.center?.lat;
+        const lon = element.lon ?? element.center?.lon;
+        
+        if (!lat || !lon) {
+          results.skipped++;
+          results.errors.push(`Element ${element.id}: Missing coordinates`);
+          continue;
+        }
+
+        const tags = element.tags || {};
+        
+        // Build address from components
+        const addressParts: string[] = [];
+        if (tags["addr:housenumber"]) addressParts.push(tags["addr:housenumber"]);
+        if (tags["addr:unit"]) addressParts.push(`Unit ${tags["addr:unit"]}`);
+        if (tags["addr:street"]) addressParts.push(tags["addr:street"]);
+        if (tags["addr:city"]) addressParts.push(tags["addr:city"]);
+        if (tags["addr:state"]) addressParts.push(tags["addr:state"]);
+        if (tags["addr:postcode"]) addressParts.push(tags["addr:postcode"]);
+        
+        const address = addressParts.join(", ") || undefined;
+        
+        // Determine store/chain name
+        const brandName = tags.brand || tags.name;
+        const storeName = defaultStoreName || tags.name || tags.brand || "Unknown Store";
+        
+        // Check for existing store at same location (within ~50m)
+        const existingStores = await ctx.db.query("stores")
+          .withIndex("by_kind", (q) => q.eq("kind", "location"))
+          .collect();
+        
+        const isDuplicate = existingStores.some((s) => {
+          if (!s.lat || !s.lng) return false;
+          const latDiff = Math.abs(s.lat - lat);
+          const lonDiff = Math.abs(s.lng - lon);
+          // Roughly 50m at equator
+          return latDiff < 0.0005 && lonDiff < 0.0005;
+        });
+        
+        if (isDuplicate) {
+          results.skipped++;
+          results.errors.push(`Element ${element.id}: Duplicate location (${storeName})`);
+          continue;
+        }
+        
+        // Find or create the chain
+        let chainSlug = (brandName || storeName).toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "");
+        if (!chainSlug) chainSlug = "unknown";
+        
+        let chain = await ctx.db.query("storeChains")
+          .withIndex("by_slug", (q) => q.eq("slug", chainSlug))
+          .unique();
+        
+        let chainId;
+        if (!chain) {
+          chainId = await ctx.db.insert("storeChains", {
+            name: brandName || storeName,
+            slug: chainSlug,
+            createdAt: now,
+          });
+        } else {
+          chainId = chain._id;
+        }
+        
+        // Create the store location
+        const storeId = await ctx.db.insert("stores", {
+          chainId,
+          name: storeName,
+          kind: "location",
+          address,
+          lat,
+          lng: lon,
+          createdAt: now,
+        });
+        
+        results.imported++;
+        results.storeIds.push(storeId);
+        
+      } catch (err) {
+        results.errors.push(`Element ${element.id}: ${err instanceof Error ? err.message : "Unknown error"}`);
+      }
+    }
+    
+    return results;
+  },
+});
+
+/** List all store locations (kind="location") with chain info */
+export const listStoreLocations = query({
+  args: {},
+  handler: async (ctx) => {
+    const stores = await ctx.db.query("stores")
+      .withIndex("by_kind", (q) => q.eq("kind", "location"))
+      .collect();
+    
+    const chains = await ctx.db.query("storeChains").collect();
+    const chainById = new Map(chains.map((c) => [c._id, c]));
+    
+    return stores.map((s) => ({
+      ...s,
+      chainName: chainById.get(s.chainId)?.name ?? "Unknown",
+      chainSlug: chainById.get(s.chainId)?.slug ?? "unknown",
+    }));
+  },
+});
+
+/** Delete a store location */
+export const deleteStoreLocation = mutation({
+  args: { storeId: v.id("stores") },
+  handler: async (ctx, { storeId }) => {
+    const store = await ctx.db.get(storeId);
+    if (!store) throw new Error("Store not found");
+    if (store.kind !== "location") throw new Error("Can only delete location stores");
+    
+    await ctx.db.delete(storeId);
+    return { ok: true };
+  },
+});
+
+/** Update a store location */
+export const updateStoreLocation = mutation({
+  args: {
+    storeId: v.id("stores"),
+    name: v.optional(v.string()),
+    address: v.optional(v.string()),
+    lat: v.optional(v.number()),
+    lng: v.optional(v.number()),
+    hidden: v.optional(v.boolean()),
+  },
+  handler: async (ctx, { storeId, name, address, lat, lng, hidden }) => {
+    const store = await ctx.db.get(storeId);
+    if (!store) throw new Error("Store not found");
+    if (store.kind !== "location") throw new Error("Can only update location stores");
+    
+    const updates: Partial<{ name: string; address: string; lat: number; lng: number; hidden: boolean }> = {};
+    if (name !== undefined) updates.name = name;
+    if (address !== undefined) updates.address = address;
+    if (lat !== undefined) updates.lat = lat;
+    if (lng !== undefined) updates.lng = lng;
+    if (hidden !== undefined) updates.hidden = hidden;
+    
+    await ctx.db.patch(storeId, updates);
+    return { ok: true };
+  },
+});
+
+/** Hide or show a store location */
+export const setStoreHidden = mutation({
+  args: {
+    storeId: v.id("stores"),
+    hidden: v.boolean(),
+  },
+  handler: async (ctx, { storeId, hidden }) => {
+    const store = await ctx.db.get(storeId);
+    if (!store) throw new Error("Store not found");
+    
+    await ctx.db.patch(storeId, { hidden });
+    return { ok: true, hidden };
+  },
+});
+
+/** Bulk hide or show multiple store locations */
+export const bulkSetStoresHidden = mutation({
+  args: {
+    storeIds: v.array(v.id("stores")),
+    hidden: v.boolean(),
+  },
+  handler: async (ctx, { storeIds, hidden }) => {
+    let updated = 0;
+    for (const storeId of storeIds) {
+      const store = await ctx.db.get(storeId);
+      if (store) {
+        await ctx.db.patch(storeId, { hidden });
+        updated++;
+      }
+    }
+    return { ok: true, updated, hidden };
+  },
+});
+
+/** Delete all store locations (for reset/re-import) */
+export const deleteAllStoreLocations = mutation({
+  args: {},
+  handler: async (ctx) => {
+    const stores = await ctx.db.query("stores")
+      .withIndex("by_kind", (q) => q.eq("kind", "location"))
+      .collect();
+    
+    for (const store of stores) {
+      await ctx.db.delete(store._id);
+    }
+    
+    return { deleted: stores.length };
   },
 });

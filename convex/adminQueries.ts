@@ -5,7 +5,7 @@
  * Collects data from all tables for monitoring and export
  */
 
-import { query } from "./_generated/server";
+import { query, mutation } from "./_generated/server";
 import { v } from "convex/values";
 
 /**
@@ -189,20 +189,43 @@ export const getRecentTrainingScans = query({
       scans = scans.filter(s => s.userCorrected);
     }
 
-    return scans.slice(0, limit).map(scan => ({
-      _id: scan._id,
-      detectedPrice: scan.detectedPrice,
-      correctedPrice: scan.correctedPrice,
-      detectedConfidence: scan.detectedConfidence,
-      userCorrected: scan.userCorrected,
-      barcode: scan.barcode,
-      storeId: scan.storeId,
-      modelVersion: scan.modelVersion,
-      timestamp: scan.timestamp,
-      usedForTraining: scan.usedForTraining,
-      // Include image hash for dedup tracking but not the full image
-      imageHash: scan.imageHash,
-    }));
+    // Enrich with product info
+    const enriched = await Promise.all(
+      scans.slice(0, limit).map(async (scan) => {
+        let productName = "Unknown";
+        let productBrand = undefined;
+        
+        if (scan.barcode) {
+          const product = await ctx.db
+            .query("products")
+            .withIndex("by_upc", (q) => q.eq("upc", scan.barcode!))
+            .unique();
+          if (product) {
+            productName = product.name || `UPC ${product.upc}`;
+            productBrand = product.brand;
+          }
+        }
+
+        return {
+          _id: scan._id,
+          detectedPrice: scan.detectedPrice,
+          correctedPrice: scan.correctedPrice,
+          detectedConfidence: scan.detectedConfidence,
+          userCorrected: scan.userCorrected,
+          barcode: scan.barcode,
+          productName,
+          productBrand,
+          storeId: scan.storeId,
+          modelVersion: scan.modelVersion,
+          timestamp: scan.timestamp,
+          usedForTraining: scan.usedForTraining,
+          imageHash: scan.imageHash,
+          imageBase64: scan.imageBase64, // Include image for display
+        };
+      })
+    );
+
+    return enriched;
   },
 });
 
@@ -424,5 +447,156 @@ export const getDailyActivity = query({
     return Object.entries(dailyData)
       .map(([date, data]) => ({ date, ...data }))
       .sort((a, b) => a.date.localeCompare(b.date));
+  },
+});
+
+/**
+ * Delete all price scans
+ */
+export const deleteAllPriceScans = mutation({
+  args: {},
+  handler: async (ctx) => {
+    const scans = await ctx.db.query("priceObservations").collect();
+    let deleted = 0;
+    for (const scan of scans) {
+      await ctx.db.delete(scan._id);
+      deleted++;
+    }
+    return { deleted, message: `Deleted ${deleted} price scans` };
+  },
+});
+
+/**
+ * Delete all training scans
+ */
+export const deleteAllTrainingScans = mutation({
+  args: {},
+  handler: async (ctx) => {
+    const scans = await ctx.db.query("trainingScans").collect();
+    let deleted = 0;
+    for (const scan of scans) {
+      await ctx.db.delete(scan._id);
+      deleted++;
+    }
+    return { deleted, message: `Deleted ${deleted} training scans` };
+  },
+});
+
+/**
+ * Delete all images (clears image references from products)
+ */
+export const deleteAllImages = mutation({
+  args: {},
+  handler: async (ctx) => {
+    const products = await ctx.db.query("products").collect();
+    let updated = 0;
+    for (const product of products) {
+      if (product.imageUrl || product.submittedImageStorageId) {
+        await ctx.db.patch(product._id, {
+          imageUrl: undefined,
+          imageUrlSmall: undefined,
+          imageUrlOriginal: undefined,
+          submittedImageStorageId: undefined,
+        });
+        updated++;
+      }
+    }
+    return { updated, message: `Updated ${updated} products to remove images` };
+  },
+});
+
+/**
+ * Delete all products
+ */
+export const deleteAllProducts = mutation({
+  args: {},
+  handler: async (ctx) => {
+    const products = await ctx.db.query("products").collect();
+    let deleted = 0;
+    for (const product of products) {
+      await ctx.db.delete(product._id);
+      deleted++;
+    }
+    return { deleted, message: `Deleted ${deleted} products` };
+  },
+});
+
+/**
+ * Get all products for the products page
+ */
+export const getAllProducts = query({
+  args: {
+    limit: v.optional(v.number()),
+  },
+  handler: async (ctx, args) => {
+    const limit = args.limit ?? 100;
+    const products = await ctx.db.query("products").collect();
+
+    return products.slice(0, limit).map(p => ({
+      _id: p._id,
+      upc: p.upc,
+      name: p.name,
+      brand: p.brand,
+      imageUrl: p.imageUrl,
+      imageUrlSmall: p.imageUrlSmall,
+      imageUrlOriginal: p.imageUrlOriginal,
+      source: p.source,
+      productType: p.productType,
+      categories: p.categories,
+      nutriscoreGrade: p.nutriscoreGrade,
+      createdAt: p.createdAt,
+      updatedAt: p.updatedAt,
+    }));
+  },
+});
+
+/**
+ * Update a product's display name
+ */
+export const updateProductName = mutation({
+  args: {
+    productId: v.id("products"),
+    name: v.string(),
+  },
+  handler: async (ctx, args) => {
+    await ctx.db.patch(args.productId, {
+      name: args.name,
+      updatedAt: Date.now(),
+    });
+    return { success: true };
+  },
+});
+
+/**
+ * Update a product's display image
+ */
+export const updateProductImage = mutation({
+  args: {
+    productId: v.id("products"),
+    imageUrl: v.string(),
+  },
+  handler: async (ctx, args) => {
+    await ctx.db.patch(args.productId, {
+      imageUrl: args.imageUrl,
+      updatedAt: Date.now(),
+    });
+    return { success: true };
+  },
+});
+
+/**
+ * Delete specific products by IDs
+ */
+export const deleteProducts = mutation({
+  args: {
+    productIds: v.array(v.id("products")),
+  },
+  handler: async (ctx, args) => {
+    let deleted = 0;
+    for (const id of args.productIds) {
+      await ctx.db.delete(id);
+      deleted++;
+    }
+    return { deleted, message: `Deleted ${deleted} products` };
   },
 });

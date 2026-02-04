@@ -94,6 +94,7 @@ const schema = defineSchema({
     address: v.optional(v.string()),
     lat: v.optional(v.number()),
     lng: v.optional(v.number()),
+    hidden: v.optional(v.boolean()), // Hidden stores don't show in the app
     createdAt: v.number(),
   })
     .index("by_chain", ["chainId"])
