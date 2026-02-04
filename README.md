@@ -1,3 +1,40 @@
+# OpenAisle — Landing Page
+
+This workspace contains the OpenAisle Next.js app and a landing page designed to reproduce the layout rhythm and structure of the Yuka website while remaining original in branding, copy, and assets.
+
+Quick start
+
+1. Install dependencies
+
+```bash
+pnpm install
+# or
+npm install
+```
+
+2. Run development server
+
+```bash
+npm run dev
+```
+
+3. Build for production
+
+```bash
+npm run build
+npm run start
+```
+
+Project structure
+
+- `/app` — Next.js App Router pages (landing page at `/app/page.tsx`)
+- `/components` — Reusable UI components (Nav, Hero, Features, Trust, CTA, Footer)
+- `/content/copy.ts` — Centralized copy for the landing page
+- `/reference-spec.md` — Design spec and tokens
+
+Notes
+
+- All visual assets added are original placeholders (SVG mockups). Replace with final production assets as needed.
 This is a [Next.js](https://nextjs.org) project bootstrapped with [`create-next-app`](https://nextjs.org/docs/app/api-reference/cli/create-next-app).
 
 

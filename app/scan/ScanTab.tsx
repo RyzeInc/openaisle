@@ -49,6 +49,7 @@ import {
   triggerHaptic,
 } from "@/lib/audioFeedback";
 import { getCameraTroubleshooting } from "@/lib/cameraTroubleshooting";
+import { lockToPortrait, unlockOrientation } from "@/lib/orientation";
 
 // Low-light optimizations
 import {
@@ -208,12 +209,48 @@ export default function ScanTab() {
     ensureSeeded?.({}).catch(() => {});
   }, [ensureSeeded]);
 
+  // Try to lock screen orientation to portrait while the Scan tab is active.
+  useEffect(() => {
+    let active = true;
+
+    (async () => {
+      if (!active) return;
+      if (activeTab === "scan") {
+        const ok = await lockToPortrait();
+        if (!ok && !orientationNoticeShownRef.current) {
+          // Only show user-facing notice once per session if locking failed.
+          orientationNoticeShownRef.current = true;
+          addToast({
+            type: "info",
+            title: "Rotation lock unavailable",
+            message:
+              "Could not lock to portrait on this device/browser. If you need a stable orientation, enable rotation lock in system settings or use the PWA on Android.",
+          });
+        }
+      } else {
+        // Leaving scan tab — best-effort unlock
+        unlockOrientation();
+      }
+    })();
+
+    return () => {
+      active = false;
+      // If we unmount, make sure to attempt unlock
+      try {
+        unlockOrientation();
+      } catch {
+        /* ignore */
+      }
+    };
+  }, [activeTab, addToast]);
+
   const [state, dispatch] = useReducer(scanReducer, initialState);
 
   const videoRef = useRef<HTMLVideoElement | null>(null);
   const trainingCanvasRef = useRef<HTMLCanvasElement | null>(null); // For capturing training images
   const barcodeEngineRef = useRef<ScannerEngine | null>(null);
   const priceEngineRef = useRef<ScannerEngine | null>(null);
+  const orientationNoticeShownRef = useRef<boolean>(false);
 
   const [cameraError, setCameraError] = useState<string | null>(null);
   const [liveBarcode, setLiveBarcode] = useState<string | null>(null);
