@@ -11,14 +11,20 @@ import { useToast } from "@/components/ui/toast";
 
 // New UI components
 import { type Store } from "./StoreLensSwitcher";
-import { BasketItemRow, BasketItemList, type BasketItem } from "./BasketItemRow";
+import { BasketItemRow, type BasketItem } from "./BasketItemRow";
 import { StoreComparisonView, type StoreTotal } from "./StoreComparisonView";
 import { StoreCompareChips, SubstitutionBanner, BasketTotal } from "./StoreCompareChips";
+import { StoreSelector, type StoreOption } from "./StoreSelector";
+import { InfoMenu, InfoButton } from "./InfoMenu";
+import { ProductDetailSheet } from "./ProductDetailSheet";
+import { SwipeableRow } from "@/components/ui/swipeable-row";
 import { SkeletonBasketRow } from "@/components/ui/skeleton";
 import { ErrorBoundary } from "@/components/ui/error";
 import { useTabs } from "@/components/tabs/TabShell";
 import { EmptyBasketIllustration } from "@/components/ui/illustrations";
 import type { MatchType } from "@/components/ui/match-badge";
+import type { VerificationLevel } from "@/components/ui/verification-badge";
+import { Trash2 } from "lucide-react";
 
 /**
  * BasketTab - Modern grocery basket with store comparison
@@ -42,6 +48,16 @@ function BasketContent() {
   const [showCompare, setShowCompare] = useState(false);
   const [showAllStores, setShowAllStores] = useState(false);
   const [compareStoreId, setCompareStoreId] = useState<string | null>(null);
+  
+  // Selection mode for multi-delete
+  const [selectionMode, setSelectionMode] = useState(false);
+  const [selectedItems, setSelectedItems] = useState<Set<string>>(new Set());
+  
+  // Info menu state
+  const [showInfoMenu, setShowInfoMenu] = useState(false);
+  
+  // Product detail sheet state
+  const [detailItem, setDetailItem] = useState<BasketItem | null>(null);
 
   // Mutations
   const updateQuantity = useMutation(api.baskets.updateQuantity);
@@ -102,6 +118,8 @@ function BasketContent() {
       currentObservedAt?: number;
       updatedAt?: number;
       matchType?: MatchType;
+      imageUrl?: string;
+      verificationLevel?: VerificationLevel;
     };
 
     type LegacyItem = {
@@ -127,6 +145,8 @@ function BasketContent() {
         comparePriceCents: line.comparePriceCents ?? undefined,
         observedAt: line.currentObservedAt ?? line.updatedAt,
         matchType: line.matchType,
+        imageUrl: line.imageUrl ?? undefined,
+        verificationLevel: line.verificationLevel ?? "initial" as VerificationLevel,
       }));
     }
 
@@ -142,11 +162,24 @@ function BasketContent() {
         currentPriceCents: Math.round((item.price ?? 0) * 100),
         observedAt: item.createdAt,
         matchType: "exact" as const,
+        verificationLevel: "initial" as VerificationLevel,
       }));
     }
 
     return [];
   }, [basketData, legacyItems]);
+  
+  // Convert stores to StoreOption format for the selector
+  const storeOptions: StoreOption[] = useMemo(() => {
+    if (!stores) return [];
+    return stores.map((s: { _id: string; name: string; chainName: string; chainSlug: string; address?: string }) => ({
+      id: s._id,
+      name: s.name,
+      chainName: s.chainName,
+      chainSlug: s.chainSlug,
+      address: s.address,
+    }));
+  }, [stores]);
 
   // Calculate match type counts for diff summary
   const matchCounts = useMemo(() => {
@@ -279,6 +312,79 @@ function BasketContent() {
     }
   }, [ownerKey, clearBasket, addToast]);
 
+  // Handle item tap - open product detail sheet (no navigation!)
+  const handleItemTap = useCallback((itemId: string) => {
+    const item = basketItems.find(i => i.id === itemId);
+    if (item) {
+      setDetailItem(item);
+    }
+  }, [basketItems]);
+  
+  // Handle view full details - only for when user really wants to navigate
+  const handleViewFullDetails = useCallback((productId: string) => {
+    window.location.href = `/product/${productId}`;
+  }, []);
+
+  // Selection mode handlers
+  const handleSelectionChange = useCallback((itemId: string, selected: boolean) => {
+    setSelectedItems(prev => {
+      const next = new Set(prev);
+      if (selected) {
+        next.add(itemId);
+      } else {
+        next.delete(itemId);
+      }
+      return next;
+    });
+  }, []);
+
+  const handleDeleteSelected = useCallback(async () => {
+    if (selectedItems.size === 0) return;
+    
+    try {
+      for (const itemId of selectedItems) {
+        await removeItem({ itemId: itemId as Id<"basketItems"> });
+      }
+      addToast({
+        type: "success",
+        title: `Removed ${selectedItems.size} item${selectedItems.size > 1 ? "s" : ""}`,
+      });
+      setSelectedItems(new Set());
+      setSelectionMode(false);
+    } catch (error) {
+      console.error("Failed to remove items:", error);
+      addToast({
+        type: "error",
+        title: "Couldn't remove items",
+        message: "Please try again",
+      });
+    }
+  }, [selectedItems, removeItem, addToast]);
+
+  const toggleSelectionMode = useCallback(() => {
+    setSelectionMode(prev => !prev);
+    if (selectionMode) {
+      setSelectedItems(new Set());
+    }
+  }, [selectionMode]);
+
+  // Handle info menu actions
+  const handleAnalytics = useCallback(() => {
+    addToast({
+      type: "info",
+      title: "Coming soon",
+      message: "Price analytics will be available soon",
+    });
+  }, [addToast]);
+
+  const handleHowTo = useCallback(() => {
+    addToast({
+      type: "info",
+      title: "How It Works",
+      message: "Scan prices to verify and help the community!",
+    });
+  }, [addToast]);
+
   // eslint-disable-next-line @typescript-eslint/no-unused-vars
   const handleSwap = useCallback((_itemId: string) => {
     // TODO: Open swap options sheet - future feature
@@ -293,153 +399,216 @@ function BasketContent() {
   const isEmpty = !isLoading && basketItems.length === 0;
 
   return (
-    <main className="min-h-dvh bg-[#F4EFE6] text-zinc-950 pb-28">
+    <main className="min-h-dvh bg-white text-zinc-950 pb-28">
       <div className="max-w-xl mx-auto">
-        {/* Header */}
-        <header className="sticky top-0 z-40 bg-[#F4EFE6]/95 backdrop-blur-sm px-4 pt-4 pb-3 border-b border-black/10">
+        {/* Header - matches screenshot design */}
+        <header className="sticky top-0 z-40 bg-white px-4 pt-4 pb-3 border-b border-zinc-100">
+          {/* Top row: Favorites link, Trash, Info button */}
           <div className="flex items-center justify-between gap-3 mb-3">
-            <div>
-              <h1 className="text-2xl font-semibold tracking-tight">Basket</h1>
-              {basketItems.length > 0 && (
-                <p className="text-sm text-zinc-500">
-                  {basketItems.length} item{basketItems.length !== 1 ? "s" : ""}
-                </p>
-              )}
-            </div>
+            <button
+              type="button"
+              onClick={() => {
+                // Navigate to favorites
+                addToast({
+                  type: "info",
+                  title: "Coming soon",
+                  message: "Favorites will be available soon",
+                });
+              }}
+              className="text-emerald-600 font-medium text-base hover:text-emerald-700"
+            >
+              Favorites
+            </button>
 
-            {/* View Mode Toggle */}
             <div className="flex items-center gap-2">
+              {/* Trash icon - clears entire list */}
               <button
                 type="button"
-                onClick={() => setShowAllStores(!showAllStores)}
-                className={`px-3 py-1.5 text-sm font-medium rounded-lg transition-colors ${
-                  showAllStores
-                    ? "bg-emerald-500 text-white"
-                    : "bg-zinc-100 text-zinc-600 hover:bg-zinc-200"
-                }`}
+                onClick={handleClearBasket}
+                disabled={basketItems.length === 0}
+                className="size-10 rounded-full flex items-center justify-center text-emerald-500 hover:bg-emerald-50 disabled:opacity-30 disabled:cursor-not-allowed"
+                aria-label="Clear basket"
               >
-                Compare Stores
+                <Trash2 className="size-6" strokeWidth={1.5} />
               </button>
+
+              {/* Info button with menu */}
+              <div className="relative">
+                <InfoButton onClick={() => setShowInfoMenu(true)} />
+                <InfoMenu
+                  isOpen={showInfoMenu}
+                  onClose={() => setShowInfoMenu(false)}
+                  onAnalytics={handleAnalytics}
+                  onHowTo={handleHowTo}
+                />
+              </div>
             </div>
           </div>
 
-          {/* Store Comparison Chips - the signature "same cart, different store" UX */}
-          {basketItems.length > 0 && (
-            <StoreCompareChips
-              stores={storeTotals}
-              selectedStoreId={currentStoreId ?? undefined}
+          {/* Second row: Basket title + Store selector */}
+          <div className="flex items-center justify-between gap-3">
+            <h1 className="text-3xl font-bold tracking-tight">Basket</h1>
+            
+            {/* Store Selector - Publix style button */}
+            <StoreSelector
+              stores={storeOptions}
+              selectedId={currentStoreId ?? undefined}
               onSelect={(storeId) => {
                 handleStoreChange(storeId);
                 addToast({
                   type: "success",
-                  title: `Viewing prices at ${storesList.find(s => s.id === storeId)?.name ?? "store"}`,
+                  title: `Viewing prices at ${storeOptions.find(s => s.id === storeId)?.chainName ?? "store"}`,
                 });
               }}
               isLoading={stores === undefined}
-              className="mt-2"
             />
-          )}
+          </div>
         </header>
 
         {/* Content */}
-        <div className="px-4 py-4 space-y-4">
+        <div className="py-2">
+          {/* Selection mode banner */}
+          {selectionMode && (
+            <div className="px-4 py-3 bg-emerald-50 border-b border-emerald-100 flex items-center justify-between">
+              <span className="text-sm text-emerald-700">
+                {selectedItems.size} selected
+              </span>
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setSelectionMode(false);
+                    setSelectedItems(new Set());
+                  }}
+                  className="px-3 py-1 text-sm text-zinc-600 hover:text-zinc-900"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="button"
+                  onClick={handleDeleteSelected}
+                  disabled={selectedItems.size === 0}
+                  className="px-3 py-1 text-sm bg-red-500 text-white rounded-lg hover:bg-red-600 disabled:opacity-50"
+                >
+                  Delete
+                </button>
+              </div>
+            </div>
+          )}
+
           {/* All Stores Comparison View (expanded list) */}
           {showAllStores && basketItems.length > 0 && (
-            <StoreComparisonView
-              stores={storeTotals}
-              currentStoreId={currentStoreId ?? undefined}
-              onStoreSelect={handleStoreSelectFromComparison}
-              isLoading={stores === undefined}
-            />
+            <div className="px-4 py-4">
+              <StoreComparisonView
+                stores={storeTotals}
+                currentStoreId={currentStoreId ?? undefined}
+                onStoreSelect={handleStoreSelectFromComparison}
+                isLoading={stores === undefined}
+              />
+            </div>
           )}
 
           {/* Substitution Banner - maintains trust */}
           {!showAllStores && (matchCounts.substituted > 0 || matchCounts.missing > 0) && (
-            <SubstitutionBanner
-              substitutedCount={matchCounts.substituted}
-              unavailableCount={matchCounts.missing}
-              onReviewSubstitutions={() => {
-                addToast({
-                  type: "info",
-                  title: "Coming soon",
-                  message: "Substitution review will be available soon",
-                });
-              }}
-            />
-          )}
-
-          {/* Total Summary (when not in all-stores view) */}
-          {!showAllStores && basketItems.length > 0 && (
-            <BasketTotal
-              totalCents={totals.current}
-              itemCount={basketItems.length}
-              storeName={currentStore?.name}
-              savings={storeTotals.length > 1 
-                ? Math.max(0, storeTotals[storeTotals.length - 1]?.totalCents - totals.current)
-                : undefined
-              }
-            />
+            <div className="px-4 py-2">
+              <SubstitutionBanner
+                substitutedCount={matchCounts.substituted}
+                unavailableCount={matchCounts.missing}
+                onReviewSubstitutions={() => {
+                  addToast({
+                    type: "info",
+                    title: "Coming soon",
+                    message: "Substitution review will be available soon",
+                  });
+                }}
+              />
+            </div>
           )}
 
           {/* Loading State */}
           {isLoading && (
-            <BasketItemList>
-              {Array.from({ length: 3 }).map((_, i) => (
+            <div className="divide-y divide-zinc-100">
+              {Array.from({ length: 5 }).map((_, i) => (
                 <SkeletonBasketRow key={i} />
               ))}
-            </BasketItemList>
+            </div>
           )}
 
           {/* Empty State */}
           {isEmpty && (
-            <div className="rounded-2xl border border-black/10 bg-white/80 p-8 text-center">
+            <div className="px-4 py-12 text-center">
               <div className="flex justify-center mb-4">
                 <EmptyBasketIllustration />
               </div>
-              <h3 className="font-medium text-zinc-900 mb-1">Your basket is empty</h3>
-              <p className="text-sm text-zinc-500 mb-4">
-                Scan products or search to add items to your basket
+              <h3 className="font-semibold text-zinc-900 mb-1 text-lg">Your basket is empty</h3>
+              <p className="text-sm text-zinc-500 mb-6">
+                Add items to your basket by scanning or searching
               </p>
               <button
                 type="button"
                 onClick={() => setActiveTab("search")}
-                className="inline-flex items-center justify-center px-4 py-2 bg-black text-white text-sm font-medium rounded-xl hover:bg-black/90 transition-colors"
+                className="inline-flex items-center justify-center px-6 py-2.5 bg-emerald-600 text-white text-sm font-semibold rounded-full hover:bg-emerald-700 transition-colors"
               >
                 Start Shopping
               </button>
             </div>
           )}
 
-          {/* Basket Items */}
+          {/* Basket Items - swipe to delete */}
           {!isLoading && !isEmpty && (
-            <>
-              <BasketItemList>
-                {basketItems.map((item) => (
+            <div className="divide-y divide-zinc-100">
+              {basketItems.map((item) => (
+                <SwipeableRow
+                  key={item.id}
+                  onDelete={() => handleRemove(item.id)}
+                >
                   <BasketItemRow
-                    key={item.id}
                     item={item}
                     showComparison={showCompare && !!compareStore}
-                    onQuantityChange={handleQuantityChange}
-                    onRemove={handleRemove}
-                    onSwap={handleSwap}
+                    onTap={handleItemTap}
+                    selectionMode={selectionMode}
+                    isSelected={selectedItems.has(item.id)}
+                    onSelectionChange={handleSelectionChange}
                   />
-                ))}
-              </BasketItemList>
+                </SwipeableRow>
+              ))}
+            </div>
+          )}
 
-              {/* Clear Basket */}
-              <div className="pt-4 border-t border-zinc-100">
-                <button
-                  type="button"
-                  onClick={handleClearBasket}
-                  className="w-full py-2 text-sm text-red-600 hover:text-red-700 hover:bg-red-50 rounded-lg transition-colors"
-                >
-                  Clear Basket
-                </button>
-              </div>
-            </>
+          {/* Total Summary (when not in all-stores view) */}
+          {!showAllStores && basketItems.length > 0 && (
+            <div className="px-4 py-4 border-t border-zinc-100">
+              <BasketTotal
+                totalCents={totals.current}
+                itemCount={basketItems.length}
+                storeName={currentStore?.name}
+                savings={storeTotals.length > 1 
+                  ? Math.max(0, storeTotals[storeTotals.length - 1]?.totalCents - totals.current)
+                  : undefined
+                }
+              />
+            </div>
           )}
         </div>
       </div>
+      
+      {/* Product Detail Sheet - opens on item tap instead of navigation */}
+      <ProductDetailSheet
+        item={detailItem}
+        isOpen={detailItem !== null}
+        onClose={() => setDetailItem(null)}
+        onViewFullDetails={handleViewFullDetails}
+        onUpdatePrice={(productId) => {
+          setDetailItem(null);
+          // Navigate to scan with product context
+          setActiveTab("scan");
+        }}
+        onRemoveFromBasket={(itemId) => {
+          handleRemove(itemId);
+          setDetailItem(null);
+        }}
+        storeName={currentStore?.name}
+      />
     </main>
   );
 }

@@ -335,6 +335,7 @@ export const getDetailedBasketView = query({
       name: string;
       brand: string | null;
       sizeText: string | null;
+      imageUrl: string | null;
       quantity: number;
       quantityUnit: string;
       currentPriceCents: number | null;
@@ -387,6 +388,7 @@ export const getDetailedBasketView = query({
         name: product?.name ?? (product?.upc ? `UPC ${product.upc}` : "Unknown item"),
         brand: product?.brand ?? null,
         sizeText: product?.sizeText ?? null,
+        imageUrl: product?.imageUrl ?? product?.imageUrlSmall ?? null,
         quantity: it.quantity,
         quantityUnit: it.quantityUnit ?? "ea",
         currentPriceCents: currentCents,

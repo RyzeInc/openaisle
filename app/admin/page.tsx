@@ -306,7 +306,8 @@ export default function AdminPage() {
   };
 
   return (
-    <div className="min-h-screen bg-[#0a0a0c] text-white overflow-x-hidden relative">
+    <div className="app-shell">
+    <div className="h-full bg-[#0a0a0c] text-white overflow-y-auto overflow-x-hidden relative scrollable-content">
       {/* Background gradient orbs */}
       <GradientOrb className="w-[600px] h-[600px] bg-orange-500 -top-40 -right-40" />
       <GradientOrb className="w-[400px] h-[400px] bg-orange-600 bottom-20 -left-20" />
@@ -566,6 +567,7 @@ export default function AdminPage() {
           </div>
         </div>
       </main>
+    </div>
     </div>
   );
 }

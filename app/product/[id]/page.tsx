@@ -139,7 +139,7 @@ export default function ProductDetailPage() {
   
   if (product === undefined) {
     return (
-      <main className="min-h-dvh bg-white pb-safe">
+      <div className="app-shell bg-white overflow-auto pb-safe">
         <header className="sticky top-0 z-40 bg-white/95 backdrop-blur-sm px-4 py-3 border-b border-zinc-100">
           <button
             type="button"
@@ -150,13 +150,13 @@ export default function ProductDetailPage() {
           </button>
         </header>
         <SkeletonProductDetail className="p-4" />
-      </main>
+      </div>
     );
   }
   
   if (product === null) {
     return (
-      <main className="min-h-dvh bg-white flex flex-col items-center justify-center p-4">
+      <div className="app-shell bg-white flex flex-col items-center justify-center p-4">
         <AlertTriangle className="size-12 text-amber-500 mb-4" />
         <h1 className="text-xl font-semibold text-zinc-900 mb-2">Product Not Found</h1>
         <p className="text-zinc-500 mb-6">This product may have been removed.</p>
@@ -167,7 +167,7 @@ export default function ProductDetailPage() {
         >
           Go Back
         </button>
-      </main>
+      </div>
     );
   }
   
@@ -180,7 +180,7 @@ export default function ProductDetailPage() {
   const productSize = product.size ? parseSize(product.size) : null;
   
   return (
-    <main className="min-h-dvh bg-white pb-32">
+    <div className="app-shell bg-white overflow-auto pb-32">
       {/* Header */}
       <header className="sticky top-0 z-40 bg-white/95 backdrop-blur-sm px-4 py-3 border-b border-zinc-100 flex items-center justify-between">
         <button
@@ -376,7 +376,7 @@ export default function ProductDetailPage() {
           </button>
         </div>
       </div>
-    </main>
+    </div>
   );
 }
 

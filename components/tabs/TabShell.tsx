@@ -50,7 +50,7 @@ function TabPane({
     <section
       aria-hidden={!active}
       className={[
-        "absolute inset-0",
+        "absolute inset-0 overflow-auto overscroll-contain",
         "transition-transform transition-opacity duration-200 ease-out",
         active
           ? "opacity-100 translate-x-0 pointer-events-auto"
@@ -71,14 +71,16 @@ export function TabShell({
   renderTabBar: () => React.ReactNode;
   tabs: Record<TabId, React.ReactNode>;
 }) {
-  const [activeTab, setActiveTabState] = useState<TabId>(() => {
-    try {
-      if (typeof window !== "undefined") return readHashTab() ?? initialTab;
-    } catch {
-      // ignore
+  // Always start with initialTab on both server and client to avoid hydration mismatch
+  const [activeTab, setActiveTabState] = useState<TabId>(initialTab);
+
+  // Sync with URL hash after hydration (client-only)
+  useEffect(() => {
+    const hashTab = readHashTab();
+    if (hashTab && hashTab !== activeTab) {
+      setActiveTabState(hashTab);
     }
-    return initialTab;
-  });
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
   // Preserve scroll per tab (best-effort)
   const lastScrollY = useRef<Record<TabId, number>>({
@@ -137,14 +139,14 @@ export function TabShell({
 
   return (
     <TabsContext.Provider value={ctxValue}>
-      <div className="relative min-h-dvh bg-[#F4EFE6]">
+      <div className="fixed inset-0 bg-[#F4EFE6] flex flex-col">
         <div
-          className="relative min-h-dvh"
+          className="relative flex-1 min-h-0"
           style={{
             paddingBottom: `calc(${TAB_BAR_HEIGHT}px + env(safe-area-inset-bottom))`,
           }}
         >
-          <div className="relative min-h-dvh">
+          <div className="relative w-full h-full">
             <TabPane id="scan" activeTab={activeTab}>
               {tabs.scan}
             </TabPane>

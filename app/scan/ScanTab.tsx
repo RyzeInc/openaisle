@@ -34,7 +34,7 @@ import {
 
 import { RotateCcw, Flashlight, FlashlightOff, Camera, X, Loader2, Keyboard } from "lucide-react";
 
-import { StoreSelectScreen, type StoreOption } from "@/components/scan/StoreSelectScreen";
+import { StoreMapSelect, type StoreOption } from "@/components/scan/StoreMapSelect";
 import { ManualProductEntry } from "@/components/scan/ManualProductEntry";
 
 // New utilities
@@ -743,6 +743,8 @@ export default function ScanTab() {
       name: s.name,
       chainName: s.chainName,
       address: s.address,
+      lat: s.lat,
+      lng: s.lng,
     }));
   }, [storesList]);
 
@@ -1109,9 +1111,9 @@ export default function ScanTab() {
 
   return (
     <>
-      {/* Store Selection Screen - shown before scanning starts */}
+      {/* Store Selection Screen - Map-first view with bottom sheet */}
       {state.phase === "storeSelect" && (
-        <StoreSelectScreen
+        <StoreMapSelect
           stores={storeOptions}
           lastStoreId={currentStoreId}
           onSelectStore={handleSelectStore}

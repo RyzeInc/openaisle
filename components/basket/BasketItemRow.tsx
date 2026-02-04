@@ -5,6 +5,8 @@ import { cn } from "@/lib/utils";
 import { QuantityStepper } from "@/components/ui/quantity-stepper";
 import { MatchBadge, type MatchType } from "@/components/ui/match-badge";
 import { ConfidencePill } from "@/components/ui/confidence-pill";
+import { ProductImage } from "@/components/ui/product-image";
+import { VerificationBadge, TimeStamp, type VerificationLevel } from "@/components/ui/verification-badge";
 import { ChevronRight, RefreshCw, Scale } from "lucide-react";
 import type { PriceBasis } from "@/lib/priceBasisInference";
 
@@ -43,6 +45,12 @@ export interface BasketItem {
   // Freshness
   observedAt?: number;
   
+  // Verification level for price
+  verificationLevel?: VerificationLevel;
+  
+  // Product image URL
+  imageUrl?: string;
+  
   // Locked preferences (for canonical intent basket)
   preferredBrand?: string;
   allowSubstitute?: boolean;
@@ -61,10 +69,18 @@ interface BasketItemRowProps {
   onSwap?: (itemId: string) => void;
   /** Called to update price */
   onUpdatePrice?: (itemId: string) => void;
+  /** Called when item is tapped (navigate to detail) */
+  onTap?: (itemId: string) => void;
   /** Whether item is being updated */
   isUpdating?: boolean;
   /** Compact mode */
   compact?: boolean;
+  /** Whether the row is in selection mode */
+  selectionMode?: boolean;
+  /** Whether the item is selected */
+  isSelected?: boolean;
+  /** Called when selection changes */
+  onSelectionChange?: (itemId: string, selected: boolean) => void;
   className?: string;
 }
 
@@ -93,20 +109,155 @@ function formatDelta(currentCents?: number, compareCents?: number): { text: stri
 }
 
 /**
- * BasketItemRow - Individual basket item with full functionality
+ * BasketItemRow - Individual basket item matching the screenshot design
  * 
  * Features:
- * - Product info (name, brand, size)
- * - Quantity stepper with remove action
- * - Price display with price basis chip
- * - Unit price for multi-quantity or variable-weight
- * - Match badge when item was resolved differently
- * - Swap options trigger
- * - Update price link
- * - Confidence pill for freshness
- * - Variable-weight display (e.g., "2.3 lb @ $2.99/lb")
+ * - Product image (or placeholder)
+ * - Product name and brand
+ * - Price display
+ * - Verification checkmarks (gray/green, single/double)
+ * - Timestamp showing data freshness
+ * - Tap to view details / chevron indicator
+ * - Optional selection mode for multi-delete
  */
 export function BasketItemRow({
+  item,
+  showComparison = false,
+  onQuantityChange,
+  onRemove,
+  onSwap,
+  onUpdatePrice,
+  onTap,
+  isUpdating = false,
+  compact = false,
+  selectionMode = false,
+  isSelected = false,
+  onSelectionChange,
+  className,
+}: BasketItemRowProps) {
+  const delta = formatDelta(item.currentPriceCents, item.comparePriceCents);
+  const priceBasis = (item.currentPriceBasis ?? "each") as PriceBasis;
+  const isVariableWeight = priceBasis === "lb" || priceBasis === "kg";
+  
+  // Calculate line total
+  const lineTotal = React.useMemo(() => {
+    if (item.currentPriceCents == null) return undefined;
+    
+    if (isVariableWeight && item.estimatedWeight) {
+      return Math.round(item.currentPriceCents * item.estimatedWeight);
+    }
+    
+    return item.currentPriceCents * item.quantity;
+  }, [item.currentPriceCents, item.quantity, item.estimatedWeight, isVariableWeight]);
+
+  const handleTap = () => {
+    if (selectionMode && onSelectionChange) {
+      onSelectionChange(item.id, !isSelected);
+    } else {
+      onTap?.(item.id);
+    }
+  };
+
+  return (
+    <article
+      className={cn(
+        "flex items-center gap-3 bg-white transition-all cursor-pointer",
+        "active:bg-zinc-50 hover:bg-zinc-50/50",
+        compact ? "px-3 py-2.5" : "px-4 py-3",
+        isUpdating && "opacity-60",
+        isSelected && "bg-emerald-50",
+        className
+      )}
+      onClick={handleTap}
+    >
+      {/* Selection checkbox (when in selection mode) */}
+      {selectionMode && (
+        <button
+          type="button"
+          onClick={(e) => {
+            e.stopPropagation();
+            onSelectionChange?.(item.id, !isSelected);
+          }}
+          className={cn(
+            "shrink-0 size-6 rounded-full border-2 flex items-center justify-center transition-colors",
+            isSelected
+              ? "bg-emerald-500 border-emerald-500 text-white"
+              : "border-zinc-300 bg-white"
+          )}
+        >
+          {isSelected && (
+            <svg viewBox="0 0 12 12" className="size-3" fill="none" stroke="currentColor" strokeWidth="2">
+              <path d="M2 6L5 9L10 3" strokeLinecap="round" strokeLinejoin="round" />
+            </svg>
+          )}
+        </button>
+      )}
+
+      {/* Product Image */}
+      <ProductImage
+        src={item.imageUrl}
+        alt={item.name}
+        size={compact ? "xs" : "sm"}
+        className="shrink-0 rounded-lg"
+      />
+
+      {/* Product Info */}
+      <div className="flex-1 min-w-0">
+        {/* Name */}
+        <h3 className={cn(
+          "font-medium text-zinc-900 leading-tight",
+          compact ? "text-sm line-clamp-1" : "text-base line-clamp-2"
+        )}>
+          {item.name}
+        </h3>
+        
+        {/* Brand */}
+        {item.brand && (
+          <p className="text-sm text-zinc-500 mt-0.5 line-clamp-1">
+            {item.brand}
+          </p>
+        )}
+
+        {/* Price row: price + verification + timestamp */}
+        <div className="flex items-center gap-2 mt-1.5">
+          {/* Price */}
+          {lineTotal != null && (
+            <span className="text-base font-semibold text-zinc-900">
+              {formatPrice(lineTotal)}
+            </span>
+          )}
+
+          {/* Verification badge */}
+          {item.verificationLevel && (
+            <VerificationBadge 
+              level={item.verificationLevel} 
+              size="md"
+            />
+          )}
+
+          {/* Timestamp */}
+          {item.observedAt && (
+            <TimeStamp 
+              timestamp={item.observedAt} 
+              compact={true}
+            />
+          )}
+        </div>
+      </div>
+
+      {/* Chevron (tap to view details) */}
+      {!selectionMode && (
+        <ChevronRight className="size-5 text-zinc-300 shrink-0" />
+      )}
+    </article>
+  );
+}
+
+/**
+ * BasketItemRowLegacy - Original detailed view with quantity stepper
+ * Use this for expanded item views or when editing quantities
+ */
+export function BasketItemRowDetailed({
   item,
   showComparison = false,
   onQuantityChange,
@@ -116,7 +267,7 @@ export function BasketItemRow({
   isUpdating = false,
   compact = false,
   className,
-}: BasketItemRowProps) {
+}: Omit<BasketItemRowProps, 'selectionMode' | 'isSelected' | 'onSelectionChange' | 'onTap'>) {
   const delta = formatDelta(item.currentPriceCents, item.comparePriceCents);
   const priceBasis = (item.currentPriceBasis ?? "each") as PriceBasis;
   const isVariableWeight = priceBasis === "lb" || priceBasis === "kg";
@@ -151,16 +302,13 @@ export function BasketItemRow({
         className
       )}
     >
-      {/* Product Image Placeholder */}
-      <div
-        className={cn(
-          "shrink-0 rounded-lg bg-gradient-to-br from-zinc-100 to-zinc-200 flex items-center justify-center text-zinc-400",
-          compact ? "size-10" : "size-12"
-        )}
-        aria-hidden="true"
-      >
-        <span className="text-[10px] font-medium">IMG</span>
-      </div>
+      {/* Product Image */}
+      <ProductImage
+        src={item.imageUrl}
+        alt={item.name}
+        size={compact ? "xs" : "sm"}
+        className="shrink-0 rounded-lg"
+      />
 
       {/* Product Info */}
       <div className="flex-1 min-w-0">
@@ -226,6 +374,11 @@ export function BasketItemRow({
             >
               Update price
             </button>
+          )}
+          
+          {/* Verification badge */}
+          {item.verificationLevel && (
+            <VerificationBadge level={item.verificationLevel} size="sm" />
           )}
           
           {item.observedAt && (

@@ -3,5 +3,9 @@
 import PostsTab from "@/components/posts/PostsTab";
 
 export default function PostsPage() {
-  return <PostsTab />;
+  return (
+    <div className="app-shell bg-[#F4EFE6]">
+      <PostsTab />
+    </div>
+  );
 }
