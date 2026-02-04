@@ -361,15 +361,17 @@ function SearchContent() {
     return filters;
   }, [brand]);
 
-  // Convert stores to Store type for switcher
-  type StoreListItem = { _id: string; name: string; chainName: string; chainSlug: string };
+  // Convert stores to Store type for switcher - filter to only visible locations
+  type StoreListItem = { _id: string; name: string; chainName: string; chainSlug: string; kind: string; hidden?: boolean };
   const storesList: Store[] = useMemo(() => {
-    return (stores ?? []).map((s: StoreListItem) => ({
-      id: s._id,
-      name: s.name,
-      chainName: s.chainName,
-      chainSlug: s.chainSlug,
-    }));
+    return (stores ?? [])
+      .filter((s: StoreListItem) => s.kind === "location" && !s.hidden)
+      .map((s: StoreListItem) => ({
+        id: s._id,
+        name: s.name,
+        chainName: s.chainName,
+        chainSlug: s.chainSlug,
+      }));
   }, [stores]);
 
   const currentStore = storesList.find((s) => s.id === storeId) ?? null;

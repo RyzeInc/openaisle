@@ -41,11 +41,14 @@ export default function ProductDetailPage() {
   const [selectedStoreId, setSelectedStoreId] = useState<string | null>(null);
   const [isWishlisted, setIsWishlisted] = useState(false);
   
-  // Map stores by ID
+  // Map stores by ID (filter out hidden stores)
   const storeById = useMemo(() => {
     const map = new Map<string, { name: string; chainName: string }>();
     for (const store of stores ?? []) {
-      map.set(store._id, { name: store.name, chainName: store.chainName });
+      // Only include visible stores
+      if (!store.hidden) {
+        map.set(store._id, { name: store.name, chainName: store.chainName });
+      }
     }
     return map;
   }, [stores]);

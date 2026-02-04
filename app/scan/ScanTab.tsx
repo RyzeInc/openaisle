@@ -738,14 +738,17 @@ export default function ScanTab() {
   // ---------- Convert stores to UI format ----------
   const storeOptions: StoreOption[] = useMemo(() => {
     if (!storesList || !Array.isArray(storesList)) return [];
-    return storesList.map((s) => ({
-      id: String(s._id),
-      name: s.name,
-      chainName: s.chainName,
-      address: s.address,
-      lat: s.lat,
-      lng: s.lng,
-    }));
+    // Filter to only show visible locations (not hidden, and kind="location")
+    return storesList
+      .filter((s) => s.kind === "location" && !s.hidden)
+      .map((s) => ({
+        id: String(s._id),
+        name: s.name,
+        chainName: s.chainName,
+        address: s.address,
+        lat: s.lat,
+        lng: s.lng,
+      }));
   }, [storesList]);
 
   const availableStores: StoreInfo[] = useMemo(() => {

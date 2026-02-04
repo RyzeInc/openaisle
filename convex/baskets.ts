@@ -442,8 +442,9 @@ export const getBasketStoreTotals = query({
         return { stores: [] };
       }
 
-      // Get all stores
+      // Get all stores (filter out hidden stores)
       const allStores = await ctx.db.query("stores").collect();
+      const visibleStores = allStores.filter(store => !store.hidden);
       
       // Get chain info for each store
       const storeChains = await ctx.db.query("storeChains").collect();
@@ -484,7 +485,7 @@ export const getBasketStoreTotals = query({
         unavailableCount: number;
       }> = [];
 
-      for (const store of allStores) {
+      for (const store of visibleStores) {
         let totalCents = 0;
         let availableCount = 0;
         let unavailableCount = 0;

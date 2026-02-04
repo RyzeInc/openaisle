@@ -242,6 +242,28 @@ export const listStoreLocations = query({
   },
 });
 
+/** List only visible store locations (kind="location" and not hidden) with chain info */
+export const listVisibleStoreLocations = query({
+  args: {},
+  handler: async (ctx) => {
+    const stores = await ctx.db.query("stores")
+      .withIndex("by_kind", (q) => q.eq("kind", "location"))
+      .collect();
+    
+    // Filter out hidden stores
+    const visibleStores = stores.filter((s) => !s.hidden);
+    
+    const chains = await ctx.db.query("storeChains").collect();
+    const chainById = new Map(chains.map((c) => [c._id, c]));
+    
+    return visibleStores.map((s) => ({
+      ...s,
+      chainName: chainById.get(s.chainId)?.name ?? "Unknown",
+      chainSlug: chainById.get(s.chainId)?.slug ?? "unknown",
+    }));
+  },
+});
+
 /** Delete a store location */
 export const deleteStoreLocation = mutation({
   args: { storeId: v.id("stores") },
