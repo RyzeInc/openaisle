@@ -88,15 +88,19 @@ function BasketContent() {
   // Also fetch items as fallback (existing data) - skip if not authenticated
   const legacyItems = useQuery(api.items.list, ownerKey ? {} : "skip");
 
-  // Convert stores to Store type
+  // Convert stores to Store type - filter to only visible locations
   const storesList: Store[] = useMemo(() => {
     if (!stores) return [];
-    return stores.map((s: { _id: string; name: string; chainName: string; chainSlug: string }) => ({
-      id: s._id,
-      name: s.name,
-      chainName: s.chainName,
-      chainSlug: s.chainSlug,
-    }));
+    return stores
+      .filter((s: { _id: string; name: string; chainName: string; chainSlug: string; kind: string; hidden?: boolean }) => 
+        s.kind === "location" && s.hidden !== true
+      )
+      .map((s: { _id: string; name: string; chainName: string; chainSlug: string }) => ({
+        id: s._id,
+        name: s.name,
+        chainName: s.chainName,
+        chainSlug: s.chainSlug,
+      }));
   }, [stores]);
 
   const currentStore = storesList.find((s) => s.id === currentStoreId) ?? null;
