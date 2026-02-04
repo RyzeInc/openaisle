@@ -2,6 +2,7 @@
 
 import * as React from "react";
 import { cn } from "@/lib/utils";
+import dynamic from "next/dynamic";
 import {
   Search,
   MapPin,
@@ -11,12 +12,8 @@ import {
   List,
   Map,
   Navigation,
-  ChevronUp,
   ChevronDown,
-  X,
   Loader2,
-  Plus,
-  Minus,
 } from "lucide-react";
 
 // ============================================
@@ -57,8 +54,7 @@ function calculateDistance(
   lat2: number,
   lon2: number
 ): number {
-  // Haversine formula for distance in miles
-  const R = 3959; // Earth's radius in miles
+  const R = 3959;
   const dLat = ((lat2 - lat1) * Math.PI) / 180;
   const dLon = ((lon2 - lon1) * Math.PI) / 180;
   const a =
@@ -78,91 +74,20 @@ function formatDistance(miles: number): string {
 }
 
 // ============================================
-// MAP PIN COMPONENT
+// LEAFLET MAP (dynamically imported - no SSR)
 // ============================================
 
-interface MapPinProps {
-  store: StoreOption;
-  isSelected: boolean;
-  isNearest: boolean;
-  onClick: () => void;
-  style: React.CSSProperties;
-}
-
-function MapPinMarker({ store, isSelected, isNearest, onClick, style }: MapPinProps) {
-  return (
-    <button
-      type="button"
-      onClick={onClick}
-      style={style}
-      className={cn(
-        "absolute z-10 transform -translate-x-1/2 -translate-y-full transition-all duration-200",
-        "hover:z-20 hover:scale-110",
-        isSelected && "z-30 scale-125"
-      )}
-      title={store.name}
-    >
-      {/* Pin shape */}
-      <div
-        className={cn(
-          "relative flex items-center justify-center",
-          "w-10 h-12 rounded-full rounded-br-none rotate-45",
-          "shadow-lg",
-          isSelected
-            ? "bg-[#6c47ff] shadow-[#6c47ff]/40"
-            : isNearest
-            ? "bg-emerald-500 shadow-emerald-500/40"
-            : "bg-white shadow-black/20 border border-black/10"
-        )}
-      >
-        <div className="-rotate-45">
-          <Store
-            className={cn(
-              "size-4",
-              isSelected || isNearest ? "text-white" : "text-black/60"
-            )}
-          />
-        </div>
+const LeafletMap = dynamic(
+  () => import("./LeafletMapInner").then((mod) => mod.LeafletMapInner),
+  {
+    ssr: false,
+    loading: () => (
+      <div className="w-full h-full flex items-center justify-center bg-zinc-100">
+        <Loader2 className="size-8 text-[#6c47ff] animate-spin" />
       </div>
-      {/* Chain label */}
-      {(isSelected || isNearest) && (
-        <div
-          className={cn(
-            "absolute -bottom-6 left-1/2 -translate-x-1/2 whitespace-nowrap",
-            "px-2 py-0.5 rounded-full text-[10px] font-semibold",
-            isSelected
-              ? "bg-[#6c47ff] text-white"
-              : "bg-emerald-500 text-white"
-          )}
-        >
-          {store.chainName || store.name}
-        </div>
-      )}
-    </button>
-  );
-}
-
-// ============================================
-// USER LOCATION MARKER
-// ============================================
-
-interface UserMarkerProps {
-  style: React.CSSProperties;
-}
-
-function UserMarker({ style }: UserMarkerProps) {
-  return (
-    <div
-      style={style}
-      className="absolute z-40 transform -translate-x-1/2 -translate-y-1/2"
-    >
-      {/* Pulsing ring */}
-      <div className="absolute inset-0 -m-3 bg-blue-500/20 rounded-full animate-ping" />
-      {/* Blue dot */}
-      <div className="relative w-4 h-4 bg-blue-500 rounded-full border-2 border-white shadow-lg" />
-    </div>
-  );
-}
+    ),
+  }
+);
 
 // ============================================
 // BOTTOM SHEET
@@ -181,7 +106,7 @@ function BottomSheet({ state, onStateChange, children, storeCount }: BottomSheet
   const dragStartState = React.useRef<SheetState>(state);
 
   const heights: Record<SheetState, string> = {
-    collapsed: "56px", // Just the handle bar
+    collapsed: "56px",
     partial: "45vh",
     expanded: "75vh",
   };
@@ -197,13 +122,10 @@ function BottomSheet({ state, onStateChange, children, storeCount }: BottomSheet
     const clientY = "touches" in e ? e.touches[0].clientY : e.clientY;
     const delta = dragStartY.current - clientY;
 
-    // Determine new state based on drag distance
     if (delta > 60) {
-      // Dragged up significantly
       if (dragStartState.current === "collapsed") onStateChange("partial");
       else if (dragStartState.current === "partial") onStateChange("expanded");
     } else if (delta < -60) {
-      // Dragged down significantly
       if (dragStartState.current === "expanded") onStateChange("partial");
       else if (dragStartState.current === "partial") onStateChange("collapsed");
     }
@@ -214,7 +136,6 @@ function BottomSheet({ state, onStateChange, children, storeCount }: BottomSheet
   };
 
   const handleTap = () => {
-    // Tap to expand from collapsed
     if (state === "collapsed") {
       onStateChange("partial");
     }
@@ -224,12 +145,11 @@ function BottomSheet({ state, onStateChange, children, storeCount }: BottomSheet
     <div
       ref={sheetRef}
       className={cn(
-        "fixed inset-x-0 bottom-0 z-50 bg-white rounded-t-3xl shadow-2xl",
+        "fixed inset-x-0 bottom-0 z-[1000] bg-white rounded-t-3xl shadow-2xl",
         "transition-[height] duration-300 ease-out flex flex-col"
       )}
       style={{ height: heights[state] }}
     >
-      {/* Drag handle area - tappable when collapsed */}
       <div
         className="flex flex-col items-center pt-3 pb-2 cursor-grab active:cursor-grabbing touch-none"
         onTouchStart={handleDragStart}
@@ -242,7 +162,6 @@ function BottomSheet({ state, onStateChange, children, storeCount }: BottomSheet
         onClick={handleTap}
       >
         <div className="w-10 h-1 rounded-full bg-zinc-300 mb-2" />
-        {/* Show store count hint when collapsed */}
         {state === "collapsed" && (
           <p className="text-xs text-zinc-500 font-medium">
             {storeCount} nearby stores • Tap to view
@@ -250,7 +169,6 @@ function BottomSheet({ state, onStateChange, children, storeCount }: BottomSheet
         )}
       </div>
 
-      {/* Content - only visible when not collapsed */}
       {state !== "collapsed" && (
         <div className="flex-1 overflow-hidden flex flex-col">{children}</div>
       )}
@@ -259,18 +177,17 @@ function BottomSheet({ state, onStateChange, children, storeCount }: BottomSheet
 }
 
 // ============================================
-// STORE CARD IN BOTTOM SHEET
+// STORE CARD
 // ============================================
 
 interface StoreCardProps {
-  store: StoreOption;
-  distance?: number;
+  store: StoreOption & { distance?: number };
   isNearest: boolean;
   isSelected: boolean;
   onSelect: () => void;
 }
 
-function StoreCard({ store, distance, isNearest, isSelected, onSelect }: StoreCardProps) {
+function StoreCard({ store, isNearest, isSelected, onSelect }: StoreCardProps) {
   return (
     <button
       type="button"
@@ -284,7 +201,6 @@ function StoreCard({ store, distance, isNearest, isSelected, onSelect }: StoreCa
           : "bg-white/70 border border-black/10 hover:bg-white"
       )}
     >
-      {/* Store Icon */}
       <div
         className={cn(
           "p-2.5 rounded-xl shrink-0",
@@ -303,7 +219,6 @@ function StoreCard({ store, distance, isNearest, isSelected, onSelect }: StoreCa
         />
       </div>
 
-      {/* Store Info */}
       <div className="flex-1 min-w-0">
         <div className="flex items-center gap-2">
           <p
@@ -340,20 +255,22 @@ function StoreCard({ store, distance, isNearest, isSelected, onSelect }: StoreCa
         )}
       </div>
 
-      {/* Distance + Arrow */}
       <div className="flex items-center gap-2 shrink-0">
-        {distance !== undefined && (
+        {store.distance !== undefined && (
           <span
             className={cn(
               "text-sm font-medium",
               isSelected ? "text-white/80" : "text-black/50"
             )}
           >
-            {formatDistance(distance)}
+            {formatDistance(store.distance)}
           </span>
         )}
         <ChevronRight
-          className={cn("size-5", isSelected ? "text-white/60" : "text-black/30")}
+          className={cn(
+            "size-5",
+            isSelected ? "text-white/60" : "text-black/30"
+          )}
         />
       </div>
     </button>
@@ -370,40 +287,19 @@ export function StoreMapSelect({
   onSelectStore,
   className,
 }: StoreMapSelectProps) {
-  // View state
   const [viewMode, setViewMode] = React.useState<ViewMode>("map");
   const [sheetState, setSheetState] = React.useState<SheetState>("collapsed");
   const [searchQuery, setSearchQuery] = React.useState("");
   const [selectedPinId, setSelectedPinId] = React.useState<string | null>(null);
 
-  // Location state
   const [userLocation, setUserLocation] = React.useState<UserLocation | null>(null);
   const [locationError, setLocationError] = React.useState<string | null>(null);
   const [isLocating, setIsLocating] = React.useState(true);
 
-  // Map state - center and zoom with touch gesture support
-  const [mapCenter, setMapCenter] = React.useState<UserLocation>({ lat: 30.4383, lng: -84.2807 }); // Tallahassee default
-  const [mapZoom, setMapZoom] = React.useState(14); // Higher zoom = more focused on user
-  const mapRef = React.useRef<HTMLDivElement>(null);
+  const [mapCenter, setMapCenter] = React.useState<[number, number]>([30.4383, -84.2807]);
+  const [mapZoom, setMapZoom] = React.useState(14);
 
-  // Touch gesture state
-  const touchState = React.useRef<{
-    isPanning: boolean;
-    isPinching: boolean;
-    lastTouchX: number;
-    lastTouchY: number;
-    lastPinchDistance: number;
-    lastCenter: UserLocation;
-  }>({
-    isPanning: false,
-    isPinching: false,
-    lastTouchX: 0,
-    lastTouchY: 0,
-    lastPinchDistance: 0,
-    lastCenter: { lat: 30.4383, lng: -84.2807 },
-  });
-
-  // Get user location on mount
+  // Get user location
   React.useEffect(() => {
     if (!navigator.geolocation) {
       setLocationError("Geolocation not supported");
@@ -418,7 +314,7 @@ export function StoreMapSelect({
           lng: position.coords.longitude,
         };
         setUserLocation(loc);
-        setMapCenter(loc);
+        setMapCenter([loc.lat, loc.lng]);
         setIsLocating(false);
       },
       (error) => {
@@ -430,12 +326,7 @@ export function StoreMapSelect({
     );
   }, []);
 
-  // Filter stores with location data
-  const storesWithLocation = React.useMemo(() => {
-    return stores.filter((s) => s.lat !== undefined && s.lng !== undefined);
-  }, [stores]);
-
-  // Calculate distances and sort by proximity
+  // Filter and sort stores
   const sortedStores = React.useMemo(() => {
     const withDistance = stores.map((store) => {
       let distance: number | undefined;
@@ -450,7 +341,6 @@ export function StoreMapSelect({
       return { ...store, distance };
     });
 
-    // Sort: stores with distance first (by distance), then others
     return withDistance.sort((a, b) => {
       if (a.distance !== undefined && b.distance !== undefined) {
         return a.distance - b.distance;
@@ -461,10 +351,8 @@ export function StoreMapSelect({
     });
   }, [stores, userLocation]);
 
-  // Nearest store
   const nearestStore = sortedStores[0];
 
-  // Filter by search
   const filteredStores = React.useMemo(() => {
     if (!searchQuery.trim()) return sortedStores;
     const q = searchQuery.toLowerCase();
@@ -476,157 +364,37 @@ export function StoreMapSelect({
     );
   }, [sortedStores, searchQuery]);
 
-  // Last used store
   const lastStore = React.useMemo(() => {
     if (!lastStoreId) return null;
     return stores.find((s) => s.id === lastStoreId) ?? null;
   }, [stores, lastStoreId]);
 
-  // Map bounds calculation - centered on mapCenter (which follows gestures)
-  const mapBounds = React.useMemo(() => {
-    // Use mapCenter which is updated by touch gestures
-    const center = mapCenter;
-    
-    // Zoom level determines the visible range (lower zoom = wider area)
-    // At zoom 14, show roughly 0.02 degrees (~1.4 miles) radius
-    // At zoom 10, show roughly 0.2 degrees (~14 miles) radius
-    const zoomFactor = 0.5 / Math.pow(2, mapZoom - 10);
-    
-    return {
-      minLat: center.lat - zoomFactor,
-      maxLat: center.lat + zoomFactor,
-      minLng: center.lng - zoomFactor * 1.5, // Wider for landscape aspect
-      maxLng: center.lng + zoomFactor * 1.5,
-    };
-  }, [mapCenter, mapZoom]);
+  const storesWithLocation = React.useMemo(() => {
+    return sortedStores.filter((s) => s.lat !== undefined && s.lng !== undefined);
+  }, [sortedStores]);
 
-  // Convert lat/lng to pixel position on map
-  const getPixelPosition = React.useCallback((lat: number, lng: number) => {
-    const { minLat, maxLat, minLng, maxLng } = mapBounds;
-    const xPercent = ((lng - minLng) / (maxLng - minLng)) * 100;
-    const yPercent = ((maxLat - lat) / (maxLat - minLat)) * 100;
-    return { 
-      left: `${xPercent}%`, 
-      top: `${yPercent}%` 
-    };
-  }, [mapBounds]);
-
-  // Handle pin click
   const handlePinClick = (storeId: string) => {
     setSelectedPinId(storeId);
     setSheetState("partial");
   };
 
-  // Handle store selection (confirm)
   const handleSelectStore = (storeId: string) => {
     onSelectStore(storeId);
   };
 
-  // Re-center on user location
   const handleRecenter = () => {
     if (userLocation) {
-      setMapCenter(userLocation);
-      setMapZoom(14); // Reset to default zoom
+      setMapCenter([userLocation.lat, userLocation.lng]);
+      setMapZoom(14);
     }
   };
 
   // ============================================
-  // TOUCH GESTURE HANDLERS FOR MAP
-  // ============================================
-  
-  // Calculate pinch distance between two touch points
-  const getPinchDistance = (touches: React.TouchList): number => {
-    if (touches.length < 2) return 0;
-    const dx = touches[0].clientX - touches[1].clientX;
-    const dy = touches[0].clientY - touches[1].clientY;
-    return Math.sqrt(dx * dx + dy * dy);
-  };
-
-  // Get center point of two touches
-  const getPinchCenter = (touches: React.TouchList): { x: number; y: number } => {
-    if (touches.length < 2) return { x: touches[0].clientX, y: touches[0].clientY };
-    return {
-      x: (touches[0].clientX + touches[1].clientX) / 2,
-      y: (touches[0].clientY + touches[1].clientY) / 2,
-    };
-  };
-
-  // Convert pixel delta to lat/lng delta based on current zoom
-  const pixelToLatLng = React.useCallback((dx: number, dy: number) => {
-    const mapEl = mapRef.current;
-    if (!mapEl) return { dLat: 0, dLng: 0 };
-    
-    const rect = mapEl.getBoundingClientRect();
-    const { minLat, maxLat, minLng, maxLng } = mapBounds;
-    
-    const dLng = (dx / rect.width) * (maxLng - minLng);
-    const dLat = (dy / rect.height) * (maxLat - minLat);
-    
-    return { dLat, dLng };
-  }, [mapBounds]);
-
-  const handleTouchStart = React.useCallback((e: React.TouchEvent) => {
-    const touches = e.touches;
-    
-    if (touches.length === 1) {
-      // Single touch - pan
-      touchState.current.isPanning = true;
-      touchState.current.isPinching = false;
-      touchState.current.lastTouchX = touches[0].clientX;
-      touchState.current.lastTouchY = touches[0].clientY;
-      touchState.current.lastCenter = mapCenter;
-    } else if (touches.length === 2) {
-      // Two fingers - pinch to zoom
-      touchState.current.isPanning = false;
-      touchState.current.isPinching = true;
-      touchState.current.lastPinchDistance = getPinchDistance(touches);
-      touchState.current.lastCenter = mapCenter;
-    }
-  }, [mapCenter]);
-
-  const handleTouchMove = React.useCallback((e: React.TouchEvent) => {
-    const touches = e.touches;
-    
-    if (touchState.current.isPanning && touches.length === 1) {
-      // Pan the map
-      const dx = touchState.current.lastTouchX - touches[0].clientX;
-      const dy = touches[0].clientY - touchState.current.lastTouchY; // Inverted for natural feel
-      
-      const { dLat, dLng } = pixelToLatLng(dx, dy);
-      
-      setMapCenter(prev => ({
-        lat: prev.lat + dLat,
-        lng: prev.lng + dLng,
-      }));
-      
-      touchState.current.lastTouchX = touches[0].clientX;
-      touchState.current.lastTouchY = touches[0].clientY;
-    } else if (touchState.current.isPinching && touches.length === 2) {
-      // Pinch to zoom
-      const currentDistance = getPinchDistance(touches);
-      const scale = currentDistance / touchState.current.lastPinchDistance;
-      
-      if (scale !== 1 && !isNaN(scale) && isFinite(scale)) {
-        // Zoom in when pinching out (scale > 1), zoom out when pinching in (scale < 1)
-        const zoomDelta = Math.log2(scale) * 2; // Amplify for responsiveness
-        setMapZoom(prev => Math.max(8, Math.min(18, prev + zoomDelta)));
-        touchState.current.lastPinchDistance = currentDistance;
-      }
-    }
-  }, [pixelToLatLng]);
-
-  const handleTouchEnd = React.useCallback(() => {
-    touchState.current.isPanning = false;
-    touchState.current.isPinching = false;
-  }, []);
-
-  // ============================================
-  // RENDER: LIST VIEW
+  // LIST VIEW
   // ============================================
   if (viewMode === "list") {
     return (
       <div className={cn("h-full bg-[#F4EFE6] flex flex-col overflow-hidden", className)}>
-        {/* Header */}
         <div className="px-6 pt-12 pb-4 shrink-0">
           <div className="flex items-center justify-between mb-4">
             <div className="flex items-center gap-3">
@@ -638,7 +406,6 @@ export function StoreMapSelect({
                 <p className="text-sm text-black/60">Select the store you&apos;re at</p>
               </div>
             </div>
-            {/* Map toggle */}
             <button
               type="button"
               onClick={() => setViewMode("map")}
@@ -649,7 +416,6 @@ export function StoreMapSelect({
             </button>
           </div>
 
-          {/* Search */}
           <div className="relative">
             <Search className="absolute left-4 top-1/2 -translate-y-1/2 size-4 text-black/40" />
             <input
@@ -662,7 +428,6 @@ export function StoreMapSelect({
           </div>
         </div>
 
-        {/* Quick Start - Last Store */}
         {lastStore && !searchQuery && (
           <div className="px-6 mb-4">
             <button
@@ -682,14 +447,12 @@ export function StoreMapSelect({
           </div>
         )}
 
-        {/* Store List */}
         <div className="flex-1 overflow-y-auto px-6 pb-24">
           <div className="space-y-2">
             {filteredStores.map((store, index) => (
               <StoreCard
                 key={store.id}
                 store={store}
-                distance={store.distance}
                 isNearest={index === 0 && store.distance !== undefined}
                 isSelected={false}
                 onSelect={() => handleSelectStore(store.id)}
@@ -706,7 +469,6 @@ export function StoreMapSelect({
           )}
         </div>
 
-        {/* Bottom hint */}
         <div className="fixed bottom-0 inset-x-0 p-4 bg-gradient-to-t from-[#F4EFE6] via-[#F4EFE6] to-transparent pointer-events-none">
           <p className="text-center text-xs text-black/40">
             Selecting a store helps keep prices accurate for your area
@@ -717,12 +479,12 @@ export function StoreMapSelect({
   }
 
   // ============================================
-  // RENDER: MAP VIEW (Default)
+  // MAP VIEW
   // ============================================
   return (
     <div className={cn("h-full bg-[#F4EFE6] flex flex-col overflow-hidden", className)}>
       {/* Floating Search Bar */}
-      <div className="absolute top-12 inset-x-4 z-30">
+      <div className="absolute top-12 inset-x-4 z-[1000]">
         <div className="relative">
           <Search className="absolute left-4 top-1/2 -translate-y-1/2 size-4 text-black/40" />
           <input
@@ -732,7 +494,6 @@ export function StoreMapSelect({
             placeholder="Search stores or address..."
             className="w-full pl-11 pr-12 py-3.5 rounded-2xl bg-white shadow-lg shadow-black/10 border border-black/5 text-sm text-black placeholder:text-black/40 focus:outline-none focus:ring-2 focus:ring-[#6c47ff]/30"
           />
-          {/* List view toggle */}
           <button
             type="button"
             onClick={() => setViewMode("list")}
@@ -744,101 +505,45 @@ export function StoreMapSelect({
         </div>
       </div>
 
-      {/* Map Container - touch-enabled pan and pinch-to-zoom */}
+      {/* Map Container */}
       <div
-        ref={mapRef}
-        className="flex-1 relative bg-gradient-to-b from-emerald-100/50 to-blue-100/30 overflow-hidden touch-none"
+        className="flex-1 relative"
         style={{ marginBottom: sheetState === "collapsed" ? "56px" : sheetState === "partial" ? "45vh" : "75vh" }}
-        onTouchStart={handleTouchStart}
-        onTouchMove={handleTouchMove}
-        onTouchEnd={handleTouchEnd}
-        onTouchCancel={handleTouchEnd}
       >
-        {/* Map background pattern */}
-        <div className="absolute inset-0 opacity-20 pointer-events-none">
-          <div
-            className="w-full h-full"
-            style={{
-              backgroundImage: `
-                linear-gradient(rgba(0,0,0,0.03) 1px, transparent 1px),
-                linear-gradient(90deg, rgba(0,0,0,0.03) 1px, transparent 1px)
-              `,
-              backgroundSize: `${40 * (mapZoom / 12)}px ${40 * (mapZoom / 12)}px`,
-            }}
-          />
-        </div>
-
-        {/* Loading state */}
-        {isLocating && (
-          <div className="absolute inset-0 flex items-center justify-center bg-white/50 z-50">
-            <div className="flex flex-col items-center gap-3 p-6 bg-white rounded-2xl shadow-lg">
+        {isLocating ? (
+          <div className="w-full h-full flex items-center justify-center bg-zinc-100">
+            <div className="flex flex-col items-center gap-3">
               <Loader2 className="size-8 text-[#6c47ff] animate-spin" />
               <p className="text-sm text-black/60">Finding your location...</p>
             </div>
           </div>
+        ) : (
+          <LeafletMap
+            center={mapCenter}
+            zoom={mapZoom}
+            stores={storesWithLocation}
+            userLocation={userLocation}
+            nearestStoreId={nearestStore?.id}
+            selectedStoreId={selectedPinId}
+            onPinClick={handlePinClick}
+            onSelectStore={handleSelectStore}
+          />
         )}
 
-        {/* Store pins */}
-        {storesWithLocation.map((store) => {
-          const isNearest = nearestStore?.id === store.id;
-          const isSelected = selectedPinId === store.id;
-          const position = getPixelPosition(store.lat!, store.lng!);
-
-          return (
-            <MapPinMarker
-              key={store.id}
-              store={store}
-              isSelected={isSelected}
-              isNearest={isNearest}
-              onClick={() => handlePinClick(store.id)}
-              style={position}
-            />
-          );
-        })}
-
-        {/* User location marker */}
-        {userLocation && (
-          <UserMarker style={getPixelPosition(userLocation.lat, userLocation.lng)} />
+        {/* Re-center button */}
+        {userLocation && !isLocating && (
+          <button
+            type="button"
+            onClick={handleRecenter}
+            className="absolute bottom-4 right-4 z-[1000] p-3 bg-white rounded-full shadow-lg hover:bg-zinc-50 transition-colors"
+            aria-label="Center on my location"
+          >
+            <Navigation className="size-5 text-blue-500" />
+          </button>
         )}
 
-        {/* Map controls - zoom and recenter */}
-        <div className="absolute bottom-4 right-4 z-20 flex flex-col gap-2">
-          {/* Zoom controls */}
-          <div className="flex flex-col bg-white rounded-xl shadow-lg overflow-hidden">
-            <button
-              type="button"
-              onClick={() => setMapZoom(prev => Math.min(18, prev + 1))}
-              className="p-2.5 hover:bg-zinc-50 transition-colors border-b border-zinc-100"
-              aria-label="Zoom in"
-            >
-              <Plus className="size-5 text-zinc-600" />
-            </button>
-            <button
-              type="button"
-              onClick={() => setMapZoom(prev => Math.max(8, prev - 1))}
-              className="p-2.5 hover:bg-zinc-50 transition-colors"
-              aria-label="Zoom out"
-            >
-              <Minus className="size-5 text-zinc-600" />
-            </button>
-          </div>
-          
-          {/* Re-center button */}
-          {userLocation && (
-            <button
-              type="button"
-              onClick={handleRecenter}
-              className="p-3 bg-white rounded-full shadow-lg hover:bg-zinc-50 transition-colors"
-              aria-label="Center on my location"
-            >
-              <Navigation className="size-5 text-blue-500" />
-            </button>
-          )}
-        </div>
-
-        {/* Location error banner */}
         {locationError && !isLocating && (
-          <div className="absolute top-24 inset-x-4 z-20 p-3 bg-amber-50 border border-amber-200 rounded-xl">
+          <div className="absolute top-24 inset-x-4 z-[1000] p-3 bg-amber-50 border border-amber-200 rounded-xl">
             <p className="text-xs text-amber-700 text-center">
               Location unavailable • Showing all stores
             </p>
@@ -848,7 +553,6 @@ export function StoreMapSelect({
 
       {/* Bottom Sheet */}
       <BottomSheet state={sheetState} onStateChange={setSheetState} storeCount={filteredStores.length}>
-        {/* Header */}
         <div className="px-4 pb-3 border-b border-zinc-100">
           <div className="flex items-center justify-between">
             <div className="flex items-center gap-2">
@@ -860,7 +564,6 @@ export function StoreMapSelect({
                 {filteredStores.length} stores
               </span>
             </div>
-            {/* Collapse button */}
             <button
               type="button"
               onClick={() => setSheetState("collapsed")}
@@ -872,7 +575,6 @@ export function StoreMapSelect({
           </div>
         </div>
 
-        {/* Quick Start - Last Store */}
         {lastStore && !searchQuery && (
           <div className="px-4 pt-3">
             <button
@@ -891,14 +593,12 @@ export function StoreMapSelect({
           </div>
         )}
 
-        {/* Store List */}
         <div className="flex-1 overflow-y-auto px-4 py-3">
           <div className="space-y-2">
             {filteredStores.map((store, index) => (
               <StoreCard
                 key={store.id}
                 store={store}
-                distance={store.distance}
                 isNearest={index === 0 && store.distance !== undefined}
                 isSelected={selectedPinId === store.id}
                 onSelect={() => handleSelectStore(store.id)}
