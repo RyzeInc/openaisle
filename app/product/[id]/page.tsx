@@ -46,7 +46,7 @@ export default function ProductDetailPage() {
     const map = new Map<string, { name: string; chainName: string }>();
     for (const store of stores ?? []) {
       // Only include visible stores
-      if (!store.hidden) {
+      if (store.hidden !== true) {
         map.set(store._id, { name: store.name, chainName: store.chainName });
       }
     }

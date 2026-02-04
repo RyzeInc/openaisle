@@ -740,7 +740,7 @@ export default function ScanTab() {
     if (!storesList || !Array.isArray(storesList)) return [];
     // Filter to only show visible locations (not hidden, and kind="location")
     return storesList
-      .filter((s) => s.kind === "location" && !s.hidden)
+      .filter((s) => s.kind === "location" && s.hidden !== true)
       .map((s) => ({
         id: String(s._id),
         name: s.name,

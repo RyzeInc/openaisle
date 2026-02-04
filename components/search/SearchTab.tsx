@@ -365,7 +365,7 @@ function SearchContent() {
   type StoreListItem = { _id: string; name: string; chainName: string; chainSlug: string; kind: string; hidden?: boolean };
   const storesList: Store[] = useMemo(() => {
     return (stores ?? [])
-      .filter((s: StoreListItem) => s.kind === "location" && !s.hidden)
+      .filter((s: StoreListItem) => s.kind === "location" && s.hidden !== true)
       .map((s: StoreListItem) => ({
         id: s._id,
         name: s.name,
