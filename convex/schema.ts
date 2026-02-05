@@ -89,6 +89,7 @@ const schema = defineSchema({
   stores: defineTable({
     chainId: v.id("storeChains"),
     name: v.string(),
+    displayName: v.optional(v.string()), // Custom display name for admin-curated naming
     // "chain_default" = chain-wide placeholder, "location" = real GPS store
     kind: v.union(v.literal("chain_default"), v.literal("location")),
     address: v.optional(v.string()),
@@ -112,6 +113,7 @@ const schema = defineSchema({
   products: defineTable({
     upc: v.string(),
     name: v.optional(v.string()),
+    displayName: v.optional(v.string()), // Custom display name for admin-curated naming
     brand: v.optional(v.string()),
     sizeText: v.optional(v.string()),
     servingSize: v.optional(v.string()),
