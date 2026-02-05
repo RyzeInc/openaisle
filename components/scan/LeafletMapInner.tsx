@@ -141,17 +141,17 @@ export function LeafletMapInner({
     const map = L.map(mapContainerRef.current, {
       center: center,
       zoom: zoom,
-      zoomControl: false, // We'll add custom controls
+      zoomControl: true,
+      attributionControl: false, // Hide attribution
     });
 
-    // Add OpenStreetMap tiles
-    L.tileLayer("https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png", {
-      attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>',
+    // Add colorful but clean tile layer (CartoDB Voyager - like Apple Maps style)
+    L.tileLayer("https://{s}.basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}{r}.png", {
+      attribution: "",
       maxZoom: 19,
+      subdomains: "abcd",
+      crossOrigin: "anonymous",
     }).addTo(map);
-
-    // Add zoom control to top-right
-    L.control.zoom({ position: "bottomright" }).addTo(map);
 
     mapRef.current = map;
 
@@ -273,10 +273,56 @@ export function LeafletMapInner({
   }, [selectedStoreId]);
 
   return (
-    <div
-      ref={mapContainerRef}
-      className="w-full h-full"
-      style={{ background: "#e5e3df" }}
-    />
+    <>
+      <style>{`
+        .leaflet-container {
+          background: #f5f5f0;
+          font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+        }
+        
+        /* Hide attribution */
+        .leaflet-attribution {
+          display: none !important;
+        }
+        
+        /* Style zoom controls */
+        .leaflet-control-zoom {
+          background: rgba(255, 255, 255, 0.95) !important;
+          border: none !important;
+          border-radius: 12px !important;
+          box-shadow: 0 2px 8px rgba(0, 0, 0, 0.1) !important;
+          overflow: hidden;
+        }
+        
+        .leaflet-control-zoom a {
+          width: 36px !important;
+          height: 36px !important;
+          line-height: 36px !important;
+          font-size: 18px !important;
+          color: #666 !important;
+          background-color: transparent !important;
+          border: none !important;
+        }
+        
+        .leaflet-control-zoom a:first-child {
+          border-bottom: 1px solid #e0e0e0 !important;
+        }
+        
+        .leaflet-control-zoom a:hover {
+          background-color: #f9f9f9 !important;
+          color: #333 !important;
+        }
+        
+        /* Remove default leaflet styles */
+        .leaflet-control-container {
+          font-size: 14px;
+        }
+      `}</style>
+      <div
+        ref={mapContainerRef}
+        className="w-full h-full"
+        style={{ background: "#f5f5f0" }}
+      />
+    </>
   );
 }

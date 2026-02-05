@@ -85,9 +85,6 @@ function BasketContent() {
     ownerKey ? { ownerKey } : "skip"
   );
 
-  // Also fetch items as fallback (existing data) - skip if not authenticated
-  const legacyItems = useQuery(api.items.list, ownerKey ? {} : "skip");
-
   // Convert stores to Store type - filter to only visible locations
   const storesList: Store[] = useMemo(() => {
     if (!stores) return [];
@@ -126,15 +123,6 @@ function BasketContent() {
       verificationLevel?: VerificationLevel;
     };
 
-    type LegacyItem = {
-      _id: string;
-      name: string;
-      brand?: string;
-      size?: string;
-      price?: number;
-      createdAt?: number;
-    };
-
     // If we have real basket data, use it
     if (basketData?.lines) {
       return (basketData.lines as BasketLine[]).map((line: BasketLine) => ({
@@ -154,24 +142,8 @@ function BasketContent() {
       }));
     }
 
-    // Fallback to legacy items
-    if (legacyItems) {
-      return (legacyItems as LegacyItem[]).map((item: LegacyItem) => ({
-        id: String(item._id),
-        productId: String(item._id),
-        name: item.name,
-        brand: item.brand,
-        sizeText: item.size,
-        quantity: 1,
-        currentPriceCents: Math.round((item.price ?? 0) * 100),
-        observedAt: item.createdAt,
-        matchType: "exact" as const,
-        verificationLevel: "initial" as VerificationLevel,
-      }));
-    }
-
     return [];
-  }, [basketData, legacyItems]);
+  }, [basketData]);
   
   // Convert stores to StoreOption format for the selector
   const storeOptions: StoreOption[] = useMemo(() => {
@@ -399,7 +371,7 @@ function BasketContent() {
     });
   }, [addToast]);
 
-  const isLoading = stores === undefined || (ownerKey && basketData === undefined && legacyItems === undefined);
+  const isLoading = stores === undefined || (ownerKey && basketData === undefined);
   const isEmpty = !isLoading && basketItems.length === 0;
 
   return (

@@ -22,6 +22,15 @@ const nextConfig: NextConfig = {
   async headers() {
     return [
       {
+        source: "/:path*",
+        headers: [
+          {
+            key: "Content-Security-Policy",
+            value: "default-src 'self'; script-src 'self' 'unsafe-eval' 'unsafe-inline' https://cdn.jsdelivr.net https://cdn.iselsurvey.net https://cdn.challenges.cloudflare.com https://*.clerk.accounts.dev https://accounts.clerk.dev; style-src 'self' 'unsafe-inline'; img-src 'self' data: https:; font-src 'self' data:; connect-src 'self' https: wss:; frame-ancestors 'none';",
+          },
+        ],
+      },
+      {
         source: "/:path*.wasm",
         headers: [
           {
@@ -36,6 +45,10 @@ const nextConfig: NextConfig = {
             key: "Cross-Origin-Embedder-Policy", 
             value: "require-corp",
           },
+          {
+            key: "Content-Security-Policy",
+            value: "default-src 'self'; script-src 'self' 'unsafe-eval' https://cdn.jsdelivr.net https://cdn.iselsurvey.net https://cdn.challenges.cloudflare.com https://*.clerk.accounts.dev https://accounts.clerk.dev; style-src 'self' 'unsafe-inline'; img-src 'self' data: https:; font-src 'self' data:; connect-src 'self' https: wss:; frame-ancestors 'none';",
+          },
         ],
       },
       {
@@ -48,6 +61,10 @@ const nextConfig: NextConfig = {
           {
             key: "Cross-Origin-Embedder-Policy",
             value: "require-corp",
+          },
+          {
+            key: "Content-Security-Policy",
+            value: "default-src 'self'; script-src 'self' 'unsafe-eval' https://cdn.jsdelivr.net https://cdn.iselsurvey.net https://cdn.challenges.cloudflare.com https://*.clerk.accounts.dev https://accounts.clerk.dev; style-src 'self' 'unsafe-inline'; img-src 'self' data: https:; font-src 'self' data:; connect-src 'self' https: wss:; frame-ancestors 'none';",
           },
         ],
       },
