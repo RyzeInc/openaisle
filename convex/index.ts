@@ -16,5 +16,8 @@ export * as offApi from "./offApi.js";
 // achievements & gamification
 export * as achievements from "./achievements.js";
 
+// admin mass update
+export * as massUpdate from "./massUpdate.js";
+
 // optional (only if you actually use these as exported modules elsewhere)
 // export * as debug from "./debug.js";

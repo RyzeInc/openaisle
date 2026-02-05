@@ -49,6 +49,7 @@ import {
   Eye,
   EyeOff,
 } from "lucide-react";
+import { MassUpdateTab } from "@/components/admin/MassUpdateTab";
 
 // Types
 interface FullStats {
@@ -195,7 +196,7 @@ export default function AdminPage() {
   const [error, setError] = useState<string | null>(null);
   const [lastRefresh, setLastRefresh] = useState<Date>(new Date());
   const [hydrated, setHydrated] = useState(false);
-  const [activeTab, setActiveTab] = useState<'overview' | 'training' | 'activity' | 'data' | 'locations' | 'pricescans' | 'trainingscans' | 'images' | 'products'>('overview');
+  const [activeTab, setActiveTab] = useState<'overview' | 'training' | 'activity' | 'data' | 'locations' | 'pricescans' | 'trainingscans' | 'images' | 'products' | 'massupdate'>('overview');
   const [deleteConfirm, setDeleteConfirm] = useState<{type: string; itemId?: string} | null>(null);
   const [isDeleting, setIsDeleting] = useState(false);
   const [storeLocations, setStoreLocations] = useState<StoreLocation[]>([]);
@@ -334,6 +335,7 @@ export default function AdminPage() {
           <NavItem icon={<Brain />} label="ML Training" active={activeTab === 'training'} onClick={() => setActiveTab('training')} />
           <NavItem icon={<Activity />} label="Activity" active={activeTab === 'activity'} onClick={() => setActiveTab('activity')} />
           <NavItem icon={<Database />} label="Data Management" active={activeTab === 'data'} onClick={() => setActiveTab('data')} />
+          <NavItem icon={<Pencil />} label="Mass Update" active={activeTab === 'massupdate'} onClick={() => setActiveTab('massupdate')} />
           <NavItem icon={<MapPin />} label="Locations" active={activeTab === 'locations'} onClick={() => setActiveTab('locations')} badge={storeLocations.length.toString()} />
           <div className="pt-4 mt-4 border-t border-white/5">
             <NavItem icon={<Scan />} label="Price Scans" active={activeTab === 'pricescans'} badge={priceScans.length.toString()} onClick={() => setActiveTab('pricescans')} />
@@ -449,6 +451,9 @@ export default function AdminPage() {
               onDelete={(type, itemId) => setDeleteConfirm({type, itemId})}
               onViewImage={(image, product, confidence) => setImageViewer({image, product, confidence})}
             />
+          )}
+          {activeTab === 'massupdate' && (
+            <MassUpdateTab />
           )}
           {activeTab === 'locations' && (
             <LocationsTab 
