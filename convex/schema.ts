@@ -200,19 +200,71 @@ const schema = defineSchema({
     submittedBy: v.optional(v.string()), // ownerKey of submitter
     submittedImageStorageId: v.optional(v.id("_storage")), // Convex storage ID for uploaded image
 
+    // Search text for full-text search (name + brand combined)
+    searchText: v.optional(v.string()),
+
     createdAt: v.number(),
     updatedAt: v.number(),
   })
     .index("by_upc", ["upc"])
-    .index("by_moderation", ["moderationStatus"]),
+    .index("by_moderation", ["moderationStatus"])
+    .searchIndex("search_products", {
+      searchField: "searchText",
+      filterFields: ["brand", "productType"],
+    }),
 
-  // Canonical concept for swap/equivalence ("Whole milk 1 gal", "Gala apples", etc.)
+  // ---- Product Taxonomy (Category Hierarchy) ----
+  // Level 1: Product Type is already on products table (food, beauty, petfood, products, other)
+  
+  // Level 2 & 3: Categories with parent references for hierarchy
+  productCategories: defineTable({
+    // Category name (e.g., "Beverages", "Water", "Sparkling Water")
+    name: v.string(),
+    // URL-friendly slug (e.g., "beverages", "water", "sparkling-water")
+    slug: v.string(),
+    // Parent category ID (null for top-level categories)
+    parentId: v.optional(v.id("productCategories")),
+    // Which product type this category belongs to
+    productType: v.union(
+      v.literal("food"),
+      v.literal("beauty"),
+      v.literal("petfood"),
+      v.literal("products"),
+      v.literal("other")
+    ),
+    // Hierarchy depth (0 = top-level category, 1 = subcategory, 2 = sub-subcategory)
+    depth: v.number(),
+    // Display order within parent
+    sortOrder: v.optional(v.number()),
+    // Optional description
+    description: v.optional(v.string()),
+    // OFF taxonomy tag mapping (e.g., "en:beverages")
+    offTag: v.optional(v.string()),
+    createdAt: v.number(),
+  })
+    .index("by_slug", ["slug"])
+    .index("by_parent", ["parentId"])
+    .index("by_productType", ["productType"])
+    .index("by_offTag", ["offTag"]),
+
+  // Level 4: Canonical concepts for swap/equivalence ("Whole milk 1 gal", "Gala apples", etc.)
   catalogItems: defineTable({
     name: v.string(),
+    // Category this concept belongs to (links to productCategories)
+    categoryId: v.optional(v.id("productCategories")),
+    // Standardized size/quantity info for grouping
+    standardSize: v.optional(v.number()), // e.g., 128 (for 1 gallon = 128 oz)
+    standardUnit: v.optional(v.string()), // e.g., "oz", "ml", "ct", "lb"
+    // Human-readable size (e.g., "1 gallon", "24 pack")
+    displaySize: v.optional(v.string()),
     // Optional: for produce/deli concepts
     defaultUnit: v.optional(v.string()), // "lb", "ea", etc
+    // Searchable keywords for matching
+    keywords: v.optional(v.array(v.string())),
     createdAt: v.number(),
-  }),
+  })
+    .index("by_category", ["categoryId"])
+    .index("by_name", ["name"]),
 
   // Links a UPC product to a canonical concept (optionally chain-specific for store brands)
   productCatalogLinks: defineTable({

@@ -5,7 +5,6 @@ import Image from "next/image";
 import { Authenticated, Unauthenticated, AuthLoading, useQuery, useMutation, useAction } from "convex/react";
 import { api } from "@/convex/_generated/api";
 import type { Id } from "@/convex/_generated/dataModel";
-import { useLocalStoreIds } from "@/lib/useLocalStoreIds";
 import { useOwnerKey } from "@/lib/useOwnerKey";
 import { useRouter } from "next/navigation";
 import { Check } from "lucide-react";
@@ -13,10 +12,9 @@ import { cn } from "@/lib/utils";
 
 // New UI components
 import { SearchInput } from "./SearchInput";
-import { SearchResultRow, SearchResultList, type SearchResultItem } from "./SearchResultRow";
+import { CatalogSearchResultRow, CatalogSearchResultList, type CatalogSearchItem } from "./CatalogSearchResultRow";
 import { QuickFilters, type FilterChip } from "./QuickFilters";
 import { SkeletonSearchRow } from "@/components/ui/skeleton";
-import { StoreLensSwitcher, type Store } from "@/components/basket/StoreLensSwitcher";
 import { useToast } from "@/components/ui/toast";
 import { ErrorBoundary } from "@/components/ui/error";
 import { VoiceInputOverlay } from "@/components/ui/voice-input";
@@ -172,12 +170,6 @@ function SearchContent() {
   const [isFilterOpen, setIsFilterOpen] = useState(false);
   const [selectedBrands, setSelectedBrands] = useState<Set<string>>(new Set());
 
-  const { currentStoreId, setCurrent } = useLocalStoreIds();
-  const stores = useQuery(api.stores.listVisibleStoreLocations, {});
-  const [storeId, setStoreId] = useState<Id<"stores"> | null>(
-    (currentStoreId as Id<"stores"> | null) ?? null
-  );
-
   const { recentSearches, addRecentSearch, clearRecentSearches } = useRecentSearches();
   const { getQuantity, setQuantity } = useBasketState(ownerKey);
   
@@ -199,10 +191,9 @@ function SearchContent() {
     return () => window.clearTimeout(timer);
   }, [query, addRecentSearch]);
 
-  // Search query - local store products
-  const rawResults = useQuery(api.products.searchStoreProducts, {
+  // Store-agnostic search - searches all products in catalog
+  const rawResults = useQuery(api.products.searchProductsCatalog, {
     query: debouncedQuery,
-    storeId: storeId ?? undefined,
     brand,
     limit: 50,
   });
@@ -283,57 +274,35 @@ function SearchContent() {
   // Transform and sort results
   const results = useMemo(() => {
     if (!rawResults) return undefined;
-
-    // Map store info - add type annotation
-    type StoreInfo = { _id: string; name?: string; chainName?: string };
-    const storeById = new Map<string, StoreInfo>((stores ?? []).map((s: StoreInfo) => [s._id, s]));
     
-    // Type for raw results from searchStoreProducts
-    type RawItem = {
-      _id: unknown;
-      storeId: string;
-      productId: unknown;
-      upc: string;
-      name: string;
-      brand?: string;
-      sizeText?: string;
-      priceCents: number;
-      priceBasis?: string;
-      unitPriceCents?: number;
-      unitBasis?: string;
-      priceType?: "total" | "unit";
-      unit?: string;
-      unitQuantity?: number;
-      sizeMin?: number;
-      sizeMax?: number;
-      sizeUnit?: string;
-      promotionText?: string;
-      promotionEffectiveCents?: number;
-      isStoreBrand?: boolean;
-      observedAt: number;
-      updatedAt: number;
-    };
-    
-    const mapped: SearchResultItem[] = (rawResults as RawItem[]).map((item: RawItem) => {
-      const store = storeById.get(item.storeId);
-      return {
-        ...item,
-        _id: String(item._id),
-        storeId: String(item.storeId),
-        productId: String(item.productId),
-        storeName: store?.name,
-        chainName: store?.chainName,
-      };
-    });
+    // Map to CatalogSearchItem format
+    const mapped: CatalogSearchItem[] = rawResults.map((item) => ({
+      _id: String(item._id),
+      upc: item.upc,
+      name: item.name,
+      brand: item.brand,
+      sizeText: item.sizeText,
+      imageUrl: item.imageUrl,
+      productType: item.productType,
+      categories: item.categories,
+      storeCount: item.storeCount,
+      minPriceCents: item.minPriceCents,
+      maxPriceCents: item.maxPriceCents,
+      hasPriceData: item.hasPriceData,
+    }));
 
     // Apply sorting
     if (sortBy === "relevance") return mapped;
     
     const sorted = [...mapped];
-    if (sortBy === "price_asc") sorted.sort((a, b) => a.priceCents - b.priceCents);
-    if (sortBy === "price_desc") sorted.sort((a, b) => b.priceCents - a.priceCents);
+    if (sortBy === "price_asc") {
+      sorted.sort((a, b) => (a.minPriceCents ?? Infinity) - (b.minPriceCents ?? Infinity));
+    }
+    if (sortBy === "price_desc") {
+      sorted.sort((a, b) => (b.maxPriceCents ?? 0) - (a.maxPriceCents ?? 0));
+    }
     return sorted;
-  }, [rawResults, sortBy, stores]);
+  }, [rawResults, sortBy]);
 
   // Extract unique brands for filtering
   const brands = useMemo(() => {
@@ -360,27 +329,6 @@ function SearchContent() {
 
     return filters;
   }, [brand]);
-
-  // Convert stores to Store type for switcher - filter to only visible locations
-  type StoreListItem = { _id: string; name: string; chainName: string; chainSlug: string; kind: string; hidden?: boolean };
-  const storesList: Store[] = useMemo(() => {
-    return (stores ?? [])
-      .filter((s: StoreListItem) => s.kind === "location" && s.hidden !== true)
-      .map((s: StoreListItem) => ({
-        id: s._id,
-        name: s.name,
-        chainName: s.chainName,
-        chainSlug: s.chainSlug,
-      }));
-  }, [stores]);
-
-  const currentStore = storesList.find((s) => s.id === storeId) ?? null;
-
-  const handleStoreChange = (newStoreId: string | null) => {
-    const id = (newStoreId as Id<"stores"> | null);
-    setStoreId(id);
-    setCurrent(id);
-  };
 
   const handleScan = () => {
     router.push("/scan");
@@ -459,14 +407,11 @@ function SearchContent() {
             isLoading={isLoading && hasQuery}
           />
 
-          {/* Store Selector + Filters */}
+          {/* Filters (store selector removed - search is now global) */}
           <div className="mt-3 flex items-center gap-2">
-            <StoreLensSwitcher
-              currentStore={currentStore}
-              stores={storesList}
-              onStoreChange={handleStoreChange}
-              compact
-            />
+            <p className="text-xs text-zinc-500">
+              Search products across all stores
+            </p>
             
             <div className="flex-1" />
             
@@ -528,20 +473,20 @@ function SearchContent() {
 
           {/* Loading State */}
           {isLoading && (
-            <SearchResultList>
+            <CatalogSearchResultList>
               {Array.from({ length: 5 }).map((_, i) => (
                 <SkeletonSearchRow key={i} />
               ))}
-            </SearchResultList>
+            </CatalogSearchResultList>
           )}
           
           {/* OFF Searching State */}
           {!isLoading && !hasResults && hasQuery && offSearching && (
-            <SearchResultList>
+            <CatalogSearchResultList>
               {Array.from({ length: 3 }).map((_, i) => (
                 <SkeletonSearchRow key={i} />
               ))}
-            </SearchResultList>
+            </CatalogSearchResultList>
           )}
           
           {/* OFF Discovery Results - products found in Open Food Facts */}
@@ -618,17 +563,16 @@ function SearchContent() {
 
           {/* Results */}
           {!isLoading && hasResults && (
-            <SearchResultList>
+            <CatalogSearchResultList>
               {results.map((item) => (
-                <SearchResultRow
+                <CatalogSearchResultRow
                   key={item._id}
                   item={item}
-                  basketQuantity={getQuantity(item.productId, item.upc)}
+                  basketQuantity={getQuantity(item._id, item.upc)}
                   onQuantityChange={handleQuantityChange}
-                  showStore={!storeId}
                 />
               ))}
-            </SearchResultList>
+            </CatalogSearchResultList>
           )}
 
           {/* Initial State */}

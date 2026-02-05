@@ -1,0 +1,1058 @@
+Food:
+Unknown food group 1
+Unknown food group 2
+Unknown food group 3
+Fruits and vegetables
+< Fruits and vegetables
+Fruits
+< Fruits and vegetables
+Dried fruits
+< Fruits and vegetables
+Vegetables
+< Fruits and vegetables
+Soups
+< Fruits and vegetables
+Dehydrated Soups
+< Fruits and vegetables
+Fresh soups
+Cereals and potatoes
+< Cereals and potatoes
+Cereals
+< Cereals
+Whole grain pasta
+< Cereals
+Whole grain rice
+< Cereals
+White rice
+< Cereals
+White pasta
+< Cereals
+Other whole grain cereals
+< Cereals
+Other refined cereals
+< Cereals and potatoes
+Bread
+< Bread
+Whole grain bread
+< Bread
+White bread
+< Bread
+Whole grain soft bread
+< Bread
+White soft bread
+< Cereals and potatoes
+Potatoes
+< Cereals and potatoes
+Legumes
+< Cereals and potatoes
+Breakfast cereals
+Milk and dairy products
+< Milk and dairy products
+Dairy desserts
+< Milk and dairy products
+Cheese
+< Cheese
+Blue cheese
+< Cheese
+Hard cheese
+< Cheese
+Soft cheese
+Fresh cheese
+Processed cheese
+< Milk and dairy products
+Ice cream
+< Milk and dairy products
+Milk and yogurt
+< Milk and yogurt
+Plain milk and yogurt
+< Milk and yogurt
+Sweetened milk and yogurt
+Fish\, Meat\, Eggs
+< Fish\, Meat\, Eggs
+Offals
+< Fish\, Meat\, Eggs
+Processed meat
+< Fish\, Meat\, Eggs
+Eggs
+< Fish\, Meat\, Eggs
+Fish and seafood
+< Fish and seafood
+Lean fish
+< Fish and seafood
+Fatty fish
+< Fish and seafood
+Smoked fish
+< Fish and seafood
+Seafood
+< Fish\, Meat\, Eggs
+Meat
+< Meat
+Poultry
+< Meat
+Meat other than poultry
+Sugary snacks
+< Sugary snacks
+Chocolate products
+< Chocolate products
+Dark chocolate
+< Chocolate products
+Milk chocolate
+< Chocolate products
+White chocolate
+< Chocolate products
+Other chocolate-based products
+< Sugary snacks
+Sweets
+< Sugary snacks
+Biscuits and cakes
+< Sugary snacks
+Pastries
+Salty snacks
+< Salty snacks
+Nuts
+< Nuts
+Unsalted nuts
+< Nuts
+Salted nuts
+< Nuts
+Nut butter
+< Salty snacks
+Appetizers
+< Salty snacks
+Salty and fatty products
+Fats and sauces
+< Fats and sauces
+Fats
+< Fats
+Animal fats
+< Fats
+Vegetable oils
+< Fats
+Vegetable margarines
+< Fats and sauces
+Dressings and sauces
+< Dressings and sauces
+Dressings
+< Dressings and sauces
+Sauces
+Composite foods
+< Composite foods
+Pizza pies and quiches
+< Composite foods
+One-dish meals
+< Composite foods
+Sandwiches
+Beverages
+< Beverages
+Artificially sweetened beverages
+< Beverages
+Unsweetened beverages
+< Beverages
+Sweetened beverages
+< Beverages
+Fruit juices
+< Beverages
+Fruit nectars
+< Beverages
+Waters and flavored waters
+< Beverages
+Teas and herbal teas and coffees
+< Beverages
+Plant-based milk substitutes
+# Alcoholic beverages level 1 group contains a level 2 entry of the same name,
+Alcoholic beverages
+Baby foods and milks
+< Baby foods and milks
+Baby foods
+< Baby foods and milks
+Baby milks
+
+Products:
+Incorrect product type
+< Incorrect product type
+Non open products facts
+< Non open products facts
+Open Beauty Facts, OBF, Cosmetics, Hygiene
+< Non open products facts
+Open Food Facts, OFF
+< Non open products facts
+Open Pet Food Facts, OPFF
+Tools
+wikidata:Q39546
+< Tools
+Clamps
+wikidata:Q846600
+< Clamps
+Spring clamps
+wikidata:Q114093777
+< Tools
+Saws
+wikidata:Q125356
+< Saws
+Hacksaws, Hacksaw
+wikidata:Q1195804
+Furniture
+< Furniture
+Wooden chair
+carbon_impact_fr_impactco2:18.6
+carbon_impact_fr_impactco2_link:https://impactco2.fr/outils/mobilier/chaiseenbois
+unit_name:Wooden chair
+< Furniture
+Wooden table
+carbon_impact_fr_impactco2:80.2
+carbon_impact_fr_impactco2_link:https://impactco2.fr/outils/mobilier/tableenbois
+unit_name:Wooden table
+< Furniture
+Textile sofa
+carbon_impact_fr_impactco2:179
+carbon_impact_fr_impactco2_link:https://impactco2.fr/outils/mobilier/canapetextile
+unit_name:Textile sofa
+< Furniture
+Convertible sofa
+carbon_impact_fr_impactco2:198
+carbon_impact_fr_impactco2_link:https://impactco2.fr/outils/mobilier/canapeconvertible
+unit_name:Convertible sofa
+< Furniture
+Bed
+carbon_impact_fr_impactco2:444
+carbon_impact_fr_impactco2_link:https://impactco2.fr/outils/mobilier/lit
+unit_name:bed
+< Furniture
+Wardrobe
+carbon_impact_fr_impactco2:907
+carbon_impact_fr_impactco2_link:https://impactco2.fr/outils/mobilier/armoire
+unit_name:wardrobe
+Appliances
+< Appliances
+Kettle
+carbon_impact_fr_impactco2:40.9
+carbon_impact_fr_impactco2_link:https://impactco2.fr/outils/electromenager/bouilloire
+unit_name:kettle
+< Appliances
+Vacuum cleaner
+carbon_impact_fr_impactco2:47.3
+carbon_impact_fr_impactco2_link:https://impactco2.fr/outils/electromenager/aspirateur
+unit_name:vacuum cleaner
+< Appliances
+Filter coffee maker
+carbon_impact_fr_impactco2:198
+carbon_impact_fr_impactco2_link:https://impactco2.fr/outils/electromenager/cafetierefiltre
+unit_name:filter coffee maker
+< Appliances
+Espresso machine
+carbon_impact_fr_impactco2:212
+carbon_impact_fr_impactco2_link:https://impactco2.fr/outils/electromenager/cafetiereexpresso
+unit_name:espresso machine
+< Appliances
+Pod coffee machine
+carbon_impact_fr_impactco2:251
+carbon_impact_fr_impactco2_link:https://impactco2.fr/outils/electromenager/cafetieredosette
+unit_name:pod coffee machine
+< Appliances
+Electric oven
+carbon_impact_fr_impactco2:263
+carbon_impact_fr_impactco2_link:https://impactco2.fr/outils/electromenager/fourelectrique
+unit_name:electric oven
+< Appliances
+Refrigerator, Fridge
+carbon_impact_fr_impactco2:325
+carbon_impact_fr_impactco2_link:https://impactco2.fr/outils/electromenager/refrigirateur
+unit_name:refrigerator
+< Appliances
+Air conditioner
+carbon_impact_fr_impactco2:414
+carbon_impact_fr_impactco2_link:https://impactco2.fr/outils/electromenager/climatiseur
+unit_name:air conditioner
+< Appliances
+Dishwasher
+carbon_impact_fr_impactco2:468
+carbon_impact_fr_impactco2_link:https://impactco2.fr/outils/electromenager/lavevaisselle
+unit_name:dishwasher
+< Appliances
+Washing machine
+carbon_impact_fr_impactco2:510
+carbon_impact_fr_impactco2_link:https://impactco2.fr/outils/electromenager/lavelinge
+unit_name:washing machine
+< Appliances
+Freezer
+< Appliances
+Micro-waves
+< Appliances
+Ovens
+Cooking equipment
+Sport equipment
+< Sport equipment
+Bikes
+< Sport equipment
+Bike equipment
+< Sport equipment
+Swimming equipment
+< Sport equipment
+Sport clothes
+Fitness equipment
+< Sport equipment
+Sport shoes
+Baby equipment
+Electronic products, electronics
+secondhand_used:backmarket
+< Electronic products
+Smartphone external power supply
+carbon_impact_fr_impactco2:0.4
+carbon_impact_fr_impactco2_link:https://impactco2.fr/outils/numerique/alimentationsmartphone
+unit_name:Smartphone external power supply
+< Electronic products
+USB key
+carbon_impact_fr_impactco2:2.9
+carbon_impact_fr_impactco2_link:https://impactco2.fr/outils/numerique/clefusb
+unit_name:USB key
+< Electronic products
+Laptop external power supply
+carbon_impact_fr_impactco2:4.1
+carbon_impact_fr_impactco2_link:https://impactco2.fr/outils/numerique/alimentationordinateur
+unit_name:Laptop external power supply
+< Electronic products
+External hard drive
+carbon_impact_fr_impactco2:11.9
+carbon_impact_fr_impactco2_link:https://impactco2.fr/outils/numerique/disquedur
+unit_name:External hard drive
+< Electronic products
+Basic phone
+carbon_impact_fr_impactco2:23.4
+carbon_impact_fr_impactco2_link:https://impactco2.fr/outils/numerique/telephonebasique
+unit_name:Basic phone
+< Electronic products
+Smart speaker
+carbon_impact_fr_impactco2:26.5
+carbon_impact_fr_impactco2_link:https://impactco2.fr/outils/numerique/enceintebluetooth
+unit_name:Smart speaker
+< Electronic products
+Virtual reality headset
+carbon_impact_fr_impactco2:72.3
+carbon_impact_fr_impactco2_link:https://impactco2.fr/outils/numerique/casquevr
+unit_name:Virtual reality headset
+< Electronic products
+Router
+carbon_impact_fr_impactco2:82
+carbon_impact_fr_impactco2_link:https://impactco2.fr/outils/numerique/box
+unit_name:Router
+< Electronic products
+Computer screen
+carbon_impact_fr_impactco2:91.4
+carbon_impact_fr_impactco2_link:https://impactco2.fr/outils/numerique/ecran
+unit_name:Computer screen
+< Electronic products
+Laptop
+carbon_impact_fr_impactco2:193
+carbon_impact_fr_impactco2_link:https://impactco2.fr/outils/numerique/ordinateurportable
+unit_name:Laptop
+< Electronic products
+Desktop computer without screen (professional)
+carbon_impact_fr_impactco2:258
+carbon_impact_fr_impactco2_link:https://impactco2.fr/outils/numerique/ordinateurfixeprofessionnel
+unit_name:Desktop computer without screen (professional)
+< Electronic products
+Desktop computer without screen (personal)
+carbon_impact_fr_impactco2:299
+carbon_impact_fr_impactco2_link:https://impactco2.fr/outils/numerique/ordinateurfixeparticulier
+unit_name:Desktop computer without screen (personal)
+< Electronic products
+Television, TVs
+carbon_impact_fr_impactco2:472
+carbon_impact_fr_impactco2_link:https://impactco2.fr/outils/numerique/television
+unit_name:Television
+< Electronic products
+Printers
+< Electronic products
+USB cables
+< Electronic products
+Headphones
+< electronic products
+Digital tablets
+carbon_impact_fr_impactco2:61.9
+carbon_impact_fr_impactco2_link:https://impactco2.fr/outils/numerique/tabletteclassique
+unit_name:digital tablet
+< Electronic products
+Gamepads
+wikidata:Q273140
+< electronic products
+mobile phones, cell phones
+< mobile phones
+Smartphones
+carbon_impact_fr_impactco2:85.9
+carbon_impact_fr_impactco2_link:https://impactco2.fr/outils/numerique/smartphone
+unit_name:smartphone
+< Smartphones
+Android smartphones
+< Smartphones
+iPhone smartphones
+Clothes, Clothing
+< Clothes
+Hats
+< Hats
+Flat Caps
+wikidata:Q15603247
+< Clothes
+Shoes
+< Clothes
+T-shirts
+carbon_impact_fr_impactco2:6.43
+carbon_impact_fr_impactco2_link:https://impactco2.fr/outils/habillement/tshirtencoton
+unit_name:t-shirt
+< Clothes
+Women clothes
+< Clothes
+Men clothes
+< Shoes
+Women shoes
+< Men clothes
+< Shoes
+Men shoes
+< Clothes
+Socks
+< Clothes
+Skirts
+< Clothes
+Dresses
+< Clothes
+Pull-Over
+< T-shirts
+Polyester T-shirt
+carbon_impact_fr_impactco2:6.21
+carbon_impact_fr_impactco2_link:https://impactco2.fr/outils/habillement/tshirtenpolyester
+unit_name:polyester t-shirt
+< T-shirts
+Cotton T-shirt
+carbon_impact_fr_impactco2:6.43
+carbon_impact_fr_impactco2_link:
+unit_name:cotton t-shirt
+< Clothes
+Polo shirt
+carbon_impact_fr_impactco2:10.2
+carbon_impact_fr_impactco2_link:https://impactco2.fr/outils/habillement/polo
+unit_name:Polo shirt
+< Clothes
+Viscose shirt
+carbon_impact_fr_impactco2:12.1
+carbon_impact_fr_impactco2_link:https://impactco2.fr/outils/habillement/chemiseenviscose
+unit_name:Viscose shirt
+< Pull-Over
+Recycled cotton sweater
+carbon_impact_fr_impactco2:13.2
+carbon_impact_fr_impactco2_link:https://impactco2.fr/outils/habillement/pullencotonrecycle
+unit_name:Recycled cotton sweater
+< Clothes
+Cotton shirt
+carbon_impact_fr_impactco2:13.2
+carbon_impact_fr_impactco2_link:https://impactco2.fr/outils/habillement/chemiseencoton
+unit_name:Cotton shirt
+< Shoes
+Leather shoes
+carbon_impact_fr_impactco2:15
+carbon_impact_fr_impactco2_link:https://impactco2.fr/outils/habillement/chaussuresencuir
+unit_name:Leather shoes
+< Shoes
+Fabric shoes
+carbon_impact_fr_impactco2:18.5
+carbon_impact_fr_impactco2_link:https://impactco2.fr/outils/habillement/chaussuresentissu
+unit_name:Fabric shoes
+< Shoes
+Sport shoes
+carbon_impact_fr_impactco2:20.1
+carbon_impact_fr_impactco2_link:https://impactco2.fr/outils/habillement/chaussuresdesport
+unit_name:Sport shoes
+< Clothes
+Jeans
+carbon_impact_fr_impactco2:25.1
+carbon_impact_fr_impactco2_link:https://impactco2.fr/outils/habillement/jeans
+unit_name:Jeans
+< Clothes
+Faux leather jacket
+carbon_impact_fr_impactco2:26.8
+carbon_impact_fr_impactco2_link:https://impactco2.fr/outils/habillement/vestesimilicuir
+unit_name:Faux leather jacket
+< Pull-Over
+Acrylic sweater
+carbon_impact_fr_impactco2:29
+carbon_impact_fr_impactco2_link:https://impactco2.fr/outils/habillement/pullenacrylique
+unit_name:
+< Clothes
+Cotton sweatshirt
+carbon_impact_fr_impactco2:32.5
+carbon_impact_fr_impactco2_link:https://impactco2.fr/outils/habillement/sweatencoton
+unit_name:Cotton sweatshirt
+< Clothes
+Waterproof jacket
+carbon_impact_fr_impactco2:41.1
+carbon_impact_fr_impactco2_link:https://impactco2.fr/outils/habillement/vesteimpermeable
+unit_name:Waterproof jacket
+< Clothes
+Viscose dress
+carbon_impact_fr_impactco2:52.5
+carbon_impact_fr_impactco2_link:https://impactco2.fr/outils/habillement/robeenviscose
+unit_name:Viscose dress
+< Pull-Over
+Wool sweater
+carbon_impact_fr_impactco2:56.7
+carbon_impact_fr_impactco2_link:https://impactco2.fr/outils/habillement/pullenlaine
+unit_name:Wool sweater
+< Clothes
+Cotton dress
+carbon_impact_fr_impactco2:56.9
+carbon_impact_fr_impactco2_link:https://impactco2.fr/outils/habillement/robeencoton
+unit_name:Cotton dress
+< Clothes
+Polyester dress
+carbon_impact_fr_impactco2:58.3
+carbon_impact_fr_impactco2_link:https://impactco2.fr/outils/habillement/robeenpolyester
+unit_name:Polyester dress
+< Clothes
+Coat
+carbon_impact_fr_impactco2:101
+carbon_impact_fr_impactco2_link:https://impactco2.fr/outils/habillement/manteau
+unit_name:Coat
+Jewelry
+Books
+Papers
+< Papers
+Origami papers, origami craft papers
+Toilet papers, toilet tissues, toilet rolls
+Cigarettes
+Christmas trees
+Vitamins
+Batteries
+Bleach
+Personal care products
+Pet food
+Hair clips
+Tampons
+Office supplies
+Household chemicals
+< Household chemicals
+Bleach
+< Household chemicals
+Laundry detergents
+< Household chemicals
+Liquid detergent
+< Household chemicals
+Dishwasher tablets
+< Household chemicals
+Detergents
+< Household chemicals
+Toilet gel
+Inflatable toys
+Pet litter
+Medical products
+wikidata:Q115633690
+< Medical products
+Medicine
+< Medical products
+Adhesive bandages, plasters, band-aids, bandaids, elastoplast
+wikidata:Q216054
+< Adhesive bandages
+Adhesive bandages for kids, kids plasters
+< Adhesive bandages
+PE adhesive bandages, PE plasters
+Sanitary napkins
+Household sponges
+Hair ties
+Toys
+Video games
+DVDs
+Blu-Ray
+VHS
+CDs
+Music instruments
+Paper pads
+notebooks
+Diapers
+Eyeglass lens cleaning wipes, Glasses cleaning wipes
+
+Pet Food:
+Incorrect product type
+< Incorrect product type
+Non pet food products
+< Non pet food products
+Open Beauty Facts, OBF, Cosmetics, Hygiene
+< Non pet food products
+Open Food Facts, OFF
+< Non pet food products
+Open Products Facts, OPF
+Dry pet food, dry food
+Wet pet food, wet food
+Dog and cat food
+< Dog and cat food
+Cat food, cat products
+google_product_taxonomy_id:3367
+wikidata:Q1736906
+< Cat food
+< Dry food
+dry cat food
+< Cat food
+Adult cat food
+< Adult cat food
+< Dry cat food
+Dry complete food for adult cats
+< Adult cat food
+< Wet cat food
+< Cat food
+< Wet food
+Wet cat food, canned cat food
+< cat food
+cat biscuits, cat treats
+< cat food
+senior cat food
+wikidata:Q28455745
+< cat food
+castrated cat food
+< dog and cat food
+dog food
+google_product_taxonomy_id:3530
+wikidata:Q38420
+< dog food
+< dry food
+dry dog food
+< dry dog food
+dog biscuit
+wikidata:Q1637445
+< dog food
+< wet food
+wet dog food, canned dog food
+bird food
+google_product_taxonomy_id:4990
+wikidata:Q471236
+fish food
+livestock feed
+bird and fowl food
+Rabbit food
+rodent food
+Horse food
+reptile food
+miscellaneous pet food, miscellaneous animal food
+
+Beauty:
+Non beauty products
+< Non beauty products
+Open Food Facts, OFF
+< Non beauty products
+Open Pet Food Facts, OPFF
+< Non beauty products
+Open Products Facts, OPF
+Hygiene
+< Hygiene
+Mouthwash, Mouthwashes
+google_product_taxonomy_id:3040
+wikidata:Q518968
+< Hygiene
+Toothpastes, tooth pastes, tooth paste
+google_product_taxonomy_id:1360
+wikidata:Q35855
+< Toothpastes
+Children's toothpastes
+< Toothpastes
+Whitening toothpastes
+< Toothpastes
+Tartar control toothpastes
+< Toothpastes
+Sensitivity Toothpastes
+< Hygiene
+Soaps
+wikidata:Q34396
+< Soaps
+Scented soaps
+incompatible_with:categories:unscented-soaps
+< Soaps
+Unscented soaps
+incompatible_with:categories:scented-soaps
+< Soaps
+Marseille soaps, Marseille soap
+wikidata:Q908677
+< Soaps
+Dermatological soaps, Dermatological soap
+< Soaps
+Liquid soaps
+incompatible_with:categories:bar-soaps
+wikidata:Q97925317
+< Soaps
+Bar soaps
+google_product_taxonomy_id:2503
+incompatible_with:categories:liquid-soaps
+wikidata:Q27883554
+< Bar soaps
+< Scented soaps
+Scented bar soaps
+< Hygiene
+Hydro-alcoholic gels, alcohol-based gels
+wikidata:Q520181
+< Hygiene
+Showers and baths
+< Showers and baths
+Bubble baths, foaming baths
+< Showers and baths
+Bath salts
+wikidata:Q798972
+< Showers and baths
+Shower gels
+google_product_taxonomy_id:2747
+wikidata:Q1267611
+< Showers and baths
+< Showers and baths
+< Hygiene
+Intimate hygiene
+< Intimate hygiene
+Tampons
+google_product_taxonomy_id:2564
+wikidata:Q976338
+< Intimate hygiene
+Intimate wash gels
+< Hygiene
+Deodorants
+google_product_taxonomy_id:543598
+wikidata:Q309035
+< Deodorants
+Anti-perspirants
+< Deodorants
+Foot deodorants, Foot deodorant
+< Deodorants
+Deodorants sticks, Deodorant stick
+< Deodorants
+Roll-on deodorants
+< Deodorants
+Deodorant with Alum stone
+< Hygiene
+Hair removal, Depilation
+google_product_taxonomy_id:4507
+wikidata:Q625145
+< Hair removal
+Bleaching gels
+< Hair removal
+Post-epilation lotion
+< Hair removal
+Depilatory wax
+wikidata:Q47471797
+< Depilatory wax
+Cold depilatory wax
+wikidata:Q47471806
+< Depilatory wax
+Face depilatory wax
+Shaving
+< Shaving
+< Shaving
+Aftershaves, Aftershave
+google_product_taxonomy_id:529
+wikidata:Q1545022
+< Aftershaves
+< Aftershaves
+< Shaving
+Shaving gel
+< Shaving
+Shaving foam
+google_product_taxonomy_id:2971
+wikidata:Q413152
+< Shaving
+< Soaps
+Shaving soaps, Shaving soap
+wikidata:Q1189777
+Body
+< Body
+Body milks
+wikidata:Q18011764
+< Body
+Body creams
+< Body creams
+< Body creams
+< Body creams
+< Body
+Body oils
+< Body oils
+< Body
+Body gels
+< Body gels
+< Body gels
+< Body
+Body powders
+< Body
+Body scrubs, body exfoliants
+< Body
+< Body
+Bust, Bust care
+< Body
+Hand creams
+Face
+< Face
+Facial creams, face creams
+< Facial creams
+Day creams
+< Facial creams
+Night creams
+< Facial creams
+Day and night creams
+< Facial creams
+Anti-aging face care products
+< Anti-aging face care products
+Anti-wrinkles creams
+< Face
+< Face
+Face scrubs, face exfoliants, facial exfoliants
+< Face
+Face masks
+< Face
+Lip balms, lip cares
+wikidata:Q1518347
+< Face
+Cleansers, makeup removers
+wikidata:Q2549529
+< Cleansers
+Cleansing waters, Cleanser waters
+< Cleansing waters
+Micellar water, Micellar waters
+< Cleansers
+Cleansing milks, Cleansing milk
+< Cleansers
+< Nail products
+Nail polish removers, Nail polish remover, Nail varnish remover
+google_product_taxonomy_id:2946
+wikidata:Q1963534
+< Cleansers
+Eye makeup remover
+< Cleansers
+Nose strips
+< Face
+Face lotions
+Hair, Hair products
+< Hair
+Hair conditioners
+google_product_taxonomy_id:543616
+wikidata:Q1056607
+< Hair conditioners
+Anti-dandruff hair conditioners
+< Hair conditioners
+Hair conditioners for colored hair
+< Hair conditioners
+Hair conditioners for greasy hair
+< Hair conditioners
+Hair conditioners for regular hair
+< Hair conditioners
+Hair conditioners for dry hair
+< Hair conditioners
+Hair conditioners for damaged hair
+< Hair conditioners
+Hair conditioners for children
+< Hair
+Shampoos
+google_product_taxonomy_id:543615
+wikidata:Q180204
+< Shampoos
+2-in-1 Shampoos, Shampoos 2-in-1
+< 2-in-1 Shampoos
+< Hair conditioners
+Shampoos + Conditioners
+< 2-in-1 Shampoos
+Shampoos + Shower gels
+< Shampoos
+Dry shampoos
+wikidata:Q11322916
+< Shampoos
+Shampoos for colored hair
+< Shampoos
+Shampoo for dry hair
+< Shampoos
+Shampoos for oily hair
+< Shampoos
+Anti-lice shampoos
+< Shampoos
+Anti-dandruff shampoos
+< Shampoos
+Shampoos for children
+< Shampoos
+Shampoos for babies
+< Shampoos
+Natural extract shampoos
+< Shampoos
+Fortifying shampoos
+< Shampoos
+Untangling shampoos, Detangling shampoos
+< Shampoos
+< Shampoos
+< Hair
+Hair care
+< Hair care
+Hair masks
+< Hair
+Hair dyes
+< Hair
+Hair straightening
+< Hair
+Hair Gel
+Hair sprays, Hairsprays
+Makeup
+Eyes
+< Eyes
+< Makeup
+Eyes makeup
+< Eyes makeup
+Mascara
+google_product_taxonomy_id:2834
+wikidata:Q324120
+< Eyes makeup
+Eyeliners
+google_product_taxonomy_id:2807
+wikidata:Q8243409
+< Eyes makeup
+Eyeshadows, Eyes shadows
+google_product_taxonomy_id:2904
+wikidata:Q964307
+< Eyes makeup
+Eye pencils
+< Eye pencils
+Kohl pencils
+< Eyes
+Eyewash
+< Eyes
+Eye drops
+< Makeup
+Face Makeup
+< Face Makeup
+wikidata:Q1418455
+< Face Makeup
+< Face Makeup
+Setting powders
+< Face Makeup
+< Face Makeup
+Blush, Blusher, Rouge
+< Face Makeup
+BB Creams, BB Cream, Blemish Balm Creams
+wikidata:Q3631730
+< Face Makeup
+CC Creams, CC Cream, Color Control Creams
+wikidata:Q5009763
+< Face Makeup
+DD Creams, DD Cream, Daily Defense Creams, Daily Defense Cream
+wikidata:Q85755097
+Nail products, Nail care, Nails
+google_product_taxonomy_id:478
+wikidata:Q116221817
+< Makeup
+< Nail products
+Nail makeup
+< Nail makeup
+Nail polishes, Nail polish
+google_product_taxonomy_id:2683
+wikidata:Q223807
+< Nail polishes
+Top Coat
+< Nail makeup
+Nail hardener
+< Nail makeup
+Nail patch, nail stickers
+< Nail products
+Cuticle creams & oils, Cuticle Cream & Oil
+google_product_taxonomy_id:3009
+wikidata:Q116221819
+< Nail products
+False nails
+google_product_taxonomy_id:4218
+wikidata:Q11896839
+< Nail products
+Manicure glues, Manicure glue
+google_product_taxonomy_id:6893
+wikidata:Q115634910
+< Nail products
+Nail art kits & accessories
+google_product_taxonomy_id:5975
+wikidata:Q116221822
+< Nail products
+Nail polish drying drops & sprays
+google_product_taxonomy_id:233419
+wikidata:Q116221827
+< Nail products
+Nail polish thinners
+google_product_taxonomy_id:7445
+wikidata:Q116221829
+< Makeup
+Lip Makeup
+< Lip Makeup
+Lip pencils
+google_product_taxonomy_id:2589
+wikidata:Q875981
+< Lip pencils
+Lip and cheek pencils
+< Lip Makeup
+Lipsticks
+google_product_taxonomy_id:3021
+wikidata:Q184191
+< Lip Makeup
+Lip gloss, Gloss
+google_product_taxonomy_id:2858
+wikidata:Q747675
+< Lip Makeup
+Lip stickers
+Suncare, Sun Care
+< Suncare
+In-sun protections
+< In-sun protections
+Sunscreen, Sunblock
+google_product_taxonomy_id:2844
+wikidata:Q827658
+< Lip balms
+< Sunscreen
+Lip balms with sun protection
+< Facial creams
+< Sunscreen
+Facial sunscreens, Face sunscreens
+< Suncare
+After Sun Care
+< Suncare
+Self-tanner, Self-tanning lotion
+wikidata:Q995634
+< Suncare
+Tan Preparers, Tan Preparer, Tanning lotions, Tanning lotion
+Perfumes, Fragrances, Perfume & Cologne
+google_product_taxonomy_id:479
+wikidata:Q116221831
+< Perfumes
+Men perfumes, Men perfume, Men fragrances, Men fragrance, Male perfume, Male perfumes
+< Perfumes
+Women perfumes, Women perfume, Women fragrances, Women fragrance, Female perfume, Female perfumes
+< Perfumes
+Kids perfumes, Kids fragrances
+< Perfumes
+Eau de toilette
+wikidata:Q2605029
+< Perfumes
+Cologne, Eau de Cologne
+wikidata:Q2863
+< Perfumes
+Accessories
+< Accessories
+Tablets
+< Accessories
+Razors
+wikidata:Q13422881
+< Razors
+Razor blades, razorblades
+wikidata:Q11625433
+< Accessories
+Moist wipes
+wikidata:Q2916237
+< Accessories
+Condoms
+Male condoms
+google_product_taxonomy_id:775
+wikidata:Q14076
+Female condoms
+wikidata:Q864088
+< Accessories
+Personal lubricants, Lubricating gels, lubricants, lubes
+google_product_taxonomy_id:777
+wikidata:Q942818
+< Accessories
+Massage candle
+< Moist wipes
+Baby wipes
+Cotton buds, Cotton swabs
+google_product_taxonomy_id:2934
+wikidata:Q12201
+Petroleum jellies, Vaseline
+google_product_taxonomy_id:6753
+wikidata:Q457239
+Halloween cosmetics, Halloween makeup, Halloween products, Halloween supplies

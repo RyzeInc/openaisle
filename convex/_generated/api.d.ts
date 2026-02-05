@@ -20,6 +20,8 @@ import type * as posts from "../posts.js";
 import type * as products from "../products.js";
 import type * as scans from "../scans.js";
 import type * as stores from "../stores.js";
+import type * as taxonomy from "../taxonomy.js";
+import type * as taxonomySeed from "../taxonomySeed.js";
 import type * as training from "../training.js";
 import type * as trainingQueries from "../trainingQueries.js";
 import type * as usernames from "../usernames.js";
@@ -44,6 +46,8 @@ declare const fullApi: ApiFromModules<{
   products: typeof products;
   scans: typeof scans;
   stores: typeof stores;
+  taxonomy: typeof taxonomy;
+  taxonomySeed: typeof taxonomySeed;
   training: typeof training;
   trainingQueries: typeof trainingQueries;
   usernames: typeof usernames;

@@ -1,5 +1,6 @@
 import { mutation, query } from "./_generated/server";
 import { v } from "convex/values";
+import type { Id } from "./_generated/dataModel";
 
 // ============================================
 // OFF DATA TYPES (for upsertFromOFF)
@@ -421,6 +422,158 @@ export const searchStoreProducts = query({
         return builder;
       })
       .take(take);
+  },
+});
+
+/**
+ * Store-agnostic product search - searches the products catalog
+ * without any store context. Returns universal products that can
+ * be compared across stores in the basket.
+ */
+export const searchProductsCatalog = query({
+  args: {
+    query: v.optional(v.string()),
+    brand: v.optional(v.string()),
+    productType: v.optional(v.string()),
+    limit: v.optional(v.number()),
+  },
+  handler: async (ctx, { query, brand, productType, limit }) => {
+    const text = (query ?? "").trim();
+    const take = Math.max(1, Math.min(limit ?? 30, 100));
+
+    // Helper to enrich products with price data
+    async function enrichWithPrices(products: Array<{
+      _id: Id<"products">;
+      upc: string;
+      name?: string;
+      brand?: string;
+      sizeText?: string;
+      imageUrl?: string;
+      imageUrlSmall?: string;
+      productType?: string;
+      categories?: string[];
+    }>) {
+      return Promise.all(
+        products.map(async (p) => {
+          // Get all price observations for this product
+          const observations = await ctx.db
+            .query("priceObservations")
+            .filter((q) => q.eq(q.field("productId"), p._id))
+            .collect();
+
+          // Get unique stores and compute price range
+          const storeIds = new Set<string>();
+          let minPriceCents: number | undefined;
+          let maxPriceCents: number | undefined;
+
+          for (const obs of observations) {
+            storeIds.add(obs.storeId);
+            if (minPriceCents === undefined || obs.priceCents < minPriceCents) {
+              minPriceCents = obs.priceCents;
+            }
+            if (maxPriceCents === undefined || obs.priceCents > maxPriceCents) {
+              maxPriceCents = obs.priceCents;
+            }
+          }
+
+          return {
+            _id: p._id,
+            upc: p.upc,
+            name: p.name ?? `Product ${p.upc}`,
+            brand: p.brand,
+            sizeText: p.sizeText,
+            imageUrl: p.imageUrl ?? p.imageUrlSmall,
+            productType: p.productType,
+            categories: p.categories,
+            // Price range info
+            storeCount: storeIds.size,
+            minPriceCents,
+            maxPriceCents,
+            hasPriceData: storeIds.size > 0,
+          };
+        })
+      );
+    }
+
+    // If no query, return recently updated products
+    if (!text) {
+      const products = await ctx.db
+        .query("products")
+        .order("desc")
+        .take(take);
+
+      // Filter by brand/type if specified
+      const filtered = products
+        .filter(p => !brand || p.brand === brand)
+        .filter(p => !productType || p.productType === productType);
+
+      return enrichWithPrices(filtered);
+    }
+
+    // Try search index first (requires searchText to be populated)
+    try {
+      const searchResults = await ctx.db
+        .query("products")
+        .withSearchIndex("search_products", (q) => {
+          let builder = q.search("searchText", text);
+          if (brand) builder = builder.eq("brand", brand);
+          if (productType) builder = builder.eq("productType", productType as "food" | "beauty" | "petfood" | "products" | "other");
+          return builder;
+        })
+        .take(take);
+
+      if (searchResults.length > 0) {
+        return enrichWithPrices(searchResults);
+      }
+    } catch {
+      // Search index may not be ready, fall through to filter
+    }
+
+    // Fallback: filter by name/brand containing search text
+    const allProducts = await ctx.db.query("products").take(500);
+    const lowerText = text.toLowerCase();
+    
+    const filtered = allProducts
+      .filter(p => {
+        const name = (p.name ?? "").toLowerCase();
+        const brandName = (p.brand ?? "").toLowerCase();
+        return name.includes(lowerText) || brandName.includes(lowerText);
+      })
+      .filter(p => !brand || p.brand === brand)
+      .filter(p => !productType || p.productType === productType)
+      .slice(0, take);
+
+    return enrichWithPrices(filtered);
+  },
+});
+
+/**
+ * Get price range for a product across all stores
+ * Used to show "Prices from $X.XX - $Y.YY" in search results
+ */
+export const getProductPriceRange = query({
+  args: { productId: v.id("products") },
+  handler: async (ctx, { productId }) => {
+    const storeProducts = await ctx.db
+      .query("storeProducts")
+      .withIndex("by_product", (q) => q.eq("productId", productId))
+      .collect();
+
+    if (storeProducts.length === 0) {
+      return { hasPrices: false, storeCount: 0 };
+    }
+
+    const prices = storeProducts.map(sp => sp.priceCents);
+    const minPrice = Math.min(...prices);
+    const maxPrice = Math.max(...prices);
+
+    return {
+      hasPrices: true,
+      storeCount: storeProducts.length,
+      minPriceCents: minPrice,
+      maxPriceCents: maxPrice,
+      samePrice: minPrice === maxPrice,
+    };
   },
 });
 
