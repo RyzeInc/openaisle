@@ -28,9 +28,10 @@ export function calculatePriceTagROI(
   if (!dw || !dh) return null;
 
   // ----- ROI for price tag capture -----
-  // Capture a generous area to handle different tag formats
-  const roiDisplayW = Math.min(dw * 0.8, 350); // Wider for full tag
-  const roiDisplayH = 120; // Taller to capture main price line
+  // Tight crop around just the price area (not the whole tag)
+  // Most price tags: main price is centered, ~200-250px wide, ~60-80px tall
+  const roiDisplayW = Math.min(dw * 0.5, 250); // Tighter width (50% instead of 80%)
+  const roiDisplayH = 80;  // Just the price line (reduced from 120)
   const roiDisplayX = (dw - roiDisplayW) / 2;
   const roiDisplayY = (dh - roiDisplayH) / 2;
 
