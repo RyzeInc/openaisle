@@ -161,6 +161,42 @@ export function createTrainingScanRecord(params: {
 }
 
 /**
+ * Fire-and-forget async training data recording
+ * Accepts ImageData directly and converts internally
+ * Used for background capture without blocking UI
+ */
+export async function recordTrainingDataAsync(params: {
+  imageData: ImageData;
+  detectedPrice?: number;
+  detectedConfidence?: number;
+  correctedPrice?: number;
+  userCorrected: boolean;
+  barcode?: string;
+  storeId?: string;
+  scanType?: string;
+}): Promise<boolean> {
+  const imageBase64 = imageDataToBase64(params.imageData);
+  
+  if (!imageBase64) {
+    if (process.env.NODE_ENV === "development") {
+      console.warn("[Training] Failed to convert imageData to base64");
+    }
+    return false;
+  }
+
+  return recordTrainingData({
+    imageBase64,
+    detectedPrice: params.detectedPrice,
+    detectedConfidence: params.detectedConfidence,
+    correctedPrice: params.correctedPrice,
+    userCorrected: params.userCorrected,
+    storeId: params.storeId,
+    barcode: params.barcode,
+    modelVersion: "v1.0",
+  });
+}
+
+/**
  * Check training data stats
  * Useful for monitoring how much data we've collected
  */

@@ -61,6 +61,7 @@ import {
 // Training data collection for self-improving ML
 import {
   recordTrainingData,
+  recordTrainingDataAsync,
   createTrainingScanRecord,
 } from "@/lib/training/recordTrainingData";
 
@@ -399,7 +400,7 @@ export default function ScanTab() {
         correctedPrice: undefined, // Not corrected yet
         userCorrected: false,
         barcode: lastBarcodeValueRef.current || undefined,
-        storeId: state.selectedStoreId,
+        storeId: selectedStoreId ?? undefined,
         scanType: result.kind, // "price", "failed-price-extraction", "empty-ocr", or "error"
       }).catch(err => {
         if (IS_DEV) console.error("[Training Data] Failed to record:", err);
