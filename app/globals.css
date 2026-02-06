@@ -59,6 +59,13 @@ textarea,
   user-select: text;
 }
 
+/* Allow text selection in admin panel */
+.app-shell.select-text,
+.app-shell.select-text * {
+  -webkit-user-select: text;
+  user-select: text;
+}
+
 /* Prevent double-tap zoom on buttons and interactive elements */
 button,
 a,

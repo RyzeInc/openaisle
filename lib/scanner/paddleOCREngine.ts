@@ -11,6 +11,40 @@ import { paddleOCR } from "../ml/paddleOCRInference";
 type ResultCallback = (result: ScanResult) => void;
 
 /**
+ * Save low-confidence scans to ML training pipeline
+ * Captures scans below 90% confidence and all failed scans for analysis
+ */
+async function saveToMLPipeline(
+  imageBase64: string,
+  detectedPrice: string | null,
+  confidence: number,
+  wasSuccessful: boolean,
+  latencyMs: number
+): Promise<void> {
+  try {
+    const response = await fetch("/api/ml/save-scan", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        imageBase64,
+        detectedPrice: wasSuccessful ? parseFloat(detectedPrice || "0") : null,
+        detectedConfidence: confidence,
+        userCorrected: false, // Not yet corrected by user
+        modelVersion: "v1.0",
+        timestamp: Date.now(),
+        reason: confidence < 0.9 ? "low_confidence" : "failed_scan",
+      }),
+    });
+
+    if (!response.ok) {
+      console.warn("[ML Pipeline] Failed to save scan:", response.status);
+    }
+  } catch (err) {
+    console.error("[ML Pipeline] Error saving scan:", err);
+  }
+}
+
+/**
  * Detect if we're on Safari/iOS (uses capture button mode)
  */
 function isSafariOrIOS(): boolean {
@@ -203,30 +237,57 @@ export class PaddleOCREngine implements ScannerEngine {
       this.scanCount++;
       this.totalLatency += latency;
 
+      // Convert ImageData to base64 for ML pipeline
+      const canvas = document.createElement("canvas");
+      canvas.width = imageData.width;
+      canvas.height = imageData.height;
+      const ctx = canvas.getContext("2d")!;
+      ctx.putImageData(imageData, 0, 0);
+      const dataUrl = canvas.toDataURL("image/jpeg", 0.8);
+      const imageBase64 = dataUrl.split(",")[1];
+
       if (result.text && this.resultCallback) {
         // Extract price from OCR text
         const priceMatch = result.text.match(/\$?\s*(\d+[\.,]\d{2})/);
         
         if (priceMatch) {
           const priceCents = Math.round(parseFloat(priceMatch[1].replace(",", ".")) * 100);
+          const priceStr = (priceCents / 100).toFixed(2);
           
           const scanResult: ScanResult = {
             kind: "price",
-            value: (priceCents / 100).toFixed(2),
+            value: priceStr,
             raw: result.text,
             confidence: result.confidence,
             timestamp: Date.now(),
             latencyMs: latency,
             priceData: {
-              displayPrice: (priceCents / 100).toFixed(2),
+              displayPrice: priceStr,
               unitPrice: null,
               unitBasis: null,
               promoText: null,
             },
           };
 
-          console.log(`[PaddleOCREngine] Detected: $${(priceCents / 100).toFixed(2)} (${latency.toFixed(0)}ms)`);
+          console.log(`[PaddleOCREngine] Detected: $${priceStr} (confidence: ${result.confidence.toFixed(2)}, ${latency.toFixed(0)}ms)`);
+          
+          // Save low-confidence successful scans to ML pipeline
+          if (result.confidence < 0.9) {
+            console.log(`[PaddleOCREngine] Low confidence (${(result.confidence * 100).toFixed(0)}%) - saving for ML training`);
+            saveToMLPipeline(imageBase64, priceStr, result.confidence, true, latency);
+          }
+          
           this.resultCallback(scanResult);
+        } else {
+          // Failed to extract price - save for ML pipeline analysis
+          console.log("[PaddleOCREngine] No price detected in OCR text - saving for ML training");
+          saveToMLPipeline(imageBase64, null, result.confidence, false, latency);
+        }
+      } else {
+        // No OCR text at all - save as failed scan
+        if (result.text === "") {
+          console.log("[PaddleOCREngine] OCR returned no text - saving for ML training");
+          saveToMLPipeline(imageBase64, null, 0, false, latency);
         }
       }
     } catch (err) {

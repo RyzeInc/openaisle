@@ -53,6 +53,20 @@ export function canvasToBase64(canvas: HTMLCanvasElement): string {
 }
 
 /**
+ * Convert ImageData to base64
+ * Used to capture images from scanner results
+ */
+export function imageDataToBase64(imageData: ImageData): string {
+  const canvas = document.createElement("canvas");
+  canvas.width = imageData.width;
+  canvas.height = imageData.height;
+  const ctx = canvas.getContext("2d");
+  if (!ctx) return "";
+  ctx.putImageData(imageData, 0, 0);
+  return canvas.toDataURL("image/jpeg", 0.7).split(",")[1] || "";
+}
+
+/**
  * Record a training scan to Convex
  * Called after user confirms or corrects a price
  */

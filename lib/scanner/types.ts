@@ -2,7 +2,7 @@
 
 import type { LightingProfile } from "./lowLightOptimizations";
 
-export type ScanKind = "barcode" | "price";
+export type ScanKind = "barcode" | "price" | "failed-price-extraction" | "empty-ocr" | "error";
 
 /**
  * Extracted price data from a shelf tag.
@@ -61,7 +61,7 @@ export interface ScannerMetrics {
 
 export interface ScanResult {
   kind: ScanKind;
-  /** Parsed value, e.g. UPC ("012345678905") or price ("3.49") */
+  /** Parsed value, e.g. UPC ("012345678905") or price ("3.49"), empty on failures */
   value: string;
   /** Raw library-specific payload (ZXing/Tesseract/Scandit) if you want to inspect it */
   raw?: unknown;
@@ -77,6 +77,10 @@ export interface ScanResult {
   latencyMs?: number;
   /** Lighting conditions detected during preprocessing */
   lightingProfile?: LightingProfile;
+  /** Cropped image data from the scan (for ML training - captured for ALL scans) */
+  imageData?: ImageData;
+  /** Error message if scan failed */
+  error?: string;
 }
 
 /**

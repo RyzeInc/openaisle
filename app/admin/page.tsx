@@ -50,6 +50,7 @@ import {
   EyeOff,
 } from "lucide-react";
 import { MassUpdateTab } from "@/components/admin/MassUpdateTab";
+import { AddLocationForm } from "@/components/admin/AddLocationForm";
 
 // Types
 interface FullStats {
@@ -307,7 +308,7 @@ export default function AdminPage() {
   };
 
   return (
-    <div className="app-shell">
+    <div className="app-shell select-text">
     <div className="h-full bg-[#0a0a0c] text-white overflow-y-auto overflow-x-hidden relative scrollable-content">
       {/* Background gradient orbs */}
       <GradientOrb className="w-[600px] h-[600px] bg-orange-500 -top-40 -right-40" />
@@ -1685,6 +1686,8 @@ function LocationsTab({
   const [overpassJson, setOverpassJson] = useState("");
   const [defaultStoreName, setDefaultStoreName] = useState("");
   const [isImporting, setIsImporting] = useState(false);
+  const [addMode, setAddMode] = useState<"import" | "manual">("import");
+  const [isAddingLocation, setIsAddingLocation] = useState(false);
   const [importResult, setImportResult] = useState<{
     imported: number;
     skipped: number;
@@ -2146,6 +2149,40 @@ function LocationsTab({
     }
   };
 
+  // Handle manual location add
+  const handleAddLocation = async (locationData: any) => {
+    setIsAddingLocation(true);
+    try {
+      const response = await fetch("/api/admin/stores", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          type: "manual",
+          chainName: locationData.chainName,
+          storeName: locationData.storeName,
+          address: locationData.street,
+          city: locationData.city,
+          state: locationData.state,
+          zipCode: locationData.zipCode,
+          lat: locationData.lat,
+          lng: locationData.lng,
+        }),
+      });
+
+      const result = await response.json();
+
+      if (response.ok) {
+        await onRefresh();
+      } else {
+        throw new Error(result.error || "Failed to add location");
+      }
+    } catch (err) {
+      throw err;
+    } finally {
+      setIsAddingLocation(false);
+    }
+  };
+
   const handleImport = async () => {
     if (!overpassJson.trim()) {
       setError("Please paste Overpass API JSON data");
@@ -2277,36 +2314,46 @@ function LocationsTab({
       </div>
 
       <div className="grid lg:grid-cols-2 gap-6">
-        {/* Import Panel */}
+        {/* Import/Manual Add Panel */}
         <GlassCard 
-          title="Import from Overpass API" 
-          icon={<Upload className="size-5" />}
+          title={addMode === "import" ? "Import from Overpass API" : "Add Location Manually"}
+          icon={addMode === "import" ? <Upload className="size-5" /> : <MapPin className="size-5" />}
+          action={
+            <button
+              onClick={() => setAddMode(addMode === "import" ? "manual" : "import")}
+              className="p-2 rounded-lg hover:bg-white/10 transition-colors text-zinc-400 hover:text-white"
+              title={`Switch to ${addMode === "import" ? "manual" : "import"} mode`}
+            >
+              {addMode === "import" ? <Pencil className="size-4" /> : <Upload className="size-4" />}
+            </button>
+          }
         >
-          <div className="space-y-4">
-            <div>
-              <label className="block text-sm text-zinc-400 mb-2">
-                Store Name Override (optional)
-              </label>
-              <input
-                type="text"
-                value={defaultStoreName}
-                onChange={(e) => setDefaultStoreName(e.target.value)}
-                placeholder="e.g., Publix, Walmart, etc."
-                className="w-full px-4 py-3 bg-white/5 border border-white/10 rounded-xl text-white placeholder-zinc-500 focus:outline-none focus:ring-2 focus:ring-orange-500/50 focus:border-orange-500/50"
-              />
-              <p className="mt-1 text-xs text-zinc-500">
-                If left blank, the name will be extracted from the Overpass data (brand/name tags)
-              </p>
-            </div>
+          {addMode === "import" ? (
+            <div className="space-y-4">
+              <div>
+                <label className="block text-sm text-zinc-400 mb-2">
+                  Store Name Override (optional)
+                </label>
+                <input
+                  type="text"
+                  value={defaultStoreName}
+                  onChange={(e) => setDefaultStoreName(e.target.value)}
+                  placeholder="e.g., Publix, Walmart, etc."
+                  className="w-full px-4 py-3 bg-white/5 border border-white/10 rounded-xl text-white placeholder-zinc-500 focus:outline-none focus:ring-2 focus:ring-orange-500/50 focus:border-orange-500/50"
+                />
+                <p className="mt-1 text-xs text-zinc-500">
+                  If left blank, the name will be extracted from the Overpass data (brand/name tags)
+                </p>
+              </div>
 
-            <div>
-              <label className="block text-sm text-zinc-400 mb-2">
-                Overpass API JSON Data
-              </label>
-              <textarea
-                value={overpassJson}
-                onChange={(e) => setOverpassJson(e.target.value)}
-                placeholder={`Paste your Overpass API JSON response here...
+              <div>
+                <label className="block text-sm text-zinc-400 mb-2">
+                  Overpass API JSON Data
+                </label>
+                <textarea
+                  value={overpassJson}
+                  onChange={(e) => setOverpassJson(e.target.value)}
+                  placeholder={`Paste your Overpass API JSON response here...
 
 Example format:
 {
@@ -2324,88 +2371,94 @@ Example format:
     }
   ]
 }`}
-                className="w-full h-64 px-4 py-3 bg-white/5 border border-white/10 rounded-xl text-white placeholder-zinc-600 focus:outline-none focus:ring-2 focus:ring-orange-500/50 focus:border-orange-500/50 font-mono text-sm resize-none"
-              />
-            </div>
+                  className="w-full h-64 px-4 py-3 bg-white/5 border border-white/10 rounded-xl text-white placeholder-zinc-600 focus:outline-none focus:ring-2 focus:ring-orange-500/50 focus:border-orange-500/50 font-mono text-sm resize-none"
+                />
+              </div>
 
-            <button
-              onClick={handleImport}
-              disabled={isImporting || !overpassJson.trim()}
-              className="w-full flex items-center justify-center gap-2 bg-gradient-to-r from-orange-500 to-orange-600 hover:from-orange-400 hover:to-orange-500 disabled:from-zinc-600 disabled:to-zinc-700 text-white py-3 rounded-xl font-medium transition-all disabled:cursor-not-allowed"
-            >
-              {isImporting ? (
-                <>
-                  <RefreshCw className="size-4 animate-spin" />
-                  Importing...
-                </>
-              ) : (
-                <>
-                  <Upload className="size-4" />
-                  Import Locations
-                </>
-              )}
-            </button>
-
-            {/* Import Result */}
-            {importResult && (
-              <div className={`p-4 rounded-xl ${
-                importResult.imported > 0 
-                  ? 'bg-green-500/10 border border-green-500/30' 
-                  : 'bg-orange-500/10 border border-orange-500/30'
-              }`}>
-                <div className="flex items-center gap-2 mb-2">
-                  {importResult.imported > 0 ? (
-                    <CheckCircle className="size-5 text-green-400" />
-                  ) : (
-                    <AlertCircle className="size-5 text-orange-400" />
-                  )}
-                  <span className="font-medium">
-                    {importResult.imported > 0 ? 'Import Successful!' : 'Import Complete'}
-                  </span>
-                </div>
-                <div className="text-sm text-zinc-400">
-                  <p>✓ {importResult.imported} locations imported</p>
-                  <p>⏭ {importResult.skipped} skipped (duplicates or invalid)</p>
-                </div>
-                {importResult.errors.length > 0 && (
-                  <div className="mt-3 pt-3 border-t border-white/10">
-                    <p className="text-xs text-zinc-500 mb-1">Errors/Skips:</p>
-                    <div className="max-h-24 overflow-y-auto text-xs text-zinc-500 space-y-0.5">
-                      {importResult.errors.slice(0, 10).map((err, i) => (
-                        <p key={i}>• {err}</p>
-                      ))}
-                      {importResult.errors.length > 10 && (
-                        <p>...and {importResult.errors.length - 10} more</p>
-                      )}
-                    </div>
-                  </div>
+              <button
+                onClick={handleImport}
+                disabled={isImporting || !overpassJson.trim()}
+                className="w-full flex items-center justify-center gap-2 bg-gradient-to-r from-orange-500 to-orange-600 hover:from-orange-400 hover:to-orange-500 disabled:from-zinc-600 disabled:to-zinc-700 text-white py-3 rounded-xl font-medium transition-all disabled:cursor-not-allowed"
+              >
+                {isImporting ? (
+                  <>
+                    <RefreshCw className="size-4 animate-spin" />
+                    Importing...
+                  </>
+                ) : (
+                  <>
+                    <Upload className="size-4" />
+                    Import Locations
+                  </>
                 )}
-              </div>
-            )}
+              </button>
 
-            {/* Help Info */}
-            <div className="bg-white/[0.02] rounded-xl p-4 border border-white/5">
-              <h4 className="text-sm font-medium mb-2 flex items-center gap-2">
-                <MapIcon className="size-4 text-zinc-400" />
-                How to Get Overpass Data
-              </h4>
-              <ol className="text-xs text-zinc-500 space-y-1.5 list-decimal list-inside">
-                <li>Go to <a href="https://overpass-turbo.eu/" target="_blank" rel="noopener noreferrer" className="text-orange-400 hover:text-orange-300">overpass-turbo.eu</a></li>
-                <li>Search for grocery stores in your area</li>
-                <li>Click &quot;Export&quot; → &quot;raw data directly from Overpass API&quot;</li>
-                <li>Copy the entire JSON response</li>
-                <li>Paste it in the text area above</li>
-              </ol>
-              <div className="mt-3 p-2 bg-white/5 rounded-lg">
-                <p className="text-xs text-zinc-400 font-mono">
-                  Example Overpass query:
-                </p>
-                <code className="text-xs text-orange-400/80 break-all">
-                  {"[out:json];node[shop=supermarket]({{bbox}});out;"}
-                </code>
+              {/* Import Result */}
+              {importResult && (
+                <div className={`p-4 rounded-xl ${
+                  importResult.imported > 0 
+                    ? 'bg-green-500/10 border border-green-500/30' 
+                    : 'bg-orange-500/10 border border-orange-500/30'
+                }`}>
+                  <div className="flex items-center gap-2 mb-2">
+                    {importResult.imported > 0 ? (
+                      <CheckCircle className="size-5 text-green-400" />
+                    ) : (
+                      <AlertCircle className="size-5 text-orange-400" />
+                    )}
+                    <span className="font-medium">
+                      {importResult.imported > 0 ? 'Import Successful!' : 'Import Complete'}
+                    </span>
+                  </div>
+                  <div className="text-sm text-zinc-400">
+                    <p>✓ {importResult.imported} locations imported</p>
+                    <p>⏭ {importResult.skipped} skipped (duplicates or invalid)</p>
+                  </div>
+                  {importResult.errors.length > 0 && (
+                    <div className="mt-3 pt-3 border-t border-white/10">
+                      <p className="text-xs text-zinc-500 mb-1">Errors/Skips:</p>
+                      <div className="max-h-24 overflow-y-auto text-xs text-zinc-500 space-y-0.5">
+                        {importResult.errors.slice(0, 10).map((err, i) => (
+                          <p key={i}>• {err}</p>
+                        ))}
+                        {importResult.errors.length > 10 && (
+                          <p>...and {importResult.errors.length - 10} more</p>
+                        )}
+                      </div>
+                    </div>
+                  )}
+                </div>
+              )}
+
+              {/* Help Info */}
+              <div className="bg-white/[0.02] rounded-xl p-4 border border-white/5">
+                <h4 className="text-sm font-medium mb-2 flex items-center gap-2">
+                  <MapIcon className="size-4 text-zinc-400" />
+                  How to Get Overpass Data
+                </h4>
+                <ol className="text-xs text-zinc-500 space-y-1.5 list-decimal list-inside">
+                  <li>Go to <a href="https://overpass-turbo.eu/" target="_blank" rel="noopener noreferrer" className="text-orange-400 hover:text-orange-300">overpass-turbo.eu</a></li>
+                  <li>Search for grocery stores in your area</li>
+                  <li>Click &quot;Export&quot; → &quot;raw data directly from Overpass API&quot;</li>
+                  <li>Copy the entire JSON response</li>
+                  <li>Paste it in the text area above</li>
+                </ol>
+                <div className="mt-3 p-2 bg-white/5 rounded-lg">
+                  <p className="text-xs text-zinc-400 font-mono">
+                    Example Overpass query:
+                  </p>
+                  <code className="text-xs text-orange-400/80 break-all">
+                    {"[out:json];node[shop=supermarket]({{bbox}});out;"}
+                  </code>
+                </div>
               </div>
             </div>
-          </div>
+          ) : (
+            <AddLocationForm
+              onAdd={handleAddLocation}
+              isLoading={isAddingLocation}
+            />
+          )}
         </GlassCard>
 
         {/* Locations List */}

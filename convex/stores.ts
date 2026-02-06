@@ -223,6 +223,88 @@ export const importOverpassLocations = mutation({
   },
 });
 
+/** Add a manually entered store location */
+export const addManualLocation = mutation({
+  args: {
+    chainName: v.string(),
+    storeName: v.string(),
+    address: v.string(),
+    city: v.string(),
+    state: v.string(),
+    zipCode: v.string(),
+    lat: v.number(),
+    lng: v.number(),
+  },
+  handler: async (ctx, { chainName, storeName, address, city, state, zipCode, lat, lng }) => {
+    const now = Date.now();
+
+    try {
+      // Build full address
+      const fullAddress = `${address}, ${city}, ${state} ${zipCode}`;
+
+      // Check for existing store at same location (within ~50m)
+      const existingStores = await ctx.db.query("stores")
+        .withIndex("by_kind", (q) => q.eq("kind", "location"))
+        .collect();
+      
+      const isDuplicate = existingStores.some((s) => {
+        if (!s.lat || !s.lng) return false;
+        const latDiff = Math.abs(s.lat - lat);
+        const lonDiff = Math.abs(s.lng - lng);
+        // Roughly 50m at equator
+        return latDiff < 0.0005 && lonDiff < 0.0005;
+      });
+      
+      if (isDuplicate) {
+        return {
+          success: false,
+          error: "A store already exists at this location",
+        };
+      }
+
+      // Find or create the chain
+      let chainSlug = chainName.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "");
+      if (!chainSlug) chainSlug = "unknown";
+      
+      let chain = await ctx.db.query("storeChains")
+        .withIndex("by_slug", (q) => q.eq("slug", chainSlug))
+        .unique();
+      
+      let chainId;
+      if (!chain) {
+        chainId = await ctx.db.insert("storeChains", {
+          name: chainName,
+          slug: chainSlug,
+          createdAt: now,
+        });
+      } else {
+        chainId = chain._id;
+      }
+
+      // Create the store location
+      const storeId = await ctx.db.insert("stores", {
+        chainId,
+        name: storeName,
+        kind: "location",
+        address: fullAddress,
+        lat,
+        lng,
+        createdAt: now,
+      });
+
+      return {
+        success: true,
+        storeId,
+      };
+    } catch (err) {
+      return {
+        success: false,
+        error: err instanceof Error ? err.message : "Unknown error",
+      };
+    }
+  },
+});
+
 /** List all store locations (kind="location") with chain info */
 export const listStoreLocations = query({
   args: {},

@@ -389,6 +389,24 @@ export default function ScanTab() {
   }, []);
 
   const handlePriceResult = useCallback((result: ScanResult) => {
+    // Always capture for ML training (even failed scans) if we have imageData
+    if (result.imageData && result.confidence !== undefined && result.confidence < 1.0) {
+      // Queue training data capture in background (don't block UI)
+      recordTrainingDataAsync({
+        imageData: result.imageData,
+        detectedPrice: result.kind === "price" ? parseFloat(result.value) || undefined : undefined,
+        detectedConfidence: result.confidence,
+        correctedPrice: undefined, // Not corrected yet
+        userCorrected: false,
+        barcode: lastBarcodeValueRef.current || undefined,
+        storeId: state.selectedStoreId,
+        scanType: result.kind, // "price", "failed-price-extraction", "empty-ocr", or "error"
+      }).catch(err => {
+        if (IS_DEV) console.error("[Training Data] Failed to record:", err);
+      });
+    }
+
+    // Only process successful price results
     if (result.kind !== "price") return;
     if (phaseRef.current !== "scanningPrice") return;
 
@@ -408,71 +426,61 @@ export default function ScanTab() {
     const priceCents = parsePriceToCents(rawText);
     if (priceCents === null) return;
 
-    // For capture button mode (API/Safari), lock immediately on single read
-    // For continuous mode (ONNX), require stabilization (two consecutive identical reads)
-    const shouldLockImmediately = useCaptureButton;
+    // Lock immediately on first valid price read to save LLM tokens
+    // Previously required stabilization (same price for 100ms) but this wasted scans
     
-    if (shouldLockImmediately || lastPriceValueRef.current === rawText) {
-      const firstSeen = lastPriceSeenAtRef.current ?? now;
-      // In capture mode, skip the stabilization delay
-      if (shouldLockImmediately || now - firstSeen >= PRICE_STABILITY_MS) {
-        // Infer price basis from the OCR text
-        const inferred = inferPriceBasis(rawText, priceCents);
-        
-        // Enhance inferred data with OCR-extracted unit price if available
-        if (result.priceData) {
-          // If OCR extracted a unit price directly, use it (more accurate)
-          if (result.priceData.unitPrice) {
-            const unitPriceCents = Math.round(parseFloat(result.priceData.unitPrice) * 100);
-            if (!isNaN(unitPriceCents)) {
-              inferred.unitPriceCents = unitPriceCents;
-              inferred.unitBasis = result.priceData.unitBasis || undefined;
-            }
-          }
-          // If OCR detected promotion text, include it
-          if (result.priceData.promoText && !inferred.promotionText) {
-            inferred.promotionText = result.priceData.promoText;
-          }
+    // Infer price basis from the OCR text
+    const inferred = inferPriceBasis(rawText, priceCents);
+    
+    // Enhance inferred data with OCR-extracted unit price if available
+    if (result.priceData) {
+      // If OCR extracted a unit price directly, use it (more accurate)
+      if (result.priceData.unitPrice) {
+        const unitPriceCents = Math.round(parseFloat(result.priceData.unitPrice) * 100);
+        if (!isNaN(unitPriceCents)) {
+          inferred.unitPriceCents = unitPriceCents;
+          inferred.unitBasis = result.priceData.unitBasis || undefined;
         }
-        
-        // Play price lock confirmation sound and haptic
-        playPriceLockSound();
-        triggerHaptic("light");
-        
-        dispatch({ 
-          type: "PRICE_LOCKED", 
-          rawText,
-          inferred,
-        });
-
-        // Show low-light feedback if detected
-        if (result.lightingProfile) {
-          if (result.lightingProfile.category === "veryDark") {
-            if (torchAvailable && !torchOn) {
-              addToast({
-                type: "info",
-                title: "Low light detected",
-                message: "Tap the flash button for better results"
-              });
-            }
-          } else if (result.lightingProfile.category === "moderateDark") {
-            if (torchAvailable && !torchOn) {
-              addToast({
-                type: "info",
-                title: "Dim lighting",
-                message: "Flash available if needed"
-              });
-            }
-          }
-        }
-
-        lastPriceValueRef.current = null;
-        lastPriceSeenAtRef.current = null;
       }
-    } else {
-      lastPriceValueRef.current = rawText;
-      lastPriceSeenAtRef.current = now;
+      // If OCR detected promotion text, include it
+      if (result.priceData.promoText && !inferred.promotionText) {
+        inferred.promotionText = result.priceData.promoText;
+      }
     }
+    
+    // Play price lock confirmation sound and haptic
+    playPriceLockSound();
+    triggerHaptic("light");
+    
+    dispatch({ 
+      type: "PRICE_LOCKED", 
+      rawText,
+      inferred,
+    });
+
+    // Show low-light feedback if detected
+    if (result.lightingProfile) {
+      if (result.lightingProfile.category === "veryDark") {
+        if (torchAvailable && !torchOn) {
+          addToast({
+            type: "info",
+            title: "Low light detected",
+            message: "Tap the flash button for better results"
+          });
+        }
+      } else if (result.lightingProfile.category === "moderateDark") {
+        if (torchAvailable && !torchOn) {
+          addToast({
+            type: "info",
+            title: "Dim lighting",
+            message: "Flash available if needed"
+          });
+        }
+      }
+    }
+
+    lastPriceValueRef.current = null;
+    lastPriceSeenAtRef.current = null;
   }, [addToast, torchAvailable, torchOn]);
 
   // ---------- Torch helpers ----------

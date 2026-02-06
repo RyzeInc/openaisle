@@ -31,13 +31,41 @@ export async function GET() {
 }
 
 /**
- * POST /api/admin/stores - Import Overpass data
+ * POST /api/admin/stores - Import Overpass data or add manual location
  * 
- * Accepts raw Overpass API JSON response and extracts store locations.
+ * Accepts either:
+ * 1. Raw Overpass API JSON response with 'elements' array
+ * 2. Manual location entry with type: "manual"
  */
 export async function POST(request: NextRequest) {
   try {
     const body = await request.json();
+    console.log("POST /api/admin/stores - body type:", body.type);
+    
+    // Check if this is a manual location entry
+    if (body.type === "manual") {
+      console.log("Processing manual location entry");
+      // Handle manual location entry
+      const result = await convex.mutation(api.stores.addManualLocation, {
+        chainName: body.chainName,
+        storeName: body.storeName,
+        address: body.address,
+        city: body.city,
+        state: body.state,
+        zipCode: body.zipCode,
+        lat: body.lat,
+        lng: body.lng,
+      });
+      
+      console.log("Manual location result:", result);
+      
+      return NextResponse.json({
+        success: result.success,
+        imported: result.success ? 1 : 0,
+        skipped: result.success ? 0 : 1,
+        errors: result.success ? [] : [result.error],
+      });
+    }
     
     // Support both full Overpass response and just the elements array
     let elements: unknown[];
