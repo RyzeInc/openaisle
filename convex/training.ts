@@ -32,6 +32,11 @@ export const recordScan = action({
     storeId: v.optional(v.string()),
     barcode: v.optional(v.string()),
     modelVersion: v.string(),
+    // Google Drive fields (optional)
+    driveFileId: v.optional(v.string()),
+    driveUrl: v.optional(v.string()),
+    driveViewLink: v.optional(v.string()),
+    imageCategory: v.optional(v.string()),
   },
   handler: async (ctx, args): Promise<{ id: string; cached: boolean; message: string }> => {
     // Hash the image to avoid storing exact duplicates
@@ -66,6 +71,11 @@ export const recordScan = action({
         modelVersion: args.modelVersion,
         timestamp: Date.now(),
         usedForTraining: false,
+        // Google Drive fields
+        driveFileId: args.driveFileId,
+        driveUrl: args.driveUrl,
+        driveViewLink: args.driveViewLink,
+        imageCategory: args.imageCategory,
       }
     );
 

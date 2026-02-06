@@ -2,9 +2,18 @@ import { defineSchema, defineTable } from "convex/server";
 import { v } from "convex/values";
 
 /**
- * OpenAisle data model (MVP)
- * - Keeps existing demo tables (messages/posts/items)
- * - Adds foundations for scanning + store-to-store price comparisons
+ * OpenAisle data model — Market Architecture
+ *
+ * See MARKET_ARCHITECTURE.md for the full conceptual framework.
+ *
+ * Layers:
+ *   L1  Raw Data / Primitive Inputs    → priceObservations, products, stores
+ *   L2  Product Identity               → productCategories, catalogItems, productCatalogLinks
+ *   L3  Economic Normalization          → unitPriceCents, priceBasis, sizeMin/sizeMax
+ *   L4  Market Microstructure           → storeMicrostructure, marketRegions, confidence scoring
+ *   L5  Behavioral / Relational         → substitutionClusters, substitutionClusterMembers
+ *   L6  Market Indices                  → priceIndices, priceIndexHistory
+ *   L7  Synthetic Instruments           → (computed from L6, future)
  */
 const schema = defineSchema({
   // ---- identity / profile (pseudonymous) ----
@@ -34,6 +43,13 @@ const schema = defineSchema({
     contributionsCount: v.number(),
     streakDays: v.number(),
     updatedAt: v.number(),
+
+    // ── Phase 2: Observer reputation (confidence scoring) ──
+    // Populated as corroboration data accumulates; drives observer weight in confidence formula.
+    priceAccuracyScore: v.optional(v.number()),      // 0–1, computed from corroboration history
+    totalObservations: v.optional(v.number()),        // lifetime price observations submitted
+    corroboratedObservations: v.optional(v.number()), // observations later confirmed by others
+    disputedObservations: v.optional(v.number()),     // observations contradicted by others
   }).index("by_userId", ["userId"]),
 
   // ---- existing demo tables ----
@@ -83,6 +99,18 @@ const schema = defineSchema({
   storeChains: defineTable({
     name: v.string(),
     slug: v.string(),
+
+    // ── N8: Chain metadata for UI display & chain-level defaults ──
+    logoUrl: v.optional(v.string()),                      // Chain logo image URL
+    websiteUrl: v.optional(v.string()),                   // Chain website
+    defaultPricingTier: v.optional(v.union(
+      v.literal("premium"),
+      v.literal("mainstream"),
+      v.literal("value"),
+      v.literal("discount"),
+      v.literal("online")
+    )),
+
     createdAt: v.number(),
   }).index("by_slug", ["slug"]),
 
@@ -93,13 +121,17 @@ const schema = defineSchema({
     // "chain_default" = chain-wide placeholder, "location" = real GPS store
     kind: v.union(v.literal("chain_default"), v.literal("location")),
     address: v.optional(v.string()),
+    city: v.optional(v.string()),                // Discrete city for region auto-assignment
+    state: v.optional(v.string()),               // State code ("FL", "TX")
+    zipCode: v.optional(v.string()),             // ZIP code — matches marketRegions.zipCodes
     lat: v.optional(v.number()),
     lng: v.optional(v.number()),
     hidden: v.optional(v.boolean()), // Hidden stores don't show in the app
     createdAt: v.number(),
   })
     .index("by_chain", ["chainId"])
-    .index("by_kind", ["kind"]),
+    .index("by_kind", ["kind"])
+    .index("by_zipCode", ["zipCode"]),            // C2: region auto-assignment lookups
 
   userStoreState: defineTable({
     ownerKey: v.string(), // userId or deviceId
@@ -205,11 +237,15 @@ const schema = defineSchema({
     // Search text for full-text search (name + brand combined)
     searchText: v.optional(v.string()),
 
+    // ── I5: Denormalized primary concept link (avoids joining through productCatalogLinks) ──
+    primaryCatalogItemId: v.optional(v.id("catalogItems")),
+
     createdAt: v.number(),
     updatedAt: v.number(),
   })
     .index("by_upc", ["upc"])
     .index("by_moderation", ["moderationStatus"])
+    .index("by_catalogItem", ["primaryCatalogItemId"])  // I5: concept-level lookups
     .searchIndex("search_products", {
       searchField: "searchText",
       filterFields: ["brand", "productType"],
@@ -315,13 +351,34 @@ const schema = defineSchema({
 
     // Evidence
     evidencePhotoUrl: v.optional(v.string()),
+    evidencePhotoStorageId: v.optional(v.id("_storage")), // Convex storage ref for photo
 
     source: v.union(v.literal("scan"), v.literal("manual")),
     observedAt: v.number(),
+
+    // ── Gap 4 fix: Size snapshot at time of observation (shrinkflation detection) ──
+    // Captures the product's package size AS OF this observation so historical
+    // unit-price recalculation remains accurate even if the product later shrinks.
+    observedSizeText: v.optional(v.string()),               // "52 oz", "1 gallon", etc.
+    observedSizeNumeric: v.optional(v.number()),            // 52 (parsed)
+    observedSizeUnit: v.optional(v.string()),               // "oz", "lb", "ml", "ct"
+
+    // ── Phase 2: Confidence & Liquidity scoring ──
+    // Written at insert time (snapshot) or back-filled by recalculation jobs.
+    confidenceScore: v.optional(v.number()),                // 0–1 composite quality score
+    corroborationCount: v.optional(v.number()),             // # independent confirmations of this price
+    observerReputationAtTime: v.optional(v.number()),       // snapshot of observer rep at write time
+    dataQualityFlags: v.optional(v.array(v.string())),      // ["photo_verified","ocr_high_conf","barcode_match"]
+
+    // ── N7: Archival / data lifecycle ──
+    archivedAt: v.optional(v.number()),                     // Epoch ms — set when observation is archived; queries filter on absence
   })
     .index("by_store_product_time", ["storeId", "productId", "observedAt"])
     .index("by_store_catalog_time", ["storeId", "catalogItemId", "observedAt"])
-    .index("by_owner", ["ownerKey"]),
+    .index("by_owner", ["ownerKey"])
+    .index("by_product_time", ["productId", "observedAt"])    // Phase 4: time-series per product
+    .index("by_catalog_time", ["catalogItemId", "observedAt"]),  // C4: concept-level cross-store queries
+    // Note: by_store_product_time already serves Phase 3 store microstructure queries
 
   // Latest per-store product snapshot for fast search + basket lookups.
   storeProducts: defineTable({
@@ -354,15 +411,30 @@ const schema = defineSchema({
     promotionText: v.optional(v.string()),
     promotionEffectiveCents: v.optional(v.number()),
 
-    // Confidence
+    // Confidence (original field from scan)
     matchConfidence: v.optional(v.union(v.literal("high"), v.literal("medium"), v.literal("low"))),
 
     observedAt: v.number(),
     updatedAt: v.number(),
+
+    // ── Phase 2: Computed confidence & freshness (written by recalculation job) ──
+    freshnessScore: v.optional(v.number()),       // 0–1, exponential decay from observedAt
+    confidenceScore: v.optional(v.number()),      // 0–1, composite of freshness+evidence+corroboration+reputation
+    observationCount: v.optional(v.number()),     // total observations backing this price
+    lastCorroborated: v.optional(v.number()),     // epoch ms — last time another user confirmed
+
+    // ── Phase 4: Relative pricing (written by index computation job) ──
+    priceVsCategory: v.optional(v.number()),      // +0.05 = 5% above category avg (unit price basis)
+    priceVsRegion: v.optional(v.number()),        // +0.03 = 3% above regional avg
+
+    // ── I6: Denormalized concept link for concept-level store queries ──
+    catalogItemId: v.optional(v.id("catalogItems")),
   })
     .index("by_store_product", ["storeId", "productId"])
     .index("by_product", ["productId"])
     .index("by_store_updated", ["storeId", "updatedAt"])
+    .index("by_store_catalog", ["storeId", "catalogItemId"])  // I6: concept-level store lookups
+    .index("by_store_confidence", ["storeId", "confidenceScore"])  // N1: sort by reliability
     .searchIndex("search_store_products", {
       searchField: "searchText",
       filterFields: ["storeId", "brand"],
@@ -462,9 +534,19 @@ const schema = defineSchema({
   baskets: defineTable({
     ownerKey: v.string(),
     name: v.string(),
+
+    // ── I3: Basket type — personal shopping vs system benchmarks ──
+    basketType: v.optional(v.union(
+      v.literal("personal"),      // User's personal shopping basket (default)
+      v.literal("template"),      // Shared community template
+      v.literal("benchmark")      // System-defined benchmark (e.g., "Essential Staples")
+    )),
+
     createdAt: v.number(),
     updatedAt: v.number(),
-  }).index("by_owner", ["ownerKey"]),
+  })
+    .index("by_owner", ["ownerKey"])
+    .index("by_type", ["basketType"]),                       // I3: list benchmarks/templates
 
   basketItems: defineTable({
     basketId: v.id("baskets"),
@@ -480,12 +562,592 @@ const schema = defineSchema({
     preferredBrand: v.optional(v.string()),
     allowSubstitute: v.optional(v.boolean()), // default true
     allowDifferentSize: v.optional(v.boolean()), // default true
+
+    // ── I7: Link to substitution cluster for intelligent basket comparison ──
+    substitutionClusterId: v.optional(v.id("substitutionClusters")),
     
     addedAt: v.number(),
     updatedAt: v.number(),
   })
     .index("by_basket", ["basketId"])
     .index("by_basket_product", ["basketId", "productId"]),
+
+  // ════════════════════════════════════════════════════════════════════════
+  // MARKET ARCHITECTURE TABLES — See MARKET_ARCHITECTURE.md
+  // All fields optional where possible so data starts collecting before
+  // computation logic is implemented.
+  // ════════════════════════════════════════════════════════════════════════
+
+  // ── Phase 1: Substitution Intelligence ──────────────────────────────────
+  // Clusters group products that can substitute for each other.
+  // Seeded from catalogItems, refined by admin curation and behavioral data.
+  substitutionClusters: defineTable({
+    name: v.string(),                                     // "Ultra-Filtered Chocolate Milk ~52oz"
+    categoryId: v.optional(v.id("productCategories")),     // primary category
+    catalogItemId: v.optional(v.id("catalogItems")),       // if cluster maps 1:1 to a catalog concept
+
+    clusterType: v.union(
+      v.literal("direct"),          // Same product different brands (fairlife ↔ Horizon)
+      v.literal("cross_brand"),     // Same category different tiers (name brand ↔ store brand)
+      v.literal("cross_category")   // Different categories (dairy milk ↔ oat milk)
+    ),
+
+    // Size/unit window for membership eligibility
+    sizeMin: v.optional(v.number()),
+    sizeMax: v.optional(v.number()),
+    sizeUnit: v.optional(v.string()),  // "oz", "lb", "ct"
+
+    // Quality tier (relevant for cross_brand clusters)
+    qualityTier: v.optional(v.union(
+      v.literal("premium"),
+      v.literal("standard"),
+      v.literal("value")
+    )),
+
+    keywords: v.optional(v.array(v.string())),
+    description: v.optional(v.string()),
+    isActive: v.boolean(),
+    createdAt: v.number(),
+    updatedAt: v.number(),
+  })
+    .index("by_category", ["categoryId"])
+    .index("by_catalogItem", ["catalogItemId"])
+    .index("by_type", ["clusterType"])
+    .index("by_active", ["isActive"]),                       // N5: list only active clusters
+
+  // Members of a substitution cluster — products or catalog items
+  substitutionClusterMembers: defineTable({
+    clusterId: v.id("substitutionClusters"),
+
+    // Exactly one of these should be set
+    productId: v.optional(v.id("products")),
+    catalogItemId: v.optional(v.id("catalogItems")),
+
+    isPrimary: v.boolean(),             // The "reference" item in cluster
+    qualityScore: v.optional(v.number()), // 0–1 quality rating within cluster
+    pricePositionHint: v.optional(v.union(
+      v.literal("premium"),
+      v.literal("mid"),
+      v.literal("value")
+    )),
+
+    // Computed by correlation job (Phase 5)
+    priceCorrelation: v.optional(v.number()), // –1 to 1, how closely prices move together
+
+    sortOrder: v.optional(v.number()),
+    createdAt: v.number(),
+  })
+    .index("by_cluster", ["clusterId"])
+    .index("by_product", ["productId"])
+    .index("by_catalog", ["catalogItemId"]),
+
+  // ── Phase 3: Store Microstructure ───────────────────────────────────────
+  // One row per store — computed periodically from priceObservations.
+  // Initially empty; populated once enough data exists per store.
+  storeMicrostructure: defineTable({
+    storeId: v.id("stores"),
+
+    // Pricing behavior classification (can be admin-set or auto-classified)
+    pricingTier: v.optional(v.union(
+      v.literal("premium"),       // Whole Foods, Sprouts
+      v.literal("mainstream"),    // Publix, Kroger
+      v.literal("value"),         // Walmart, Target
+      v.literal("discount"),      // Aldi, Lidl
+      v.literal("online")         // Instacart, delivery apps ("dark pools")
+    )),
+    pricingTierSource: v.optional(v.union(
+      v.literal("admin"),         // Manually set by admin
+      v.literal("computed")       // Auto-classified from data
+    )),
+
+    // Observed behavior metrics — all computed, nullable until first calculation
+    avgPriceVsMarket: v.optional(v.number()),        // +0.08 = 8% above regional avg
+    priceVolatility: v.optional(v.number()),          // stddev of price changes
+    promotionFrequency: v.optional(v.number()),       // promos per product per month
+    promotionDepth: v.optional(v.number()),           // avg % off during promo (0.20 = 20%)
+
+    // Data quality metrics for this store
+    observationCount: v.optional(v.number()),         // total observations
+    uniqueProductCount: v.optional(v.number()),       // distinct products observed
+    avgObservationAgeHours: v.optional(v.number()),   // mean hours since observation
+    coverageScore: v.optional(v.number()),            // 0–1, % of common items with recent data
+    dataLiquidityScore: v.optional(v.number()),       // 0–1, composite observation density + freshness
+
+    // Temporal patterns (populated as enough weekly data accumulates)
+    adCycleDay: v.optional(v.string()),               // "wednesday", "sunday", etc.
+    markdownPatterns: v.optional(v.string()),          // JSON — time-of-day/day-of-week patterns
+    seasonalPatterns: v.optional(v.string()),          // JSON — monthly/seasonal trends
+
+    computedAt: v.number(),
+  })
+    .index("by_store", ["storeId"])
+    .index("by_tier", ["pricingTier"]),
+
+  // ── Phase 4: Market Regions ─────────────────────────────────────────────
+  // Geographic market definitions for regional index computation.
+  marketRegions: defineTable({
+    name: v.string(),                                    // "Orlando Metro"
+    slug: v.string(),                                    // "orlando-metro"
+
+    regionType: v.union(
+      v.literal("metro"),        // Metropolitan Statistical Area
+      v.literal("state"),
+      v.literal("zipCluster"),   // Group of zip codes
+      v.literal("custom")
+    ),
+
+    // Center + radius definition (for metro/custom)
+    centerLat: v.optional(v.number()),
+    centerLng: v.optional(v.number()),
+    radiusMiles: v.optional(v.number()),
+
+    // Explicit boundary lists (for zipCluster/state)
+    zipCodes: v.optional(v.array(v.string())),
+    stateCode: v.optional(v.string()),                   // "FL", "TX"
+
+    // Metadata
+    population: v.optional(v.number()),
+    storeCount: v.optional(v.number()),                  // # of stores in region (computed)
+    isActive: v.boolean(),
+    createdAt: v.number(),
+    updatedAt: v.optional(v.number()),
+  })
+    .index("by_slug", ["slug"])
+    .index("by_type", ["regionType"]),
+
+  // Links stores to the market regions they belong to (many-to-many)
+  storeRegionMemberships: defineTable({
+    storeId: v.id("stores"),
+    regionId: v.id("marketRegions"),
+    createdAt: v.number(),
+  })
+    .index("by_store", ["storeId"])
+    .index("by_region", ["regionId"])
+    .index("by_store_region", ["storeId", "regionId"]),      // N6: duplicate prevention
+
+  // ── Phase 4 & 6: Price Indices ──────────────────────────────────────────
+  // Computed aggregate indices — category, brand, store, region, basket, benchmark.
+  priceIndices: defineTable({
+    name: v.string(),                                    // "Orlando Metro Dairy Index"
+    slug: v.string(),                                    // "orlando-metro-dairy"
+
+    indexType: v.union(
+      v.literal("category"),     // All items in a category
+      v.literal("brand"),        // All items from a brand
+      v.literal("store"),        // All items at a store vs market
+      v.literal("region"),       // All items in a geographic region
+      v.literal("basket"),       // User-defined basket
+      v.literal("benchmark")     // Synthetic benchmark (OGPI, Essential Staples, etc.)
+    ),
+
+    // Scope filters — which combination defines this index
+    categoryId: v.optional(v.id("productCategories")),
+    brandName: v.optional(v.string()),
+    storeId: v.optional(v.id("stores")),
+    chainId: v.optional(v.id("storeChains")),
+    regionId: v.optional(v.id("marketRegions")),
+    basketId: v.optional(v.id("baskets")),
+
+    // Latest computed snapshot
+    currentValue: v.number(),                            // Index value (cents or base-100)
+    previousValue: v.optional(v.number()),               // Prior period value
+    changePercent: v.optional(v.number()),               // Period-over-period % change
+    changeDirection: v.optional(v.union(
+      v.literal("up"), v.literal("down"), v.literal("flat")
+    )),
+
+    // Quality metrics for the index itself
+    observationCount: v.number(),                        // # data points in calculation
+    productCount: v.optional(v.number()),                // # distinct products in index
+    storeCount: v.optional(v.number()),                  // # distinct stores in index
+    avgDataAgeHours: v.number(),                         // mean hours since observations
+    confidenceScore: v.number(),                         // 0–1 index reliability
+    coveragePercent: v.optional(v.number()),              // % of expected items with data
+
+    // Volatility (populated once enough history exists)
+    volatility7d: v.optional(v.number()),
+    volatility30d: v.optional(v.number()),
+
+    computedAt: v.number(),
+    createdAt: v.number(),
+  })
+    .index("by_slug", ["slug"])
+    .index("by_type", ["indexType"])
+    .index("by_category_region", ["categoryId", "regionId"])
+    .index("by_region", ["regionId"])
+    .index("by_chain", ["chainId"])
+    .index("by_basket", ["basketId"])                        // N3: basket-type index lookup
+    .index("by_store", ["storeId"]),                         // N3: store-type index lookup
+
+  // Historical snapshots for time-series charts and trend analysis
+  priceIndexHistory: defineTable({
+    indexId: v.id("priceIndices"),
+    value: v.number(),
+    observationCount: v.number(),
+    confidenceScore: v.number(),
+    periodStart: v.number(),                             // Epoch ms — start of period
+    periodType: v.union(
+      v.literal("daily"),
+      v.literal("weekly"),
+      v.literal("monthly")
+    ),
+    computedAt: v.number(),
+  })
+    .index("by_index_period", ["indexId", "periodStart"])
+    .index("by_index_type_period", ["indexId", "periodType", "periodStart"]),
+
+  // ── Phase 3/5: Price Change Events ──────────────────────────────────────
+  // Immutable log of detected price changes — feeds volatility, shrinkflation,
+  // promotion analysis, and temporal pattern detection.
+  priceChangeEvents: defineTable({
+    productId: v.id("products"),
+    storeId: v.id("stores"),
+
+    // The change
+    previousPriceCents: v.number(),
+    newPriceCents: v.number(),
+    changeCents: v.number(),                             // signed (+/-)
+    changePercent: v.number(),                           // signed (+/-)
+
+    // Unit price equivalent (for cross-product comparison)
+    previousUnitPriceCents: v.optional(v.number()),
+    newUnitPriceCents: v.optional(v.number()),
+
+    // Classification (populated by analysis job or immediately on insert)
+    changeType: v.optional(v.union(
+      v.literal("regular"),          // Normal price adjustment
+      v.literal("promotion_start"),  // Price dropped — promo began
+      v.literal("promotion_end"),    // Price rose — promo ended
+      v.literal("shrinkflation"),    // Same price, smaller package (detected separately)
+      v.literal("new_product"),      // First observation (no previous)
+      v.literal("correction")        // Data quality fix
+    )),
+
+    // ── I1: Concept-level tracking (avoids 2-hop join through productCatalogLinks) ──
+    catalogItemId: v.optional(v.id("catalogItems")),
+
+    // References
+    newObservationId: v.optional(v.id("priceObservations")),
+    previousObservationId: v.optional(v.id("priceObservations")),
+
+    detectedAt: v.number(),
+  })
+    .index("by_product_time", ["productId", "detectedAt"])
+    .index("by_store_time", ["storeId", "detectedAt"])
+    .index("by_type", ["changeType", "detectedAt"])
+    .index("by_catalog_time", ["catalogItemId", "detectedAt"]),  // I1: concept-level queries
+
+  // ── Gap 1: Price Alert Subscriptions ─────────────────────────────────────
+  // Users subscribe to price movements on products, categories, or baskets.
+  // Alert engine evaluates these on each new observation or index recomputation.
+  priceAlertSubscriptions: defineTable({
+    ownerKey: v.string(),                                  // userId or deviceId
+
+    alertType: v.union(
+      v.literal("price_drop"),       // Notify when price drops below threshold
+      v.literal("price_change"),     // Notify on any significant change (up or down)
+      v.literal("back_in_stock"),    // Notify when a product reappears at a store
+      v.literal("sale_detected"),    // Notify when promotion detected
+      v.literal("basket_change")     // Notify when basket total changes significantly
+    ),
+
+    // Scope — at least one must be set
+    productId: v.optional(v.id("products")),
+    catalogItemId: v.optional(v.id("catalogItems")),
+    categoryId: v.optional(v.id("productCategories")),
+    basketId: v.optional(v.id("baskets")),
+    storeId: v.optional(v.id("stores")),                   // Limit to specific store (optional)
+    regionId: v.optional(v.id("marketRegions")),            // Limit to region (optional)
+
+    // Threshold
+    thresholdCents: v.optional(v.number()),                 // "Notify me when below 499"
+    thresholdPercent: v.optional(v.number()),               // "Notify me on >10% change"
+
+    // Delivery
+    channel: v.union(
+      v.literal("in_app"),
+      v.literal("push"),
+      v.literal("email")
+    ),
+
+    isActive: v.boolean(),
+    lastTriggeredAt: v.optional(v.number()),
+    createdAt: v.number(),
+    updatedAt: v.optional(v.number()),
+  })
+    .index("by_owner", ["ownerKey"])
+    .index("by_product", ["productId"])
+    .index("by_catalog", ["catalogItemId"])
+    .index("by_basket", ["basketId"])
+    .index("by_store", ["storeId"])                           // I2: alert engine per-store lookups
+    .index("by_category", ["categoryId"]),                    // N2: category-scoped alert lookups
+
+  // ── Gap 1 (cont): Price Alert Events ────────────────────────────────────
+  // Generated notifications — one row per triggered alert.
+  priceAlertEvents: defineTable({
+    subscriptionId: v.id("priceAlertSubscriptions"),
+    ownerKey: v.string(),
+
+    // What triggered it
+    triggerType: v.string(),                               // matches alertType from subscription
+    productId: v.optional(v.id("products")),
+    storeId: v.optional(v.id("stores")),
+    observationId: v.optional(v.id("priceObservations")),
+
+    // The data at time of trigger
+    previousPriceCents: v.optional(v.number()),
+    newPriceCents: v.optional(v.number()),
+    changeCents: v.optional(v.number()),
+    changePercent: v.optional(v.number()),
+    message: v.string(),                                   // Human-readable: "Fairlife milk dropped to $3.99 at Walmart"
+
+    // Delivery status
+    status: v.union(
+      v.literal("pending"),
+      v.literal("delivered"),
+      v.literal("read"),
+      v.literal("dismissed")
+    ),
+    deliveredAt: v.optional(v.number()),
+    readAt: v.optional(v.number()),
+
+    createdAt: v.number(),
+  })
+    .index("by_owner_status", ["ownerKey", "status"])
+    .index("by_owner_time", ["ownerKey", "createdAt"])
+    .index("by_subscription", ["subscriptionId"]),
+
+  // ── Gap 3: Observation Disputes ─────────────────────────────────────────
+  // When a user reports a different price for the same product+store,
+  // this creates a structured dispute record linking the two observations.
+  // Drives corroboration scoring and observer reputation.
+  observationDisputes: defineTable({
+    // The observation being challenged
+    challengedObservationId: v.id("priceObservations"),
+    // The new observation that contradicts it
+    challengerObservationId: v.id("priceObservations"),
+
+    challengerOwnerKey: v.string(),
+    challengedOwnerKey: v.string(),
+
+    // The price discrepancy
+    challengedPriceCents: v.number(),
+    challengerPriceCents: v.number(),
+    discrepancyCents: v.number(),                          // absolute difference
+    discrepancyPercent: v.number(),                        // absolute % difference
+
+    // Resolution
+    status: v.union(
+      v.literal("open"),             // Awaiting more data
+      v.literal("confirmed"),        // Challenger was right (majority/newer data agrees)
+      v.literal("rejected"),         // Original was right
+      v.literal("ambiguous"),        // Can't determine — both could be valid (e.g., promo timing)
+      v.literal("expired")           // Too old to matter
+    ),
+    resolvedAt: v.optional(v.number()),
+    resolutionMethod: v.optional(v.union(
+      v.literal("auto_corroboration"),  // Another user confirmed one side
+      v.literal("auto_consensus"),      // Statistical consensus
+      v.literal("auto_expiry"),         // Time-based expiry
+      v.literal("admin")                // Manual admin resolution
+    )),
+    resolutionNote: v.optional(v.string()),
+
+    createdAt: v.number(),
+  })
+    .index("by_challenged", ["challengedObservationId"])
+    .index("by_challenger", ["challengerObservationId"])
+    .index("by_status", ["status", "createdAt"])
+    .index("by_challenged_owner", ["challengedOwnerKey"])
+    .index("by_challenger_owner", ["challengerOwnerKey"]),    // C3: challenger can view their filed disputes
+
+  // ── Gap 5: Product Attributes (faceted) ─────────────────────────────────
+  // Structured key-value attributes for cross-cutting product dimensions.
+  // Enables queries like "organic premium on milk" or "convenience tax on pre-cut fruit."
+  // Stored as separate rows (not embedded in products) so attributes can be
+  // added/corrected independently and queried by key across all products.
+  productAttributes: defineTable({
+    productId: v.id("products"),
+
+    // Attribute identity
+    key: v.string(),                                       // "organic", "fat_percent", "cut_type", "gluten_free"
+    value: v.string(),                                     // "true", "2", "pre-cut", "yes"
+    valueNumeric: v.optional(v.number()),                   // Parsed numeric (2.0 for fat_percent)
+
+    // Attribute metadata
+    attributeGroup: v.optional(v.string()),                 // "dietary", "quality", "convenience", "size"
+    source: v.optional(v.union(
+      v.literal("openfoodfacts"),  // Imported from OFF
+      v.literal("manual"),         // Admin-set
+      v.literal("inferred")        // ML or rule-based
+    )),
+
+    confidence: v.optional(v.number()),                     // 0–1 for inferred attributes
+    createdAt: v.number(),
+    updatedAt: v.optional(v.number()),
+  })
+    .index("by_product", ["productId"])
+    .index("by_key", ["key", "value"])
+    .index("by_product_key", ["productId", "key"])
+    .index("by_group", ["attributeGroup"]),                   // N4: browse attributes by group
+
+  // ── Gap 6: Computation Jobs ─────────────────────────────────────────────
+  // Tracks periodic computation jobs (confidence recalc, index computation,
+  // store microstructure, etc.) so we know what was computed when, can
+  // skip re-computation of fresh data, and debug failures.
+  computationJobs: defineTable({
+    jobType: v.union(
+      v.literal("confidence_recalc"),     // Phase 2: Recalculate confidence scores
+      v.literal("store_microstructure"),   // Phase 3: Store behavior analysis
+      v.literal("category_index"),         // Phase 4: Category index computation
+      v.literal("brand_index"),            // Phase 4: Brand index
+      v.literal("region_index"),           // Phase 4: Regional index
+      v.literal("basket_index"),           // Phase 4: Basket index
+      v.literal("benchmark_index"),        // Phase 5: Synthetic benchmarks (OGPI etc)
+      v.literal("dispute_resolution"),     // Phase 2: Auto-resolve disputes
+      v.literal("alert_evaluation"),       // Phase 5: Check alert subscriptions
+      v.literal("shrinkflation_scan"),     // Phase 3: Detect size changes
+      v.literal("correlation_update")      // Phase 5: Substitution price correlations
+    ),
+
+    status: v.union(
+      v.literal("pending"),
+      v.literal("running"),
+      v.literal("completed"),
+      v.literal("failed")
+    ),
+
+    // Scope — which slice of data this job processed
+    scopeStoreId: v.optional(v.id("stores")),
+    scopeRegionId: v.optional(v.id("marketRegions")),
+    scopeCategoryId: v.optional(v.id("productCategories")),
+    scopeIndexId: v.optional(v.id("priceIndices")),
+
+    // Timing
+    startedAt: v.optional(v.number()),
+    completedAt: v.optional(v.number()),
+    durationMs: v.optional(v.number()),
+
+    // Results summary
+    itemsProcessed: v.optional(v.number()),
+    itemsUpdated: v.optional(v.number()),
+    errorCount: v.optional(v.number()),
+    errorMessage: v.optional(v.string()),
+
+    // Trigger
+    triggeredBy: v.union(
+      v.literal("cron"),            // Scheduled job
+      v.literal("observation"),     // Triggered by new price observation
+      v.literal("admin"),           // Manual admin trigger
+      v.literal("system")           // System-initiated (e.g., on deploy)
+    ),
+
+    createdAt: v.number(),
+
+    // ── N7: Data lifecycle / TTL ──
+    ttlExpiresAt: v.optional(v.number()),                   // Epoch ms — cleanup job deletes rows past this
+  })
+    .index("by_type_status", ["jobType", "status"])
+    .index("by_type_time", ["jobType", "createdAt"])
+    .index("by_status", ["status"])
+    .index("by_ttl", ["ttlExpiresAt"]),                       // N7: cleanup job scans for expired rows
+
+  // ── C1: Price Index Compositions ────────────────────────────────────────
+  // Defines WHAT goes into a price index — the "recipe" or constituents list.
+  // Without this, computation jobs have no way to know which products/categories
+  // make up a benchmark index like "Essential Staples" or a category index.
+  priceIndexCompositions: defineTable({
+    indexId: v.id("priceIndices"),
+
+    // Exactly one of these defines the constituent:
+    catalogItemId: v.optional(v.id("catalogItems")),        // Specific concept ("whole milk 1 gal")
+    categoryId: v.optional(v.id("productCategories")),      // Entire category ("dairy")
+    productId: v.optional(v.id("products")),                // Specific UPC product
+
+    // Weight in the index (all weights within an index should sum to 1.0)
+    weight: v.number(),                                      // 0.0–1.0 contribution to index value
+
+    // Optional override for how this constituent's price is aggregated
+    aggregationMethod: v.optional(v.union(
+      v.literal("median"),          // Median price across stores (default, robust)
+      v.literal("mean"),            // Simple average
+      v.literal("min"),             // Cheapest available
+      v.literal("weighted_mean")    // Weighted by observation count
+    )),
+
+    sortOrder: v.optional(v.number()),
+    createdAt: v.number(),
+    updatedAt: v.optional(v.number()),
+  })
+    .index("by_index", ["indexId"])
+    .index("by_catalog", ["catalogItemId"])
+    .index("by_category", ["categoryId"]),
+
+  // ── I4: User Substitution Decisions ─────────────────────────────────────
+  // Records when a user accepts, rejects, or ignores a suggested substitute.
+  // Critical behavioral signal for refining substitution cluster weights
+  // and quality scores (Level 5 "User Choice Data").
+  userSubstitutionDecisions: defineTable({
+    ownerKey: v.string(),                                    // userId or deviceId
+
+    // The substitution offered
+    originalProductId: v.id("products"),                     // What user originally wanted
+    suggestedProductId: v.id("products"),                    // What was suggested as substitute
+    clusterId: v.optional(v.id("substitutionClusters")),     // Which cluster powered the suggestion
+
+    // The decision
+    decision: v.union(
+      v.literal("accepted"),         // User chose the substitute
+      v.literal("rejected"),         // User declined — kept original or chose nothing
+      v.literal("ignored")           // User didn't interact (implicit signal)
+    ),
+
+    // Where the suggestion was shown
+    context: v.union(
+      v.literal("basket"),           // Basket comparison view
+      v.literal("search"),           // Search results
+      v.literal("product_page"),     // Product detail page
+      v.literal("checkout")          // Checkout flow
+    ),
+
+    // Price context at time of decision
+    originalPriceCents: v.optional(v.number()),
+    suggestedPriceCents: v.optional(v.number()),
+    storeId: v.optional(v.id("stores")),
+
+    createdAt: v.number(),
+  })
+    .index("by_owner", ["ownerKey", "createdAt"])
+    .index("by_cluster", ["clusterId", "createdAt"])
+    .index("by_original_product", ["originalProductId"])
+    .index("by_suggested_product", ["suggestedProductId"])
+    .index("by_decision", ["decision", "createdAt"]),
+
+  // ── I8: Admin Audit Log ─────────────────────────────────────────────────
+  // Immutable log of admin curation actions on market architecture tables.
+  // Provides accountability for manual overrides on substitution clusters,
+  // dispute resolutions, region definitions, product attributes, etc.
+  adminAuditLog: defineTable({
+    adminUserId: v.id("users"),                              // Which admin performed the action
+
+    action: v.string(),                                      // "set_pricing_tier", "resolve_dispute", "curate_cluster", etc.
+    targetTable: v.string(),                                 // "substitutionClusters", "observationDisputes", etc.
+    targetId: v.string(),                                    // _id of the affected document (as string for flexibility)
+
+    // Change details
+    previousValue: v.optional(v.string()),                   // JSON-serialized previous state (relevant fields only)
+    newValue: v.optional(v.string()),                        // JSON-serialized new state
+    note: v.optional(v.string()),                            // Admin's reason/note for the change
+
+    createdAt: v.number(),
+  })
+    .index("by_admin", ["adminUserId", "createdAt"])
+    .index("by_target", ["targetTable", "targetId"])
+    .index("by_action", ["action", "createdAt"]),
+
+  // ════════════════════════════════════════════════════════════════════════
+  // END MARKET ARCHITECTURE TABLES
+  // ════════════════════════════════════════════════════════════════════════
 
   // ---- Training data collection (for model improvement) ----
   trainingScans: defineTable({
@@ -506,6 +1168,12 @@ const schema = defineSchema({
     barcode: v.optional(v.string()),
     modelVersion: v.string(),  // which model version made the prediction
     
+    // Google Drive storage (replaces base64 for image retrieval)
+    driveFileId: v.optional(v.string()),       // Google Drive file ID
+    driveUrl: v.optional(v.string()),           // Direct viewable URL
+    driveViewLink: v.optional(v.string()),      // Browser view link
+    imageCategory: v.optional(v.string()),      // "price-tag" or "receipt"
+
     // Status
     timestamp: v.number(),
     usedForTraining: v.boolean(),  // has this been used in a training run yet?

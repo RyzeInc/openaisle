@@ -8,6 +8,8 @@
 import { NextRequest, NextResponse } from "next/server";
 import { ConvexHttpClient } from "convex/browser";
 import { api } from "@/convex/_generated/api";
+import { uploadImageToDrive, isDriveConfigured } from "@/lib/googleDrive";
+import type { ImageCategory } from "@/lib/googleDrive";
 
 // Initialize Convex HTTP client
 const convex = new ConvexHttpClient(process.env.NEXT_PUBLIC_CONVEX_URL!);
@@ -51,6 +53,36 @@ export async function POST(req: NextRequest) {
       );
     }
 
+    // ── Upload image to Google Drive (if configured) ──────────────────
+    let driveFileId: string | undefined;
+    let driveUrl: string | undefined;
+    let driveViewLink: string | undefined;
+    const imageCategory: ImageCategory = body.imageCategory === "receipt" ? "receipt" : "price-tag";
+
+    if (isDriveConfigured()) {
+      if (IS_DEV) console.log("[record-scan API] Uploading to Google Drive...");
+      try {
+        const driveResult = await uploadImageToDrive(imageBase64, imageCategory, {
+          barcode,
+          storeId,
+          price: correctedPrice ?? detectedPrice,
+          timestamp: Date.now(),
+        });
+
+        if (driveResult) {
+          driveFileId = driveResult.fileId;
+          driveUrl = driveResult.webContentLink;
+          driveViewLink = driveResult.webViewLink;
+          if (IS_DEV) console.log("[record-scan API] ✅ Drive upload success:", driveResult.fileId);
+        }
+      } catch (driveErr) {
+        // Non-fatal — we still save to Convex as fallback
+        console.error("[record-scan API] Drive upload failed (continuing with Convex):", driveErr);
+      }
+    } else {
+      if (IS_DEV) console.log("[record-scan API] Google Drive not configured, storing base64 in Convex only");
+    }
+
     if (IS_DEV) console.log("[record-scan API] Calling Convex action...");
     
     // Call Convex action via HTTP client
@@ -63,6 +95,11 @@ export async function POST(req: NextRequest) {
       storeId: storeId ?? undefined,
       barcode: barcode ?? undefined,
       modelVersion: "v1.0",
+      // Drive fields (undefined if Drive not configured or upload failed)
+      driveFileId,
+      driveUrl,
+      driveViewLink,
+      imageCategory,
     });
 
     if (IS_DEV) console.log("[record-scan API] Convex result:", result);

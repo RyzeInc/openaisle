@@ -64,6 +64,7 @@ import {
   recordTrainingDataAsync,
   createTrainingScanRecord,
 } from "@/lib/training/recordTrainingData";
+import { cropVideoFrameToPrice } from "@/lib/training/cropImageToROI";
 
 // Dev mode check - only show debug UI in development
 const IS_DEV = process.env.NODE_ENV === "development";
@@ -873,10 +874,9 @@ export default function ScanTab() {
       }
       const canvas = trainingCanvasRef.current;
       
-      // Size canvas to video (scaled down for efficiency)
-      const scale = 0.5; // 50% size to reduce data
-      canvas.width = video.videoWidth * scale;
-      canvas.height = video.videoHeight * scale;
+      // Size canvas to video
+      canvas.width = video.videoWidth;
+      canvas.height = video.videoHeight;
       
       const ctx = canvas.getContext("2d");
       if (!ctx) {
@@ -884,12 +884,19 @@ export default function ScanTab() {
         return;
       }
       
-      // Draw current frame
+      // Draw current frame at full resolution
       ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
 
-      // Create training record
+      // ──── Crop to price tag ROI ────
+      const croppedCanvas = cropVideoFrameToPrice(video, canvas);
+      if (!croppedCanvas) {
+        if (IS_DEV) console.warn("[ScanTab Training] Could not crop to ROI, using full frame");
+        // Fall back to full frame if cropping fails
+      }
+
+      // Create training record with cropped image
       const record = createTrainingScanRecord({
-        capturedImage: canvas,
+        capturedImage: croppedCanvas || canvas,
         detectedPrice,
         detectedConfidence: state.inferredPrice?.confidence === "high" ? 0.9 
           : state.inferredPrice?.confidence === "medium" ? 0.7 

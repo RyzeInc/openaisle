@@ -283,6 +283,10 @@ export const getTrainingScanWithImage = query({
     return {
       _id: scan._id,
       imageBase64: scan.imageBase64,
+      driveFileId: scan.driveFileId,
+      driveUrl: scan.driveUrl,
+      driveViewLink: scan.driveViewLink,
+      imageCategory: scan.imageCategory,
       detectedPrice: scan.detectedPrice,
       correctedPrice: scan.correctedPrice,
       detectedConfidence: scan.detectedConfidence,

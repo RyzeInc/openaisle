@@ -40,9 +40,21 @@ export const insertTrainingScan = mutation({
     modelVersion: v.string(),
     timestamp: v.number(),
     usedForTraining: v.boolean(),
+    // Google Drive fields (optional — populated when Drive is configured)
+    driveFileId: v.optional(v.string()),
+    driveUrl: v.optional(v.string()),
+    driveViewLink: v.optional(v.string()),
+    imageCategory: v.optional(v.string()),
   },
   handler: async (ctx, args) => {
-    return await ctx.db.insert("trainingScans", args);
+    // If image was uploaded to Drive, store a placeholder instead of full base64
+    // to save Convex storage. Keep base64 as fallback if Drive upload failed.
+    const data = { ...args };
+    if (data.driveFileId && data.driveUrl) {
+      // Replace the full base64 with a short marker — the image lives in Drive now
+      data.imageBase64 = `[drive:${data.driveFileId}]`;
+    }
+    return await ctx.db.insert("trainingScans", data);
   },
 });
 
@@ -122,6 +134,8 @@ export const exportForTraining = query({
       totalSamples: pending.length,
       samples: pending.map((scan) => ({
         image_base64: scan.imageBase64,
+        image_url: scan.driveUrl ?? null,           // Prefer Drive URL for image retrieval
+        drive_file_id: scan.driveFileId ?? null,
         detected_price: scan.detectedPrice,
         correct_price: scan.userCorrected ? scan.correctedPrice : scan.detectedPrice,
         store_id: scan.storeId,

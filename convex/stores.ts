@@ -200,12 +200,15 @@ export const importOverpassLocations = mutation({
           chainId = chain._id;
         }
         
-        // Create the store location
+        // Create the store location (persist discrete fields for region auto-assignment)
         const storeId = await ctx.db.insert("stores", {
           chainId,
           name: storeName,
           kind: "location",
           address,
+          city: tags["addr:city"] || undefined,
+          state: tags["addr:state"] || undefined,
+          zipCode: tags["addr:postcode"] || undefined,
           lat,
           lng: lon,
           createdAt: now,
@@ -281,12 +284,15 @@ export const addManualLocation = mutation({
         chainId = chain._id;
       }
 
-      // Create the store location
+      // Create the store location (persist discrete city/state/zip for region auto-assignment)
       const storeId = await ctx.db.insert("stores", {
         chainId,
         name: storeName,
         kind: "location",
         address: fullAddress,
+        city,
+        state,
+        zipCode,
         lat,
         lng,
         createdAt: now,
