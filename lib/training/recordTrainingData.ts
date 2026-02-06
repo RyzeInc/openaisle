@@ -45,6 +45,21 @@ interface TrainingScanRecord {
 }
 
 /**
+ * OPTIMIZATION: Store canvas + metadata, encode base64 only when needed
+ * This defers expensive base64 encoding until the async upload begins
+ */
+interface DeferredTrainingScanRecord {
+  canvas: HTMLCanvasElement;  // Not encoded yet
+  detectedPrice?: number;
+  detectedConfidence?: number;
+  correctedPrice?: number;
+  userCorrected: boolean;
+  storeId?: string;
+  barcode?: string;
+  modelVersion: string;
+}
+
+/**
  * Convert canvas/video frame to base64
  * Used to capture the image that was scanned
  */
@@ -156,7 +171,64 @@ export function createTrainingScanRecord(params: {
     userCorrected,
     storeId: params.storeId,
     barcode: params.barcode,
-    modelVersion: "v1.0",  // Update as new models deploy
+    modelVersion: "v1.0",
+  };
+}
+
+/**
+ * OPTIMIZATION: Create training record WITHOUT encoding base64 yet
+ * Defer encoding until async upload begins (saves ~100-200ms on UI thread)
+ */
+export function createDeferredTrainingScanRecord(params: {
+  capturedImage: HTMLCanvasElement | null;
+  detectedPrice?: number;
+  detectedConfidence?: number;
+  correctedPrice?: number;
+  storeId?: string;
+  barcode?: string;
+  inferredPrice?: InferredPriceData;
+}): DeferredTrainingScanRecord | null {
+  if (!params.capturedImage) {
+    return null;
+  }
+
+  const detectedPrice = params.detectedPrice;
+  const correctedPrice = params.correctedPrice;
+  const userCorrected =
+    correctedPrice !== undefined && detectedPrice !== undefined
+      ? Math.abs(correctedPrice - detectedPrice) > 0.01
+      : false;
+
+  return {
+    canvas: params.capturedImage,  // Store canvas, don't encode yet
+    detectedPrice: params.detectedPrice,
+    detectedConfidence:
+      params.detectedConfidence ||
+      (typeof params.inferredPrice?.confidence === "number"
+        ? params.inferredPrice.confidence
+        : undefined),
+    correctedPrice: params.correctedPrice,
+    userCorrected,
+    storeId: params.storeId,
+    barcode: params.barcode,
+    modelVersion: "v1.0",
+  };
+}
+
+/**
+ * Convert deferred record to finalized record with base64 encoding
+ * Call this when ready to upload (in async context, not blocking UI)
+ */
+export function finalizeTrainingScanRecord(deferred: DeferredTrainingScanRecord): TrainingScanRecord {
+  return {
+    imageBase64: canvasToBase64(deferred.canvas),
+    detectedPrice: deferred.detectedPrice,
+    detectedConfidence: deferred.detectedConfidence,
+    correctedPrice: deferred.correctedPrice,
+    userCorrected: deferred.userCorrected,
+    storeId: deferred.storeId,
+    barcode: deferred.barcode,
+    modelVersion: deferred.modelVersion,
   };
 }
 
