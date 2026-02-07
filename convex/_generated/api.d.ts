@@ -14,6 +14,7 @@ import type * as baskets from "../baskets.js";
 import type * as debug from "../debug.js";
 import type * as index from "../index.js";
 import type * as items from "../items.js";
+import type * as market from "../market.js";
 import type * as massUpdate from "../massUpdate.js";
 import type * as messages from "../messages.js";
 import type * as offApi from "../offApi.js";
@@ -41,6 +42,7 @@ declare const fullApi: ApiFromModules<{
   debug: typeof debug;
   index: typeof index;
   items: typeof items;
+  market: typeof market;
   massUpdate: typeof massUpdate;
   messages: typeof messages;
   offApi: typeof offApi;

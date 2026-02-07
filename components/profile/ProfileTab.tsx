@@ -10,8 +10,6 @@ import {
   LogOut, 
   Shield, 
   Sparkles, 
-  Database, 
-  Loader2,
   Flame,
   Trophy,
   Target,
@@ -119,12 +117,8 @@ export default function ProfileTab() {
     shouldQueryAchievements ? {} : "skip"
   );
   
-  // Demo mode mutations
-  const ensureSeeded = useMutation(api.stores.ensureSeeded);
-  const seedProducts = useMutation(api.products.seedProducts);
+  // Achievements seed mutation (for initial setup only)
   const seedAchievements = useMutation(api.achievements.seedAllAchievements);
-  const [seeding, setSeeding] = useState(false);
-  const [seedResult, setSeedResult] = useState<string | null>(null);
   
   // Achievements tab state
   const [achievementsTab, setAchievementsTab] = useState<"badges" | "streaks" | "cosmetics">("badges");
@@ -150,25 +144,6 @@ export default function ProfileTab() {
       seedAchievements({}).catch(console.error);
     }
   }, [shouldQueryAchievements, badgesData, achievementsSeeded, seedAchievements]);
-
-  const handleSeedDemoData = async () => {
-    setSeeding(true);
-    setSeedResult(null);
-    try {
-      // First ensure stores are seeded
-      await ensureSeeded({});
-      // Seed achievements data
-      await seedAchievements({});
-      // Then seed products
-      const result = await seedProducts({});
-      setSeedResult(result.message ?? "Demo data seeded successfully!");
-    } catch (error) {
-      console.error("Failed to seed demo data:", error);
-      setSeedResult("Failed to seed demo data. Check console for details.");
-    } finally {
-      setSeeding(false);
-    }
-  };
   
   // Get daily scan streak
   const dailyScanStreak = streaksData?.find(s => s.streakType === "daily_scan");
@@ -519,51 +494,7 @@ export default function ProfileTab() {
             </button>
           </div>
 
-          {/* Developer Tools / Demo Mode */}
-          <div className="mt-4 rounded-3xl border border-black/10 bg-white/70 overflow-hidden">
-            <div className="px-5 py-4">
-              <div className="flex items-center gap-3 mb-3">
-                <Database className="h-5 w-5 text-black/60" />
-                <div>
-                  <div className="text-sm font-semibold text-black">Demo Mode</div>
-                  <div className="text-xs text-black/55">Populate sample grocery data for testing</div>
-                </div>
-              </div>
-              
-              <button
-                type="button"
-                onClick={handleSeedDemoData}
-                disabled={seeding}
-                className="w-full flex items-center justify-center gap-2 px-4 py-3 rounded-2xl bg-emerald-600 text-white text-sm font-semibold hover:bg-emerald-700 disabled:opacity-50 disabled:cursor-not-allowed transition-colors"
-              >
-                {seeding ? (
-                  <>
-                    <Loader2 className="h-4 w-4 animate-spin" />
-                    Seeding data...
-                  </>
-                ) : (
-                  <>
-                    <Database className="h-4 w-4" />
-                    Seed Demo Data
-                  </>
-                )}
-              </button>
-              
-              {seedResult && (
-                <div className={`mt-3 text-xs text-center p-2 rounded-xl ${
-                  seedResult.includes("Failed") 
-                    ? "bg-red-50 text-red-600" 
-                    : "bg-emerald-50 text-emerald-600"
-                }`}>
-                  {seedResult}
-                </div>
-              )}
-              
-              <p className="mt-3 text-[11px] text-black/50 text-center">
-                Creates 30 sample products with prices at Publix, Whole Foods, Walmart, Target, and Kroger
-              </p>
-            </div>
-          </div>
+
         </SignedIn>
       </div>
 

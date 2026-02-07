@@ -113,9 +113,12 @@ function transformOFFProduct(offProduct: Record<string, unknown>, source: string
   const tracesHierarchy = (p.traces_hierarchy as string[] | undefined) ?? [];
   const traces = tracesHierarchy.map((t: string) => t.replace(/^en:/, ""));
 
-  // Extract categories
+  // Extract categories - keep the en: prefix to match our productCategories.offTag format
+  // OFF returns categories in hierarchical order (most general to most specific)
+  // e.g., ["en:beverages", "en:carbonated-drinks", "en:sodas", "en:colas"]
   const categoriesHierarchy = (p.categories_hierarchy as string[] | undefined) ?? [];
-  const categories = categoriesHierarchy.map((c: string) => c.replace(/^en:/, ""));
+  // Keep en: prefix for matching against our taxonomy, filter out non-en tags
+  const categories = categoriesHierarchy.filter((c: string) => c.startsWith("en:"));
 
   // Build size text from quantity
   const quantity = p.quantity as string | undefined;

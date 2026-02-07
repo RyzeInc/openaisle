@@ -941,3 +941,121 @@ export const clearAllProducts = mutation({
     };
   },
 });
+
+// ============================================
+// CATEGORY MIGRATION
+// ============================================
+
+/**
+ * Migration: Fix category format for existing products.
+ * 
+ * Products imported before the fix had categories stored without the "en:" prefix
+ * (e.g., "beverages" instead of "en:beverages").
+ * 
+ * This mutation:
+ * 1. Finds all products with categories missing the "en:" prefix
+ * 2. Adds the prefix to match our productCategories.offTag format
+ * 
+ * Run this once to fix historical data.
+ */
+export const migrateCategoryFormat = mutation({
+  args: {
+    dryRun: v.optional(v.boolean()), // If true, just report what would change
+    batchSize: v.optional(v.number()), // Limit how many to process (default: all)
+  },
+  handler: async (ctx, { dryRun = false, batchSize }) => {
+    const allProducts = await ctx.db.query("products").collect();
+    
+    let scanned = 0;
+    let updated = 0;
+    let skipped = 0;
+    const examples: Array<{ upc: string; before: string[]; after: string[] }> = [];
+
+    for (const product of allProducts) {
+      if (batchSize && scanned >= batchSize) break;
+      scanned++;
+
+      // Skip products without categories
+      if (!product.categories || product.categories.length === 0) {
+        skipped++;
+        continue;
+      }
+
+      // Check if any categories need the en: prefix
+      const needsUpdate = product.categories.some(cat => !cat.startsWith("en:"));
+      
+      if (!needsUpdate) {
+        skipped++;
+        continue;
+      }
+
+      // Fix the categories - add en: prefix where missing
+      const fixedCategories = product.categories.map(cat => 
+        cat.startsWith("en:") ? cat : `en:${cat}`
+      );
+
+      // Store example for reporting
+      if (examples.length < 5) {
+        examples.push({
+          upc: product.upc,
+          before: product.categories,
+          after: fixedCategories,
+        });
+      }
+
+      if (!dryRun) {
+        await ctx.db.patch(product._id, {
+          categories: fixedCategories,
+          updatedAt: Date.now(),
+        });
+      }
+      
+      updated++;
+    }
+
+    return {
+      dryRun,
+      scanned,
+      updated,
+      skipped,
+      examples,
+      message: dryRun 
+        ? `Would update ${updated} products (${skipped} already correct or no categories)`
+        : `Updated ${updated} products (${skipped} already correct or no categories)`,
+    };
+  },
+});
+
+/**
+ * Re-fetch categories from OFF for products that have none.
+ * Useful for products that were imported before category extraction was added.
+ * 
+ * This is an expensive operation - use batchSize to limit.
+ */
+export const backfillCategoriesFromOFF = mutation({
+  args: {
+    batchSize: v.optional(v.number()), // Default: 10
+  },
+  handler: async (ctx, { batchSize = 10 }) => {
+    // Find products from OFF that have no categories
+    const products = await ctx.db
+      .query("products")
+      .filter(q => q.eq(q.field("source"), "openfoodfacts"))
+      .collect();
+
+    const productsWithoutCategories = products.filter(
+      p => !p.categories || p.categories.length === 0
+    );
+
+    const toProcess = productsWithoutCategories.slice(0, batchSize);
+    
+    return {
+      totalWithoutCategories: productsWithoutCategories.length,
+      willProcess: toProcess.length,
+      upcs: toProcess.map(p => p.upc),
+      message: `Found ${productsWithoutCategories.length} OFF products without categories. ` +
+        `Use the offApi.lookupBarcode action to re-fetch each, then upsertFromOFF to update. ` +
+        `This requires a client-side script due to the action requirement.`,
+    };
+  },
+});

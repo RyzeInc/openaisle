@@ -410,3 +410,265 @@ export const browseByCategory = query({
     return results.filter((r) => r.productCount > 0);
   },
 });
+
+// ============================================
+// OFF CATEGORY LINKING
+// ============================================
+
+/**
+ * Find the best matching productCategory for an array of OFF category tags.
+ * Returns the most specific (deepest) matching category.
+ * 
+ * OFF categories come in formats like:
+ * - "beverages" (already stripped of "en:" prefix)
+ * - "sodas"
+ * - "colas"
+ * 
+ * We match against our productCategories.offTag field which stores:
+ * - "en:beverages"
+ * - "en:sodas" 
+ * - "en:colas"
+ */
+export const findMatchingCategory = query({
+  args: { 
+    offCategories: v.array(v.string()),
+    productType: v.optional(v.union(
+      v.literal("food"),
+      v.literal("beauty"),
+      v.literal("petfood"),
+      v.literal("products"),
+      v.literal("other")
+    )),
+  },
+  handler: async (ctx, { offCategories, productType }) => {
+    if (!offCategories || offCategories.length === 0) {
+      return null;
+    }
+
+    // Get all categories with offTag (optionally filtered by productType)
+    let categoriesQuery = ctx.db.query("productCategories");
+    
+    const allCategories = await categoriesQuery.collect();
+    const categoriesWithTags = allCategories.filter(c => c.offTag);
+    
+    // Filter by productType if specified
+    const filteredCategories = productType 
+      ? categoriesWithTags.filter(c => c.productType === productType)
+      : categoriesWithTags;
+
+    // Build a map of offTag -> category for fast lookup
+    const tagToCategory = new Map<string, typeof filteredCategories[0]>();
+    for (const cat of filteredCategories) {
+      if (cat.offTag) {
+        // Store both with and without "en:" prefix for flexible matching
+        tagToCategory.set(cat.offTag, cat);
+        tagToCategory.set(cat.offTag.replace(/^en:/, ""), cat);
+      }
+    }
+
+    // Find matches - prefer the most specific (deepest) category
+    let bestMatch: typeof filteredCategories[0] | null = null;
+    let bestDepth = -1;
+
+    for (const offCat of offCategories) {
+      // Try matching with and without "en:" prefix
+      const normalizedTag = offCat.replace(/^en:/, "");
+      const withPrefix = `en:${normalizedTag}`;
+      
+      const match = tagToCategory.get(normalizedTag) || tagToCategory.get(withPrefix);
+      
+      if (match && match.depth > bestDepth) {
+        bestMatch = match;
+        bestDepth = match.depth;
+      }
+    }
+
+    return bestMatch;
+  },
+});
+
+/**
+ * Link a product to its best matching productCategory based on OFF tags.
+ * This is called after upserting a product from OFF.
+ */
+export const linkProductToCategory = mutation({
+  args: {
+    productId: v.id("products"),
+  },
+  handler: async (ctx, { productId }) => {
+    const product = await ctx.db.get(productId);
+    if (!product) {
+      return { linked: false, error: "Product not found" };
+    }
+
+    if (!product.categories || product.categories.length === 0) {
+      return { linked: false, reason: "No categories on product" };
+    }
+
+    // Get all categories with offTag matching this product's type
+    const allCategories = await ctx.db.query("productCategories").collect();
+    const categoriesWithTags = allCategories.filter(c => c.offTag);
+    
+    // Filter by productType if the product has one
+    const filteredCategories = product.productType 
+      ? categoriesWithTags.filter(c => c.productType === product.productType)
+      : categoriesWithTags;
+
+    // Build a map of offTag -> category for fast lookup
+    const tagToCategory = new Map<string, typeof filteredCategories[0]>();
+    for (const cat of filteredCategories) {
+      if (cat.offTag) {
+        // Store both with and without "en:" prefix for flexible matching
+        tagToCategory.set(cat.offTag, cat);
+        tagToCategory.set(cat.offTag.replace(/^en:/, ""), cat);
+      }
+    }
+
+    // Find the best (deepest) matching category
+    let bestMatch: typeof filteredCategories[0] | null = null;
+    let bestDepth = -1;
+
+    for (const offCat of product.categories) {
+      // Try matching with and without "en:" prefix
+      const normalizedTag = offCat.replace(/^en:/, "");
+      const withPrefix = `en:${normalizedTag}`;
+      
+      const match = tagToCategory.get(normalizedTag) || tagToCategory.get(withPrefix);
+      
+      if (match && match.depth > bestDepth) {
+        bestMatch = match;
+        bestDepth = match.depth;
+      }
+    }
+
+    if (!bestMatch) {
+      return { 
+        linked: false, 
+        reason: "No matching category found",
+        productCategories: product.categories,
+      };
+    }
+
+    // Check if there's already a catalogItem link for this product
+    const existingCatalogLink = await ctx.db
+      .query("productCatalogLinks")
+      .withIndex("by_product", (q) => q.eq("productId", productId))
+      .first();
+
+    if (existingCatalogLink) {
+      // Product already linked to a catalogItem - check if it has a category
+      const catalogItem = await ctx.db.get(existingCatalogLink.catalogItemId);
+      if (catalogItem && !catalogItem.categoryId) {
+        // Update the catalogItem to have this category
+        await ctx.db.patch(existingCatalogLink.catalogItemId, {
+          categoryId: bestMatch._id,
+        });
+        return { 
+          linked: true, 
+          categoryId: bestMatch._id,
+          categoryName: bestMatch.name,
+          action: "updated_catalog_item",
+        };
+      }
+      // Already has a category link
+      return { 
+        linked: true, 
+        categoryId: catalogItem?.categoryId,
+        action: "already_linked",
+      };
+    }
+
+    // No catalogItem link - we could create one, but for now just return the match
+    // The product still has its categories array stored directly
+    return { 
+      linked: true, 
+      categoryId: bestMatch._id,
+      categoryName: bestMatch.name,
+      categorySlug: bestMatch.slug,
+      matchedOffTag: bestMatch.offTag,
+      action: "found_match",
+    };
+  },
+});
+
+/**
+ * Get category hierarchy for a product based on its OFF categories.
+ * Returns the full path from root to most specific matched category.
+ */
+export const getProductCategoryHierarchy = query({
+  args: { productId: v.id("products") },
+  handler: async (ctx, { productId }) => {
+    const product = await ctx.db.get(productId);
+    if (!product || !product.categories || product.categories.length === 0) {
+      return null;
+    }
+
+    // Get all categories
+    const allCategories = await ctx.db.query("productCategories").collect();
+    const categoriesWithTags = allCategories.filter(c => c.offTag);
+    
+    // Filter by productType
+    const filteredCategories = product.productType 
+      ? categoriesWithTags.filter(c => c.productType === product.productType)
+      : categoriesWithTags;
+
+    // Build lookup map
+    const tagToCategory = new Map<string, typeof filteredCategories[0]>();
+    for (const cat of filteredCategories) {
+      if (cat.offTag) {
+        tagToCategory.set(cat.offTag, cat);
+        tagToCategory.set(cat.offTag.replace(/^en:/, ""), cat);
+      }
+    }
+
+    // Find deepest match
+    let bestMatch: typeof filteredCategories[0] | null = null;
+    let bestDepth = -1;
+
+    for (const offCat of product.categories) {
+      const normalizedTag = offCat.replace(/^en:/, "");
+      const withPrefix = `en:${normalizedTag}`;
+      const match = tagToCategory.get(normalizedTag) || tagToCategory.get(withPrefix);
+      
+      if (match && match.depth > bestDepth) {
+        bestMatch = match;
+        bestDepth = match.depth;
+      }
+    }
+
+    if (!bestMatch) {
+      return null;
+    }
+
+    // Build hierarchy from matched category up to root
+    const hierarchy: Array<{
+      _id: typeof bestMatch._id;
+      name: string;
+      slug: string;
+      depth: number;
+    }> = [];
+
+    let current: typeof bestMatch | null = bestMatch;
+    while (current) {
+      hierarchy.unshift({
+        _id: current._id,
+        name: current.name,
+        slug: current.slug,
+        depth: current.depth,
+      });
+      
+      if (current.parentId) {
+        current = allCategories.find(c => c._id === current!.parentId) ?? null;
+      } else {
+        current = null;
+      }
+    }
+
+    return {
+      productType: product.productType,
+      hierarchy,
+      matchedCategory: bestMatch,
+      offCategories: product.categories,
+    };
+  },
+});
