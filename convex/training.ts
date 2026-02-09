@@ -82,3 +82,66 @@ export const recordScan = action({
     return { id, cached: false, message: "Training data recorded" };
   },
 });
+
+/**
+ * Record a receipt training result
+ * Called via HTTP from app/api/training/record-receipt
+ * Stores receipt images and extracted data for receipt parsing ML improvement
+ */
+export const recordReceipt = action({
+  args: {
+    imageBase64: v.string(),
+    extractedData: v.any(), // Receipt extraction data (products, prices, etc.)
+    correctedData: v.optional(v.any()), // User corrections if any
+    userCorrected: v.boolean(),
+    storeId: v.optional(v.string()),
+    userId: v.optional(v.string()),
+    modelVersion: v.string(),
+  },
+  handler: async (ctx, args): Promise<{ id: string; cached: boolean; message: string }> => {
+    // Hash the image to avoid storing exact duplicates
+    const hash = crypto
+      .createHash("sha256")
+      .update(args.imageBase64.slice(0, 1000))
+      .digest("hex");
+
+    // Check if we already have this exact receipt image
+    const existing = await ctx.runQuery(
+      api.trainingQueries.findByImageHash,
+      { imageHash: hash }
+    );
+
+    if (existing) {
+      return { id: String(existing._id), cached: true, message: "Duplicate receipt image, not stored" };
+    }
+
+    // Store new receipt training data
+    const id: string = await ctx.runMutation(
+      api.trainingQueries.insertTrainingScan,
+      {
+        imageBase64: args.imageBase64,
+        imageHash: hash,
+        // For receipts, we store extracted data as JSON instead of price detection
+        detectedPrice: undefined,
+        detectedConfidence: undefined,
+        correctedPrice: undefined,
+        userCorrected: args.userCorrected,
+        storeId: args.storeId,
+        barcode: undefined,
+        modelVersion: args.modelVersion,
+        timestamp: Date.now(),
+        usedForTraining: false,
+        imageCategory: "receipt", // Mark as receipt training data
+        // Store extracted data in Google Drive URL field temporarily (will be moved to dedicated table)
+        driveViewLink: JSON.stringify({
+          extractedData: args.extractedData,
+          correctedData: args.correctedData,
+          userId: args.userId,
+        }),
+      }
+    );
+
+    return { id, cached: false, message: "Receipt training data recorded" };
+  },
+});
+

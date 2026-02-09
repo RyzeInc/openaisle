@@ -48,6 +48,7 @@ import {
   ChevronDown,
   Eye,
   EyeOff,
+  Menu,
 } from "lucide-react";
 import { MassUpdateTab } from "@/components/admin/MassUpdateTab";
 import { AddLocationForm } from "@/components/admin/AddLocationForm";
@@ -203,6 +204,7 @@ export default function AdminPage() {
   const [storeLocations, setStoreLocations] = useState<StoreLocation[]>([]);
   const [storeStats, setStoreStats] = useState<StoreStats | null>(null);
   const [imageViewer, setImageViewer] = useState<{image: string; product?: string; confidence?: number} | null>(null);
+  const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
 
   const fetchData = useCallback(async () => {
     setLoading(true);
@@ -281,6 +283,14 @@ export default function AdminPage() {
     return `${days}d ago`;
   };
 
+  const handleTabClick = (tab: typeof activeTab) => {
+    setActiveTab(tab);
+    // Close mobile menu after selection
+    if (window.innerWidth < 1024) {
+      setMobileMenuOpen(false);
+    }
+  };
+
   // Calculate max for bar chart scaling
   const maxActivity = Math.max(...dailyActivity.map(d => d.priceScans), 1);
 
@@ -316,7 +326,7 @@ export default function AdminPage() {
       <GradientOrb className="w-[300px] h-[300px] bg-amber-500 top-1/2 right-1/4" />
       
       {/* Sidebar */}
-      <aside className="fixed left-0 top-0 bottom-0 w-64 bg-black/40 backdrop-blur-xl border-r border-white/5 z-50 hidden lg:flex flex-col">
+      <aside className={`fixed left-0 top-0 bottom-0 w-64 bg-black/40 backdrop-blur-xl border-r border-white/5 z-40 flex flex-col transition-transform duration-300 ${mobileMenuOpen ? 'translate-x-0' : '-translate-x-full lg:translate-x-0'} lg:relative lg:translate-x-0`}>
         {/* Logo */}
         <div className="p-6 border-b border-white/5">
           <div className="flex items-center gap-3">
@@ -332,17 +342,17 @@ export default function AdminPage() {
         
         {/* Navigation */}
         <nav className="flex-1 p-4 space-y-1">
-          <NavItem icon={<BarChart3 />} label="Dashboard" active={activeTab === 'overview'} onClick={() => setActiveTab('overview')} />
-          <NavItem icon={<Brain />} label="ML Training" active={activeTab === 'training'} onClick={() => setActiveTab('training')} />
-          <NavItem icon={<Activity />} label="Activity" active={activeTab === 'activity'} onClick={() => setActiveTab('activity')} />
-          <NavItem icon={<Database />} label="Data Management" active={activeTab === 'data'} onClick={() => setActiveTab('data')} />
-          <NavItem icon={<Pencil />} label="Mass Update" active={activeTab === 'massupdate'} onClick={() => setActiveTab('massupdate')} />
-          <NavItem icon={<MapPin />} label="Locations" active={activeTab === 'locations'} onClick={() => setActiveTab('locations')} badge={storeLocations.length.toString()} />
+          <NavItem icon={<BarChart3 />} label="Dashboard" active={activeTab === 'overview'} onClick={() => handleTabClick('overview')} />
+          <NavItem icon={<Brain />} label="ML Training" active={activeTab === 'training'} onClick={() => handleTabClick('training')} />
+          <NavItem icon={<Activity />} label="Activity" active={activeTab === 'activity'} onClick={() => handleTabClick('activity')} />
+          <NavItem icon={<Database />} label="Data Management" active={activeTab === 'data'} onClick={() => handleTabClick('data')} />
+          <NavItem icon={<Pencil />} label="Mass Update" active={activeTab === 'massupdate'} onClick={() => handleTabClick('massupdate')} />
+          <NavItem icon={<MapPin />} label="Locations" active={activeTab === 'locations'} onClick={() => handleTabClick('locations')} badge={storeLocations.length.toString()} />
           <div className="pt-4 mt-4 border-t border-white/5">
-            <NavItem icon={<Scan />} label="Price Scans" active={activeTab === 'pricescans'} badge={priceScans.length.toString()} onClick={() => setActiveTab('pricescans')} />
-            <NavItem icon={<Brain />} label="Training Scans" active={activeTab === 'trainingscans'} badge={trainingScans.length.toString()} onClick={() => setActiveTab('trainingscans')} />
-            <NavItem icon={<ImageIcon />} label="Images" active={activeTab === 'images'} badge={imageStats ? (imageStats.productImages.total + imageStats.trainingImages.total).toString() : "0"} onClick={() => setActiveTab('images')} />
-            <NavItem icon={<ShoppingCart />} label="Products" active={activeTab === 'products'} badge={stats?.products.total.toString()} onClick={() => setActiveTab('products')} />
+            <NavItem icon={<Scan />} label="Price Scans" active={activeTab === 'pricescans'} badge={priceScans.length.toString()} onClick={() => handleTabClick('pricescans')} />
+            <NavItem icon={<Brain />} label="Training Scans" active={activeTab === 'trainingscans'} badge={trainingScans.length.toString()} onClick={() => handleTabClick('trainingscans')} />
+            <NavItem icon={<ImageIcon />} label="Images" active={activeTab === 'images'} badge={imageStats ? (imageStats.productImages.total + imageStats.trainingImages.total).toString() : "0"} onClick={() => handleTabClick('images')} />
+            <NavItem icon={<ShoppingCart />} label="Products" active={activeTab === 'products'} badge={stats?.products.total.toString()} onClick={() => handleTabClick('products')} />
           </div>
         </nav>
         
@@ -359,18 +369,26 @@ export default function AdminPage() {
       </aside>
 
       {/* Main content area */}
-      <main className="lg:ml-64 min-h-screen">
+      <main className="lg:flex-1 min-h-screen">
         {/* Top header bar */}
         <header className="sticky top-0 z-40 backdrop-blur-xl bg-black/20 border-b border-white/5">
-          <div className="flex items-center justify-between px-6 py-4">
-            {/* Mobile logo */}
-            <div className="lg:hidden flex items-center gap-2">
-              <div className="w-8 h-8 rounded-lg bg-gradient-to-br from-orange-500 to-orange-600 flex items-center justify-center">
-                <Layers className="size-4" />
+          <div className="flex items-center justify-between px-4 sm:px-6 py-3 sm:py-4">
+            {/* Mobile menu button and logo */}
+            <div className="flex items-center gap-3 lg:hidden">
+              <button
+                onClick={() => setMobileMenuOpen(!mobileMenuOpen)}
+                className="p-2 hover:bg-white/10 rounded-lg transition-colors"
+              >
+                {mobileMenuOpen ? <X className="size-5" /> : <Menu className="size-5" />}
+              </button>
+              <div className="flex items-center gap-2">
+                <div className="w-8 h-8 rounded-lg bg-gradient-to-br from-orange-500 to-orange-600 flex items-center justify-center">
+                  <Layers className="size-4" />
+                </div>
+                <span className="font-bold text-sm sm:text-base">OPENAISLE</span>
               </div>
-              <span className="font-bold">OPENAISLE</span>
             </div>
-            
+
             {/* Breadcrumb */}
             <div className="hidden lg:flex items-center gap-2 text-sm">
               <span className="text-zinc-500">🏠</span>
@@ -381,7 +399,7 @@ export default function AdminPage() {
             </div>
             
             {/* Right actions */}
-            <div className="flex items-center gap-3">
+            <div className="flex items-center gap-2 sm:gap-3">
               <div className="hidden sm:flex items-center gap-2 text-xs text-zinc-500 bg-white/5 rounded-full px-3 py-1.5">
                 <div className={`w-2 h-2 rounded-full ${loading ? 'bg-orange-500 animate-pulse' : 'bg-green-500'}`} />
                 {hydrated ? lastRefresh.toLocaleTimeString() : '—'}
@@ -389,21 +407,29 @@ export default function AdminPage() {
               <button
                 onClick={fetchData}
                 disabled={loading}
-                className="p-2 rounded-xl bg-white/5 hover:bg-white/10 border border-white/5 transition-all disabled:opacity-50"
+                className="p-2 rounded-lg bg-white/5 hover:bg-white/10 border border-white/5 transition-all disabled:opacity-50"
               >
                 <RefreshCw className={`size-4 ${loading ? 'animate-spin text-orange-400' : 'text-zinc-400'}`} />
               </button>
               <a
                 href="/api/admin/export-training"
                 download
-                className="hidden sm:flex items-center gap-2 bg-gradient-to-r from-orange-500 to-orange-600 hover:from-orange-400 hover:to-orange-500 text-white px-4 py-2 rounded-xl text-sm font-medium transition-all shadow-lg shadow-orange-500/20"
+                className="hidden md:flex items-center gap-2 bg-gradient-to-r from-orange-500 to-orange-600 hover:from-orange-400 hover:to-orange-500 text-white px-3 sm:px-4 py-2 rounded-lg text-xs sm:text-sm font-medium transition-all shadow-lg shadow-orange-500/20"
               >
                 <Download className="size-4" />
-                Export
+                <span className="hidden sm:inline">Export</span>
               </a>
             </div>
           </div>
         </header>
+
+        {/* Mobile menu backdrop */}
+        {mobileMenuOpen && (
+          <div
+            className="fixed inset-0 bg-black/50 z-30 lg:hidden"
+            onClick={() => setMobileMenuOpen(false)}
+          />
+        )}
 
         {/* Error banner */}
         {error && (
@@ -414,7 +440,7 @@ export default function AdminPage() {
         )}
 
         {/* Content */}
-        <div className="p-6 pb-32">
+        <div className="p-3 sm:p-4 md:p-6 pb-32">
           {activeTab === 'overview' && (
             <OverviewTab 
               stats={stats} 
@@ -494,24 +520,24 @@ export default function AdminPage() {
 
         {/* Delete Confirmation Modal */}
         {deleteConfirm && (
-          <div className="fixed inset-0 bg-black/50 backdrop-blur-sm z-50 flex items-center justify-center">
-            <div className="bg-zinc-950 border border-white/10 rounded-2xl p-6 max-w-sm">
-              <h3 className="text-lg font-semibold text-red-400 mb-2">Delete Data</h3>
-              <p className="text-zinc-400 mb-6">
+          <div className="fixed inset-0 bg-black/50 backdrop-blur-sm z-50 flex items-center justify-center p-4">
+            <div className="bg-zinc-950 border border-white/10 rounded-xl sm:rounded-2xl p-4 sm:p-6 max-w-sm w-full">
+              <h3 className="text-base sm:text-lg font-semibold text-red-400 mb-2">Delete Data</h3>
+              <p className="text-sm sm:text-base text-zinc-400 mb-6">
                 Are you sure you want to delete all {deleteConfirm.type}? This cannot be undone.
               </p>
               <div className="flex gap-3">
                 <button
                   onClick={() => setDeleteConfirm(null)}
                   disabled={isDeleting}
-                  className="flex-1 px-4 py-2 rounded-lg bg-zinc-800 hover:bg-zinc-700 text-white transition-colors disabled:opacity-50"
+                  className="flex-1 px-4 py-2 rounded-lg bg-zinc-800 hover:bg-zinc-700 text-white transition-colors disabled:opacity-50 text-sm"
                 >
                   Cancel
                 </button>
                 <button
                   onClick={() => handleDelete(deleteConfirm.type, deleteConfirm.itemId)}
                   disabled={isDeleting}
-                  className="flex-1 px-4 py-2 rounded-lg bg-red-600 hover:bg-red-500 text-white transition-colors disabled:opacity-50"
+                  className="flex-1 px-4 py-2 rounded-lg bg-red-600 hover:bg-red-500 text-white transition-colors disabled:opacity-50 text-sm"
                 >
                   {isDeleting ? "Deleting..." : "Delete"}
                 </button>
@@ -523,10 +549,10 @@ export default function AdminPage() {
         {/* Image Viewer Modal */}
         {imageViewer && (
           <div className="fixed inset-0 bg-black/80 backdrop-blur-sm z-50 flex items-center justify-center p-4">
-            <div className="bg-zinc-950 border border-white/10 rounded-2xl max-w-2xl max-h-[90vh] flex flex-col">
-              <div className="flex items-center justify-between p-6 border-b border-white/5">
-                <div>
-                  <h3 className="text-lg font-semibold">{imageViewer.product || "Training Image"}</h3>
+            <div className="bg-zinc-950 border border-white/10 rounded-lg sm:rounded-2xl max-w-2xl w-full max-h-[90vh] flex flex-col">
+              <div className="flex items-center justify-between p-3 sm:p-6 border-b border-white/5">
+                <div className="min-w-0 flex-1">
+                  <h3 className="text-sm sm:text-lg font-semibold truncate">{imageViewer.product || "Training Image"}</h3>
                   {imageViewer.confidence !== undefined && (
                     <p className="text-xs text-zinc-500 mt-1">
                       Confidence: {(imageViewer.confidence * 100).toFixed(0)}%
@@ -535,12 +561,12 @@ export default function AdminPage() {
                 </div>
                 <button
                   onClick={() => setImageViewer(null)}
-                  className="p-2 hover:bg-white/10 rounded-lg transition-colors"
+                  className="p-2 hover:bg-white/10 rounded-lg transition-colors flex-shrink-0 ml-2"
                 >
-                  <X className="size-5" />
+                  <X className="size-4 sm:size-5" />
                 </button>
               </div>
-              <div className="flex-1 overflow-auto p-6 flex items-center justify-center">
+              <div className="flex-1 overflow-auto p-3 sm:p-6 flex items-center justify-center">
                 <img 
                   src={imageViewer.image} 
                   alt="Training scan"
@@ -552,23 +578,25 @@ export default function AdminPage() {
         )}
 
         {/* Mobile export footer */}
-        <div className="fixed bottom-0 left-0 right-0 lg:left-64 p-4 bg-black/80 backdrop-blur-xl border-t border-white/5 sm:hidden">
+        <div className="fixed bottom-0 left-0 right-0 p-3 sm:p-4 bg-black/80 backdrop-blur-xl border-t border-white/5 md:hidden">
           <div className="flex gap-2">
             <a
               href="/api/admin/export-training"
               download
-              className="flex-1 flex items-center justify-center gap-2 bg-gradient-to-r from-orange-500 to-orange-600 text-white py-3 rounded-xl font-medium"
+              className="flex-1 flex items-center justify-center gap-1 sm:gap-2 bg-gradient-to-r from-orange-500 to-orange-600 text-white py-2 sm:py-3 rounded-lg font-medium text-xs sm:text-sm"
             >
               <Download className="size-4" />
-              Export Pending
+              <span className="hidden sm:inline">Export Pending</span>
+              <span className="sm:hidden">Pending</span>
             </a>
             <a
               href="/api/admin/export-training?includeUsed=true"
               download
-              className="flex-1 flex items-center justify-center gap-2 bg-white/10 text-white py-3 rounded-xl font-medium border border-white/10"
+              className="flex-1 flex items-center justify-center gap-1 sm:gap-2 bg-white/10 text-white py-2 sm:py-3 rounded-lg font-medium text-xs sm:text-sm border border-white/10"
             >
               <Download className="size-4" />
-              Export All
+              <span className="hidden sm:inline">Export All</span>
+              <span className="sm:hidden">All</span>
             </a>
           </div>
         </div>
@@ -596,7 +624,7 @@ function NavItem({
   return (
     <button
       onClick={onClick}
-      className={`w-full flex items-center gap-3 px-3 py-2.5 rounded-xl text-sm transition-all ${
+      className={`w-full flex items-center gap-3 px-3 py-2.5 rounded-lg sm:rounded-xl text-sm transition-all ${
         active 
           ? 'bg-orange-500/10 text-orange-400 border border-orange-500/20' 
           : 'text-zinc-400 hover:text-white hover:bg-white/5'
@@ -3327,15 +3355,15 @@ function GlassCard({
   className?: string;
 }) {
   return (
-    <div className={`bg-white/[0.03] backdrop-blur-xl border border-white/[0.06] rounded-2xl overflow-hidden ${className}`}>
-      <div className="flex items-center justify-between px-5 py-4 border-b border-white/5">
-        <div className="flex items-center gap-3">
-          {icon && <span className="text-zinc-400">{icon}</span>}
-          <h3 className="font-medium text-sm">{title}</h3>
+    <div className={`bg-white/[0.03] backdrop-blur-xl border border-white/[0.06] rounded-lg sm:rounded-2xl overflow-hidden ${className}`}>
+      <div className="flex items-center justify-between px-3 sm:px-5 py-3 sm:py-4 border-b border-white/5 flex-wrap gap-2">
+        <div className="flex items-center gap-2 sm:gap-3">
+          {icon && <span className="text-zinc-400 text-sm sm:text-base">{icon}</span>}
+          <h3 className="font-medium text-xs sm:text-sm">{title}</h3>
         </div>
-        {action}
+        {action && <div className="flex-shrink-0">{action}</div>}
       </div>
-      <div className="p-5">
+      <div className="p-3 sm:p-5">
         {children}
       </div>
     </div>
@@ -3378,24 +3406,25 @@ function KPICard({
   };
 
   return (
-    <div className="bg-white/[0.03] backdrop-blur-xl border border-white/[0.06] rounded-2xl p-5 relative overflow-hidden group hover:bg-white/[0.05] transition-all">
+    <div className="bg-white/[0.03] backdrop-blur-xl border border-white/[0.06] rounded-lg sm:rounded-2xl p-3 sm:p-5 relative overflow-hidden group hover:bg-white/[0.05] transition-all">
       {/* Glow effect */}
       <div className={`absolute -top-10 -right-10 w-32 h-32 rounded-full bg-gradient-to-br ${colorClasses[color]} opacity-0 group-hover:opacity-20 blur-2xl transition-opacity`} />
       
       <div className="relative">
-        <div className="flex items-center justify-between mb-4">
-          <div className={`p-2 rounded-xl bg-white/5 ${iconColorClasses[color]}`}>
+        <div className="flex items-center justify-between mb-3 sm:mb-4">
+          <div className={`p-2 rounded-lg sm:rounded-xl bg-white/5 ${iconColorClasses[color]}`}>
             {icon}
           </div>
           {change !== undefined && (
             <div className={`flex items-center gap-1 text-xs ${trend === 'up' ? 'text-green-400' : trend === 'down' ? 'text-red-400' : 'text-zinc-500'}`}>
               {trend === 'up' && <ArrowUpRight className="size-3" />}
               {trend === 'down' && <ArrowDownRight className="size-3" />}
-              <span>{change} {changeLabel}</span>
+              <span className="hidden sm:inline">{change} {changeLabel}</span>
+              <span className="sm:hidden">{change}</span>
             </div>
           )}
         </div>
-        <div className="text-3xl font-bold tracking-tight">
+        <div className="text-2xl sm:text-3xl font-bold tracking-tight">
           {typeof value === 'number' ? value.toLocaleString() : value}
         </div>
         <div className="text-xs text-zinc-500 mt-1 uppercase tracking-wider">{label}</div>
@@ -3424,14 +3453,14 @@ function SimpleStatCard({
   value: number | string;
 }) {
   return (
-    <div className="bg-white/[0.03] backdrop-blur-xl border border-white/[0.06] rounded-2xl p-4">
+    <div className="bg-white/[0.03] backdrop-blur-xl border border-white/[0.06] rounded-lg sm:rounded-2xl p-3 sm:p-4">
       <div className="flex items-center gap-3 mb-3">
         <div className="p-2 rounded-lg bg-white/5 text-orange-400">
           {icon}
         </div>
       </div>
       <div className="text-xs text-zinc-500 mb-1">{label}</div>
-      <div className="text-2xl font-bold">{typeof value === 'number' ? value.toLocaleString() : value}</div>
+      <div className="text-xl sm:text-2xl font-bold">{typeof value === 'number' ? value.toLocaleString() : value}</div>
     </div>
   );
 }

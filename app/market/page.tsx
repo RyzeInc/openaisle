@@ -25,82 +25,127 @@ import {
 import { useState, useEffect } from "react";
 import { cn } from "@/lib/utils";
 
-// Sidebar navigation items
-const navItems = [
-  { icon: Home, label: "Home", href: "/" },
-  { icon: BarChart3, label: "Market", href: "/market", active: true },
-  { icon: Search, label: "Search", href: "/search" },
-  { icon: Scan, label: "Scan", href: "/scan" },
-  { icon: ShoppingCart, label: "Basket", href: "/pwa" },
+// Market-specific sidebar sections
+const marketSidebarSections = [
+  { title: "Exchanges", id: "exchanges", icon: BarChart3 },
+  { title: "Watchlist", id: "watchlist", icon: Search },
+  { title: "Alerts", id: "alerts", icon: Bell },
 ];
 
 function Sidebar() {
+  const [activeSection, setActiveSection] = useState<string>("exchanges");
+
   return (
-    <aside className="w-64 bg-zinc-950 text-white flex flex-col h-screen sticky top-0">
-      {/* Logo */}
-      <div className="p-6 border-b border-zinc-800">
-        <Link href="/" className="flex items-center gap-3">
-          <div className="w-10 h-10 bg-emerald-500 rounded-xl flex items-center justify-center">
-            <span className="text-xl">🛒</span>
+    <aside className="w-72 bg-zinc-950 text-white flex flex-col h-screen fixed left-0 top-0 border-r border-zinc-800 overflow-hidden z-40">
+      {/* Logo/Header - Fixed height */}
+      <div className="h-16 px-6 flex items-center border-b border-zinc-800 flex-shrink-0">
+        <Link href="/" className="flex items-center gap-3 group w-full">
+          <div className="w-9 h-9 bg-emerald-500 rounded-lg flex items-center justify-center group-hover:bg-emerald-600 transition-colors flex-shrink-0">
+            <span className="text-lg">📊</span>
           </div>
-          <div>
-            <span className="font-bold text-lg">OpenAisle</span>
-            <div className="text-xs text-zinc-500">Market Intelligence</div>
+          <div className="flex-1 min-w-0">
+            <span className="font-bold text-base block truncate">Market</span>
+            <span className="text-xs text-zinc-500">Premium</span>
           </div>
         </Link>
       </div>
 
-      {/* Navigation */}
-      <nav className="flex-1 py-4">
-        <ul className="space-y-1 px-3">
-          {navItems.map((item) => (
-            <li key={item.href}>
-              <Link
-                href={item.href}
-                className={cn(
-                  "flex items-center gap-3 px-3 py-2.5 rounded-lg text-sm font-medium transition-colors",
-                  item.active
-                    ? "bg-zinc-800 text-white"
-                    : "text-zinc-400 hover:text-white hover:bg-zinc-800/50"
-                )}
-              >
-                <item.icon className="w-5 h-5" />
-                {item.label}
-              </Link>
-            </li>
-          ))}
-        </ul>
+      {/* Market Navigation - Scrollable */}
+      <nav className="flex-1 overflow-y-auto py-4 space-y-2">
+        {/* Store Exchanges Section */}
+        <div className="px-3 mb-4">
+          <button
+            onClick={() => setActiveSection("exchanges")}
+            className={cn(
+              "w-full flex items-center gap-2 px-3 py-2 rounded-lg text-sm font-medium transition-colors mb-3",
+              activeSection === "exchanges"
+                ? "text-emerald-400 bg-zinc-800/50"
+                : "text-zinc-400 hover:text-white hover:bg-zinc-800/30"
+            )}
+          >
+            <BarChart3 className="w-4 h-4 flex-shrink-0" />
+            <span>Market Exchanges</span>
+          </button>
+
+          {activeSection === "exchanges" && (
+            <div className="pl-2 space-y-2 animate-in fade-in duration-200">
+              <StoreExchanges />
+            </div>
+          )}
+        </div>
 
         {/* Divider */}
-        <div className="my-4 mx-6 border-t border-zinc-800" />
+        <div className="mx-3 border-t border-zinc-800/50" />
 
-        {/* Store Exchanges sidebar preview */}
+        {/* Quick Tools */}
         <div className="px-3">
-          <h3 className="px-3 text-xs font-semibold text-zinc-500 uppercase tracking-wide mb-2">
-            Exchanges
-          </h3>
-          <StoreExchanges />
+          <h4 className="text-xs font-semibold text-zinc-500 uppercase tracking-wider px-3 py-2">
+            Tools
+          </h4>
+          <ul className="space-y-1">
+            <li>
+              <button
+                onClick={() => setActiveSection("alerts")}
+                className={cn(
+                  "w-full flex items-center gap-3 px-3 py-2 rounded-lg text-sm transition-colors",
+                  activeSection === "alerts"
+                    ? "text-emerald-400 bg-zinc-800/50"
+                    : "text-zinc-400 hover:text-white hover:bg-zinc-800/30"
+                )}
+              >
+                <Bell className="w-4 h-4 flex-shrink-0" />
+                <span>Price Alerts</span>
+              </button>
+            </li>
+            <li>
+              <button
+                onClick={() => setActiveSection("watchlist")}
+                className={cn(
+                  "w-full flex items-center gap-3 px-3 py-2 rounded-lg text-sm transition-colors",
+                  activeSection === "watchlist"
+                    ? "text-emerald-400 bg-zinc-800/50"
+                    : "text-zinc-400 hover:text-white hover:bg-zinc-800/30"
+                )}
+              >
+                <Search className="w-4 h-4 flex-shrink-0" />
+                <span>Watchlist</span>
+              </button>
+            </li>
+            <li>
+              <button className="w-full flex items-center gap-3 px-3 py-2 rounded-lg text-sm text-zinc-400 hover:text-white hover:bg-zinc-800/30 transition-colors">
+                <Settings className="w-4 h-4 flex-shrink-0" />
+                <span>Settings</span>
+              </button>
+            </li>
+          </ul>
         </div>
       </nav>
 
-      {/* User section */}
-      <div className="p-4 border-t border-zinc-800">
+      {/* User section - Fixed height */}
+      <div className="h-20 px-4 py-3 border-t border-zinc-800 flex flex-col justify-center flex-shrink-0">
         <SignedIn>
-          <div className="flex items-center gap-3">
+          <div className="flex items-center gap-2">
             <UserButton afterSignOutUrl="/" />
             <div className="flex-1 min-w-0">
-              <div className="text-sm font-medium truncate">My Account</div>
-              <div className="text-xs text-zinc-500">Settings & Preferences</div>
+              <div className="text-xs font-medium truncate text-white">Account</div>
+              <div className="text-xs text-zinc-500">Premium Access</div>
             </div>
           </div>
         </SignedIn>
         <SignedOut>
           <SignInButton mode="modal">
-            <button className="w-full px-4 py-2 bg-emerald-600 hover:bg-emerald-700 text-white rounded-lg text-sm font-medium transition-colors">
+            <button className="w-full px-3 py-2 bg-emerald-600 hover:bg-emerald-700 text-white rounded-lg text-xs font-medium transition-colors">
               Sign In
             </button>
           </SignInButton>
         </SignedOut>
+      </div>
+
+      {/* Footer note - Fixed height */}
+      <div className="h-12 px-4 py-2 border-t border-zinc-800 flex items-center justify-center flex-shrink-0">
+        <Link href="/" className="text-xs text-zinc-500 hover:text-zinc-400 transition-colors font-medium">
+          ← Back to App
+        </Link>
       </div>
     </aside>
   );
@@ -128,39 +173,42 @@ function TopBar() {
   };
 
   return (
-    <header className="h-14 bg-white border-b border-zinc-200 flex items-center justify-between px-6 sticky top-0 z-20">
+    <header className="h-16 bg-white border-b border-zinc-200 flex items-center justify-between px-8 flex-shrink-0">
       {/* Left: breadcrumb */}
       <div className="flex items-center gap-2 text-sm">
-        <Link href="/" className="text-zinc-500 hover:text-zinc-700">
+        <Link href="/" className="text-zinc-500 hover:text-zinc-700 transition-colors">
           <ChevronLeft className="w-4 h-4" />
         </Link>
-        <span className="text-zinc-400">/</span>
-        <span className="font-medium text-zinc-900">Market</span>
+        <span className="text-zinc-300">/</span>
+        <span className="font-semibold text-zinc-900">Market Intelligence</span>
       </div>
 
       {/* Center: Market status */}
-      <div className="flex items-center gap-2 text-sm">
-        <div className="w-2 h-2 bg-emerald-500 rounded-full animate-pulse" />
-        <span className="text-zinc-600">Market Open</span>
+      <div className="flex items-center gap-3 text-sm">
+        <div className="flex items-center gap-2 px-3 py-1 bg-emerald-50 rounded-full border border-emerald-200">
+          <div className="w-2 h-2 bg-emerald-500 rounded-full animate-pulse" />
+          <span className="text-emerald-700 font-medium">Market Open</span>
+        </div>
         <span className="text-zinc-400">•</span>
-        <span className="text-zinc-500 tabular-nums min-w-[60px]">
+        <span className="text-zinc-600 font-mono text-xs min-w-[50px]">
           {mounted ? currentTime : "—:—"}
         </span>
       </div>
 
       {/* Right: actions */}
-      <div className="flex items-center gap-3">
+      <div className="flex items-center gap-2">
         <button
           onClick={handleRefresh}
-          className="p-2 hover:bg-zinc-100 rounded-lg transition-colors"
+          className="p-2 hover:bg-zinc-100 rounded-lg transition-colors duration-200"
+          title="Refresh data"
         >
           <RefreshCw className={cn("w-4 h-4 text-zinc-600", refreshing && "animate-spin")} />
         </button>
-        <button className="p-2 hover:bg-zinc-100 rounded-lg transition-colors relative">
+        <button className="p-2 hover:bg-zinc-100 rounded-lg transition-colors duration-200 relative" title="Notifications">
           <Bell className="w-4 h-4 text-zinc-600" />
-          <span className="absolute top-1 right-1 w-2 h-2 bg-red-500 rounded-full" />
+          <span className="absolute top-1.5 right-1.5 w-2 h-2 bg-red-500 rounded-full animate-pulse" />
         </button>
-        <button className="p-2 hover:bg-zinc-100 rounded-lg transition-colors">
+        <button className="p-2 hover:bg-zinc-100 rounded-lg transition-colors duration-200" title="Market settings">
           <Settings className="w-4 h-4 text-zinc-600" />
         </button>
       </div>
@@ -170,77 +218,87 @@ function TopBar() {
 
 export default function MarketPage() {
   return (
-    <div className="flex min-h-screen bg-[#F4EFE6]">
+    <div className="flex h-screen bg-zinc-50 overflow-hidden">
       {/* Sidebar */}
       <Sidebar />
 
       {/* Main content area */}
-      <div className="flex-1 flex flex-col min-w-0">
+      <div className="flex-1 flex flex-col ml-72 min-w-0">
         {/* Ticker ribbon at very top */}
         <TickerRibbon />
 
         {/* Top bar */}
         <TopBar />
 
-        {/* Main content */}
-        <main className="flex-1 p-6 overflow-auto">
-          <div className="max-w-7xl mx-auto space-y-8">
-            {/* Hero stats */}
-            <section>
-              <MarketHero />
-            </section>
+        {/* Main content - Scrollable with proper bounding */}
+        <main className="flex-1 overflow-y-auto overflow-x-hidden">
+          <div className="h-full flex flex-col">
+            {/* Content container with max-width bounding */}
+            <div className="flex-1 px-8 py-8">
+              <div className="max-w-[1600px] mx-auto space-y-8">
+                {/* Hero stats */}
+                <section className="animate-in fade-in slide-in-from-top-2 duration-500">
+                  <MarketHero />
+                </section>
 
-            {/* Category sectors */}
-            <section>
-              <CategorySectors />
-            </section>
+                {/* Category sectors */}
+                <section className="animate-in fade-in slide-in-from-top-2 duration-500 delay-100">
+                  <CategorySectors />
+                </section>
 
-            {/* Price movers */}
-            <section>
-              <div className="flex items-center justify-between mb-4">
-                <div>
-                  <h2 className="text-lg font-bold text-zinc-900">Price Movers</h2>
-                  <p className="text-xs text-zinc-500">Biggest price changes this week</p>
+                {/* Price movers */}
+                <section className="animate-in fade-in slide-in-from-top-2 duration-500 delay-200">
+                  <div className="mb-4">
+                    <h2 className="text-xl font-bold text-zinc-900">Price Movers</h2>
+                    <p className="text-sm text-zinc-500">Biggest price changes this week</p>
+                  </div>
+                  <PriceMovers />
+                </section>
+
+                {/* Two-column: Top Products + Activity Feed */}
+                <section className="animate-in fade-in slide-in-from-top-2 duration-500 delay-300">
+                  <div className="grid grid-cols-1 xl:grid-cols-3 gap-6">
+                    <div className="xl:col-span-2">
+                      <TopProductsTable />
+                    </div>
+                    <div className="xl:col-span-1">
+                      <ActivityFeed />
+                    </div>
+                  </div>
+                </section>
+
+                {/* Footer spacing */}
+                <div className="h-8" />
+              </div>
+            </div>
+
+            {/* Footer - Sticky to bottom */}
+            <footer className="border-t border-zinc-200 bg-white px-8 py-4 flex-shrink-0 mt-auto">
+              <div className="max-w-[1600px] mx-auto flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4 text-xs text-zinc-500">
+                <div className="flex flex-wrap items-center gap-4">
+                  <span className="font-medium text-zinc-700">© 2026 OpenAisle</span>
+                  <span className="text-zinc-300">•</span>
+                  <div className="flex items-center gap-4">
+                    <Link href="/" className="hover:text-zinc-700 transition-colors">
+                      About
+                    </Link>
+                    <Link href="/" className="hover:text-zinc-700 transition-colors">
+                      Privacy
+                    </Link>
+                    <Link href="/" className="hover:text-zinc-700 transition-colors">
+                      Terms
+                    </Link>
+                  </div>
+                </div>
+                <div className="flex items-center gap-2 whitespace-nowrap">
+                  <span>Live data</span>
+                  <span>•</span>
+                  <span className="font-mono text-zinc-400">v0.1.0-beta</span>
                 </div>
               </div>
-              <PriceMovers />
-            </section>
-
-            {/* Two-column: Top Products + Activity Feed */}
-            <section className="grid grid-cols-1 lg:grid-cols-3 gap-6">
-              <div className="lg:col-span-2">
-                <TopProductsTable />
-              </div>
-              <div className="lg:col-span-1">
-                <ActivityFeed />
-              </div>
-            </section>
+            </footer>
           </div>
         </main>
-
-        {/* Footer */}
-        <footer className="border-t border-zinc-200 bg-white px-6 py-4">
-          <div className="max-w-7xl mx-auto flex items-center justify-between text-xs text-zinc-500">
-            <div className="flex items-center gap-4">
-              <span>© 2026 OpenAisle</span>
-              <span>•</span>
-              <Link href="/about" className="hover:text-zinc-700">
-                About
-              </Link>
-              <Link href="/privacy" className="hover:text-zinc-700">
-                Privacy
-              </Link>
-              <Link href="/terms" className="hover:text-zinc-700">
-                Terms
-              </Link>
-            </div>
-            <div className="flex items-center gap-2">
-              <span>Data updated continuously</span>
-              <span>•</span>
-              <span className="font-mono">v0.1.0-beta</span>
-            </div>
-          </div>
-        </footer>
       </div>
     </div>
   );

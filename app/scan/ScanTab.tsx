@@ -32,10 +32,11 @@ import {
   type InferredPriceData,
 } from "@/lib/priceBasisInference";
 
-import { RotateCcw, Flashlight, FlashlightOff, Camera, X, Loader2, Keyboard } from "lucide-react";
+import { RotateCcw, Flashlight, FlashlightOff, Camera, X, Loader2, Keyboard, Receipt, Scan } from "lucide-react";
 
 import { StoreMapSelect, type StoreOption } from "@/components/scan/StoreMapSelect";
 import { ManualProductEntry } from "@/components/scan/ManualProductEntry";
+import { ReceiptScanMode } from "@/components/scan/ReceiptScanMode";
 
 // New utilities
 import { 
@@ -190,8 +191,8 @@ export default function ScanTab() {
     reset: resetProductLookup,
   } = useProductLookup();
 
-  // Local UI state
-  const [selectedStoreId, setSelectedStoreId] = useState<string | null>(currentStoreId ?? null);
+  // Local UI state - initialize to null for consistent SSR/client hydration
+  const [selectedStoreId, setSelectedStoreId] = useState<string | null>(null);
   const [isStoreBrand, setIsStoreBrand] = useState(false);
   const [isSaving, setIsSaving] = useState(false);
   
@@ -204,10 +205,31 @@ export default function ScanTab() {
   const [editedPriceCents, setEditedPriceCents] = useState<number | null>(null);
   const [editedPriceBasis, setEditedPriceBasis] = useState<PriceBasis | null>(null);
 
+  // Scan mode selection (barcode vs receipt)
+  const [scanMode, setScanMode] = useState<'barcode' | 'receipt' | null>(null);
+  const [isMounted, setIsMounted] = useState(false);
+
+  // State machine for scan workflow - MUST be defined before effects that use it
+  const [state, dispatch] = useReducer(scanReducer, initialState);
+
   // Keep selected store synced when local store changes
   useEffect(() => {
     if (currentStoreId && !selectedStoreId) setSelectedStoreId(currentStoreId);
   }, [currentStoreId, selectedStoreId]);
+
+  // Initialize mounted state to fix hydration
+  useEffect(() => {
+    setIsMounted(true);
+  }, []);
+
+  // Auto-start barcode mode when store is selected
+  useEffect(() => {
+    if (isMounted && selectedStoreId && scanMode === null && state.phase === "storeSelect") {
+      setScanMode('barcode');
+      dispatch({ type: "SELECT_STORE" });
+      void ensureBarcodeScannerRunning();
+    }
+  }, [isMounted, selectedStoreId, scanMode, state.phase]);
 
   useEffect(() => {
     ensureSeeded?.({}).catch(() => {});
@@ -247,8 +269,6 @@ export default function ScanTab() {
       }
     };
   }, [activeTab, addToast]);
-
-  const [state, dispatch] = useReducer(scanReducer, initialState);
 
   const videoRef = useRef<HTMLVideoElement | null>(null);
   const trainingCanvasRef = useRef<HTMLCanvasElement | null>(null); // For capturing training images
@@ -668,9 +688,14 @@ export default function ScanTab() {
   const handleSelectStore = (storeId: string) => {
     setSelectedStoreId(storeId);
     setCurrent(storeId);
-    dispatch({ type: "SELECT_STORE" });
-    // Start camera after store is selected
-    void ensureBarcodeScannerRunning();
+  };
+
+  const toggleScanMode = () => {
+    if (scanMode === 'barcode') {
+      setScanMode('receipt');
+    } else if (scanMode === 'receipt') {
+      setScanMode('barcode');
+    }
   };
 
   const endTrip = () => {
@@ -1164,11 +1189,24 @@ export default function ScanTab() {
   return (
     <>
       {/* Store Selection Screen - Map-first view with bottom sheet */}
-      {state.phase === "storeSelect" && (
+      {state.phase === "storeSelect" && !selectedStoreId && (
         <StoreMapSelect
           stores={storeOptions}
           lastStoreId={currentStoreId}
           onSelectStore={handleSelectStore}
+        />
+      )}
+
+      {/* Receipt Scan Mode */}
+      {scanMode === 'receipt' && selectedStoreId && currentStore && (
+        <ReceiptScanMode
+          storeId={selectedStoreId}
+          storeName={currentStore.name}
+          onBack={() => setScanMode('barcode')}
+          onReceiptProcessed={(data) => {
+            console.log('Receipt processed:', data);
+            // TODO: Handle receipt data and populate products
+          }}
         />
       )}
 
@@ -1256,8 +1294,8 @@ export default function ScanTab() {
         </div>
       )}
 
-      {/* Camera View - shown during active scanning (not during manual entry) */}
-      {state.phase !== "storeSelect" && state.phase !== "productNotFound" && (
+      {/* Camera View - shown during active barcode scanning (not during manual entry or receipt mode) */}
+      {state.phase !== "storeSelect" && state.phase !== "productNotFound" && scanMode === 'barcode' && (
         <main className="h-screen w-screen overflow-hidden bg-black text-white relative">
           {/* Fullscreen camera */}
           <video ref={videoRef} className="absolute inset-0 w-full h-full object-cover bg-black" autoPlay muted playsInline />
@@ -1314,6 +1352,23 @@ export default function ScanTab() {
                 <div className="px-3 py-1.5 rounded-lg bg-black/70 backdrop-blur-sm text-xs font-mono">
                   {liveBarcode}
                 </div>
+              )}
+
+              {/* Scan mode switcher button - toggle between barcode and receipt */}
+              {selectedStoreId && state.phase !== "storeSelect" && (
+                <button
+                  type="button"
+                  onClick={toggleScanMode}
+                  className="p-2 rounded-xl bg-black/50 backdrop-blur-sm border border-white/20 hover:bg-white/10 transition-colors"
+                  aria-label={`Switch to ${scanMode === 'barcode' ? 'receipt' : 'barcode'} scan mode`}
+                  title={`Switch to ${scanMode === 'barcode' ? 'receipt' : 'barcode'} scanning`}
+                >
+                  {scanMode === 'barcode' ? (
+                    <Receipt className="size-5 text-white/70" />
+                  ) : (
+                    <Scan className="size-5 text-white/70" />
+                  )}
+                </button>
               )}
 
               {/* Manual barcode entry button - subtle icon */}
