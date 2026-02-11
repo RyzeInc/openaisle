@@ -32,11 +32,25 @@ import {
   type InferredPriceData,
 } from "@/lib/priceBasisInference";
 
-import { RotateCcw, Flashlight, FlashlightOff, Camera, X, Loader2, Keyboard, Receipt, Scan } from "lucide-react";
+import { RotateCcw, Flashlight, FlashlightOff, Camera, X, Loader2, Keyboard, Receipt, ScanBarcode, ImagePlus, Scan, Check } from "lucide-react";
 
 import { StoreMapSelect, type StoreOption } from "@/components/scan/StoreMapSelect";
 import { ManualProductEntry } from "@/components/scan/ManualProductEntry";
-import { ReceiptScanMode } from "@/components/scan/ReceiptScanMode";
+
+// Receipt scanning
+import { DocumentDetector, type DocumentBounds, type DetectionResult } from "@/lib/receipt/documentDetection";
+import { ReceiptProcessing } from "@/components/scan/ReceiptProcessing";
+import { ReceiptItemsGrid } from "@/components/scan/ReceiptItemsGrid";
+import { ReceiptItemReview } from "@/components/scan/ReceiptItemReview";
+import {
+  processReceipt,
+  searchProductsForItem,
+  extractTrainingData,
+  type ParsedReceipt,
+  type ReceiptItem,
+  type ProcessingStep,
+  type ProductSearchResult,
+} from "@/lib/receipt";
 
 // New utilities
 import { 
@@ -76,7 +90,18 @@ const IS_DEV = process.env.NODE_ENV === "development";
 // which provides distinct sounds for barcode lock, price lock, and save success
 
 // ---------- State machine types ----------
-type ScanPhase = "storeSelect" | "scanningBarcode" | "lookingUpProduct" | "productNotFound" | "scanningPrice" | "confirm";
+type ScanPhase = 
+  | "storeSelect" 
+  | "scanningBarcode" 
+  | "lookingUpProduct" 
+  | "productNotFound" 
+  | "scanningPrice" 
+  | "confirm"
+  // Receipt scanning phases
+  | "scanningReceipt"
+  | "processingReceipt"
+  | "reviewingReceipt"
+  | "reviewingReceiptItem";
 
 interface ScanState {
   phase: ScanPhase;
@@ -87,6 +112,14 @@ interface ScanState {
   // Product lookup result
   product?: LookedUpProduct;
   productLookupError?: string;
+  // Receipt scanning state
+  receiptImage?: string;
+  parsedReceipt?: ParsedReceipt;
+  receiptProcessingStep?: ProcessingStep;
+  receiptProcessingProgress?: number;
+  currentReceiptItemIndex?: number;
+  reviewedReceiptItems?: Set<string>;
+  receiptSearchResults?: ProductSearchResult[];
 }
 
 type ScanEvent =
@@ -99,7 +132,17 @@ type ScanEvent =
   | { type: "PRICE_LOCKED"; rawText: string; inferred: InferredPriceData }
   | { type: "RESET" }
   | { type: "BACK" }
-  | { type: "END_TRIP" };
+  | { type: "END_TRIP" }
+  // Receipt events
+  | { type: "SWITCH_TO_RECEIPT" }
+  | { type: "SWITCH_TO_BARCODE" }
+  | { type: "RECEIPT_CAPTURED"; image: string }
+  | { type: "RECEIPT_PROCESSING_UPDATE"; step: ProcessingStep; progress: number }
+  | { type: "RECEIPT_PARSED"; receipt: ParsedReceipt }
+  | { type: "RECEIPT_ITEM_SELECT"; index: number }
+  | { type: "RECEIPT_ITEM_REVIEWED"; itemId: string }
+  | { type: "RECEIPT_ITEM_UPDATE"; itemId: string; updates: Partial<ReceiptItem> }
+  | { type: "RECEIPT_COMPLETE" };
 
 const initialState: ScanState = {
   phase: "storeSelect",
@@ -109,7 +152,25 @@ const initialState: ScanState = {
   inferredPrice: undefined,
   product: undefined,
   productLookupError: undefined,
+  receiptImage: undefined,
+  parsedReceipt: undefined,
+  receiptProcessingStep: undefined,
+  receiptProcessingProgress: undefined,
+  currentReceiptItemIndex: undefined,
+  reviewedReceiptItems: undefined,
+  receiptSearchResults: undefined,
 };
+
+// Helper to clear receipt state
+const clearReceiptState = (state: ScanState): Partial<ScanState> => ({
+  receiptImage: undefined,
+  parsedReceipt: undefined,
+  receiptProcessingStep: undefined,
+  receiptProcessingProgress: undefined,
+  currentReceiptItemIndex: undefined,
+  reviewedReceiptItems: undefined,
+  receiptSearchResults: undefined,
+});
 
 function scanReducer(state: ScanState, event: ScanEvent): ScanState {
   switch (event.type) {
@@ -160,7 +221,55 @@ function scanReducer(state: ScanState, event: ScanEvent): ScanState {
       return state;
 
     case "END_TRIP":
-      return { phase: "storeSelect", barcode: undefined, normalizedBarcode: undefined, rawPriceText: undefined, inferredPrice: undefined, product: undefined };
+      return { phase: "storeSelect", barcode: undefined, normalizedBarcode: undefined, rawPriceText: undefined, inferredPrice: undefined, product: undefined, ...clearReceiptState(state) };
+
+    // Receipt scanning events
+    case "SWITCH_TO_RECEIPT":
+      if (state.phase !== "scanningBarcode") return state;
+      return { ...state, phase: "scanningReceipt", ...clearReceiptState(state) };
+
+    case "SWITCH_TO_BARCODE":
+      if (state.phase !== "scanningReceipt") return state;
+      return { ...state, phase: "scanningBarcode", ...clearReceiptState(state) };
+
+    case "RECEIPT_CAPTURED":
+      if (state.phase !== "scanningReceipt") return state;
+      return { ...state, phase: "processingReceipt", receiptImage: event.image };
+
+    case "RECEIPT_PROCESSING_UPDATE":
+      if (state.phase !== "processingReceipt") return state;
+      return { ...state, receiptProcessingStep: event.step, receiptProcessingProgress: event.progress };
+
+    case "RECEIPT_PARSED":
+      if (state.phase !== "processingReceipt") return state;
+      return { 
+        ...state, 
+        phase: "reviewingReceipt", 
+        parsedReceipt: event.receipt,
+        reviewedReceiptItems: new Set(),
+        currentReceiptItemIndex: 0,
+      };
+
+    case "RECEIPT_ITEM_SELECT":
+      // index -1 means close item detail view (go back to review grid)
+      if (event.index === -1) {
+        return state.phase === "reviewingReceiptItem" 
+          ? { ...state, phase: "reviewingReceipt", currentReceiptItemIndex: undefined }
+          : state;
+      }
+      if (state.phase !== "reviewingReceipt") return state;
+      return { ...state, phase: "reviewingReceiptItem", currentReceiptItemIndex: event.index };
+
+    case "RECEIPT_ITEM_REVIEWED":
+      const newReviewed = new Set(state.reviewedReceiptItems);
+      newReviewed.add(event.itemId);
+      if (state.phase === "reviewingReceiptItem") {
+        return { ...state, phase: "reviewingReceipt", reviewedReceiptItems: newReviewed };
+      }
+      return { ...state, reviewedReceiptItems: newReviewed };
+
+    case "RECEIPT_COMPLETE":
+      return { ...state, phase: "scanningBarcode", ...clearReceiptState(state) };
 
     default:
       return state;
@@ -181,6 +290,8 @@ export default function ScanTab() {
   // Convex calls
   const ensureSeeded = useMutation(api.stores.ensureSeeded);
   const confirmShelfScan = useMutation(api.scans.confirmShelfScan);
+  const confirmReceiptScan = useMutation(api.scans.confirmReceiptScan);
+  const addReceiptTrainingData = useMutation(api.trainingQueries.addReceiptTrainingData);
 
   // Fetch stores list (only visible locations for PWA)
   const storesList = useQuery(api.stores.listVisibleStoreLocations, {});
@@ -191,8 +302,8 @@ export default function ScanTab() {
     reset: resetProductLookup,
   } = useProductLookup();
 
-  // Local UI state - initialize to null for consistent SSR/client hydration
-  const [selectedStoreId, setSelectedStoreId] = useState<string | null>(null);
+  // Local UI state
+  const [selectedStoreId, setSelectedStoreId] = useState<string | null>(currentStoreId ?? null);
   const [isStoreBrand, setIsStoreBrand] = useState(false);
   const [isSaving, setIsSaving] = useState(false);
   
@@ -201,35 +312,26 @@ export default function ScanTab() {
   const [manualBarcodeInput, setManualBarcodeInput] = useState("");
   const [manualBarcodeError, setManualBarcodeError] = useState<string | null>(null);
 
+  // Receipt document detection state
+  const [receiptAutoMode, setReceiptAutoMode] = useState(true);
+  const [receiptDetection, setReceiptDetection] = useState<DetectionResult | null>(null);
+  const [isReceiptCapturing, setIsReceiptCapturing] = useState(false);
+  const [capturedReceiptImage, setCapturedReceiptImage] = useState<string | null>(null);
+  const [receiptRotation, setReceiptRotation] = useState(0);
+  const [isReceiptSearching, setIsReceiptSearching] = useState(false);
+  const [receiptSearchResults, setReceiptSearchResults] = useState<ProductSearchResult[]>([]);
+  const documentDetectorRef = useRef<DocumentDetector | null>(null);
+  const receiptOverlayCanvasRef = useRef<HTMLCanvasElement>(null);
+  const receiptDetectionFrameRef = useRef<number>(0);
+
   // Price editing state (for UpdatePriceSheet callbacks)
   const [editedPriceCents, setEditedPriceCents] = useState<number | null>(null);
   const [editedPriceBasis, setEditedPriceBasis] = useState<PriceBasis | null>(null);
-
-  // Scan mode selection (barcode vs receipt)
-  const [scanMode, setScanMode] = useState<'barcode' | 'receipt' | null>(null);
-  const [isMounted, setIsMounted] = useState(false);
-
-  // State machine for scan workflow - MUST be defined before effects that use it
-  const [state, dispatch] = useReducer(scanReducer, initialState);
 
   // Keep selected store synced when local store changes
   useEffect(() => {
     if (currentStoreId && !selectedStoreId) setSelectedStoreId(currentStoreId);
   }, [currentStoreId, selectedStoreId]);
-
-  // Initialize mounted state to fix hydration
-  useEffect(() => {
-    setIsMounted(true);
-  }, []);
-
-  // Auto-start barcode mode when store is selected
-  useEffect(() => {
-    if (isMounted && selectedStoreId && scanMode === null && state.phase === "storeSelect") {
-      setScanMode('barcode');
-      dispatch({ type: "SELECT_STORE" });
-      void ensureBarcodeScannerRunning();
-    }
-  }, [isMounted, selectedStoreId, scanMode, state.phase]);
 
   useEffect(() => {
     ensureSeeded?.({}).catch(() => {});
@@ -269,6 +371,8 @@ export default function ScanTab() {
       }
     };
   }, [activeTab, addToast]);
+
+  const [state, dispatch] = useReducer(scanReducer, initialState);
 
   const videoRef = useRef<HTMLVideoElement | null>(null);
   const trainingCanvasRef = useRef<HTMLCanvasElement | null>(null); // For capturing training images
@@ -563,6 +667,343 @@ export default function ScanTab() {
     }
   };
 
+  // ---------- Receipt document detection ----------
+  // Initialize document detector
+  useEffect(() => {
+    documentDetectorRef.current = new DocumentDetector();
+    return () => {
+      documentDetectorRef.current = null;
+      if (receiptDetectionFrameRef.current) {
+        cancelAnimationFrame(receiptDetectionFrameRef.current);
+      }
+    };
+  }, []);
+
+  // Draw document bounds overlay on canvas
+  const drawReceiptBoundsOverlay = useCallback((bounds: DocumentBounds | null, stabilityProgress: number) => {
+    const canvas = receiptOverlayCanvasRef.current;
+    const video = videoRef.current;
+    if (!canvas || !video) return;
+
+    const ctx = canvas.getContext("2d");
+    if (!ctx) return;
+
+    // Match canvas to video display size
+    const rect = video.getBoundingClientRect();
+    canvas.width = rect.width;
+    canvas.height = rect.height;
+
+    // Clear
+    ctx.clearRect(0, 0, canvas.width, canvas.height);
+
+    if (!bounds) return;
+
+    // Scale bounds to display size
+    const scaleX = rect.width / video.videoWidth;
+    const scaleY = rect.height / video.videoHeight;
+
+    const scaledBounds = {
+      topLeft: { x: bounds.topLeft.x * scaleX, y: bounds.topLeft.y * scaleY },
+      topRight: { x: bounds.topRight.x * scaleX, y: bounds.topRight.y * scaleY },
+      bottomRight: { x: bounds.bottomRight.x * scaleX, y: bounds.bottomRight.y * scaleY },
+      bottomLeft: { x: bounds.bottomLeft.x * scaleX, y: bounds.bottomLeft.y * scaleY },
+    };
+
+    // Draw semi-transparent overlay outside bounds
+    ctx.fillStyle = "rgba(0, 0, 0, 0.4)";
+    ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+    // Clear the document area (cut out)
+    ctx.globalCompositeOperation = "destination-out";
+    ctx.beginPath();
+    ctx.moveTo(scaledBounds.topLeft.x, scaledBounds.topLeft.y);
+    ctx.lineTo(scaledBounds.topRight.x, scaledBounds.topRight.y);
+    ctx.lineTo(scaledBounds.bottomRight.x, scaledBounds.bottomRight.y);
+    ctx.lineTo(scaledBounds.bottomLeft.x, scaledBounds.bottomLeft.y);
+    ctx.closePath();
+    ctx.fill();
+    ctx.globalCompositeOperation = "source-over";
+
+    // Draw bounds outline - white/green to match barcode scanner
+    const color = stabilityProgress >= 1
+      ? "rgba(74, 222, 128, 1)" // green-400 when stable
+      : `rgba(255, 255, 255, ${0.4 + stabilityProgress * 0.4})`; // White, brightening
+
+    ctx.strokeStyle = color;
+    ctx.lineWidth = 3;
+    ctx.lineCap = "round";
+    ctx.lineJoin = "round";
+
+    ctx.beginPath();
+    ctx.moveTo(scaledBounds.topLeft.x, scaledBounds.topLeft.y);
+    ctx.lineTo(scaledBounds.topRight.x, scaledBounds.topRight.y);
+    ctx.lineTo(scaledBounds.bottomRight.x, scaledBounds.bottomRight.y);
+    ctx.lineTo(scaledBounds.bottomLeft.x, scaledBounds.bottomLeft.y);
+    ctx.closePath();
+    ctx.stroke();
+
+    // Draw corner handles
+    const handleSize = 20;
+    ctx.fillStyle = color;
+    [scaledBounds.topLeft, scaledBounds.topRight, scaledBounds.bottomRight, scaledBounds.bottomLeft].forEach((corner) => {
+      ctx.beginPath();
+      ctx.arc(corner.x, corner.y, handleSize / 2, 0, Math.PI * 2);
+      ctx.fill();
+    });
+  }, []);
+
+  // Capture receipt with detected bounds
+  const captureReceiptWithBounds = useCallback((bounds: DocumentBounds | null) => {
+    if (!videoRef.current) {
+      setIsReceiptCapturing(false);
+      return;
+    }
+
+    const video = videoRef.current;
+    
+    // Create a canvas for capture
+    if (!trainingCanvasRef.current) {
+      trainingCanvasRef.current = document.createElement("canvas");
+    }
+    const canvas = trainingCanvasRef.current;
+    const ctx = canvas.getContext("2d");
+    if (!ctx) {
+      setIsReceiptCapturing(false);
+      return;
+    }
+
+    if (bounds) {
+      // Calculate bounding box of the quadrilateral
+      const minX = Math.min(bounds.topLeft.x, bounds.bottomLeft.x);
+      const maxX = Math.max(bounds.topRight.x, bounds.bottomRight.x);
+      const minY = Math.min(bounds.topLeft.y, bounds.topRight.y);
+      const maxY = Math.max(bounds.bottomLeft.y, bounds.bottomRight.y);
+
+      const width = maxX - minX;
+      const height = maxY - minY;
+      const pad = Math.min(width, height) * 0.02;
+
+      canvas.width = Math.round(width + pad * 2);
+      canvas.height = Math.round(height + pad * 2);
+
+      ctx.drawImage(
+        video,
+        Math.max(0, minX - pad),
+        Math.max(0, minY - pad),
+        width + pad * 2,
+        height + pad * 2,
+        0,
+        0,
+        canvas.width,
+        canvas.height
+      );
+    } else {
+      // Full frame capture
+      canvas.width = video.videoWidth;
+      canvas.height = video.videoHeight;
+      ctx.drawImage(video, 0, 0);
+    }
+
+    const dataUrl = canvas.toDataURL("image/jpeg", 0.92);
+    setCapturedReceiptImage(dataUrl);
+    setReceiptRotation(0);
+    setIsReceiptCapturing(false);
+
+    // Clear overlay
+    const overlayCanvas = receiptOverlayCanvasRef.current;
+    if (overlayCanvas) {
+      const overlayCtx = overlayCanvas.getContext("2d");
+      overlayCtx?.clearRect(0, 0, overlayCanvas.width, overlayCanvas.height);
+    }
+  }, []);
+
+  // Receipt detection loop - runs when in scanningReceipt phase
+  useEffect(() => {
+    if (state.phase !== "scanningReceipt" || !receiptAutoMode || capturedReceiptImage || isReceiptCapturing) {
+      if (receiptDetectionFrameRef.current) {
+        cancelAnimationFrame(receiptDetectionFrameRef.current);
+      }
+      // Clear overlay when not detecting
+      if (state.phase !== "scanningReceipt") {
+        const canvas = receiptOverlayCanvasRef.current;
+        if (canvas) {
+          const ctx = canvas.getContext("2d");
+          ctx?.clearRect(0, 0, canvas.width, canvas.height);
+        }
+      }
+      return;
+    }
+
+    const detectFrame = () => {
+      const video = videoRef.current;
+      const detector = documentDetectorRef.current;
+
+      if (!video || !detector || video.readyState < 2) {
+        receiptDetectionFrameRef.current = requestAnimationFrame(detectFrame);
+        return;
+      }
+
+      try {
+        const result = detector.detectDocument(video);
+        setReceiptDetection(result);
+
+        // Draw overlay
+        drawReceiptBoundsOverlay(result.bounds, detector.getStabilityProgress());
+
+        // Auto-capture when stable
+        if (result.isStable && !isReceiptCapturing) {
+          setIsReceiptCapturing(true);
+          // Small delay for visual feedback
+          setTimeout(() => {
+            captureReceiptWithBounds(result.bounds);
+          }, 200);
+        }
+      } catch (err) {
+        console.error("[ScanTab] Receipt detection error:", err);
+      }
+
+      receiptDetectionFrameRef.current = requestAnimationFrame(detectFrame);
+    };
+
+    receiptDetectionFrameRef.current = requestAnimationFrame(detectFrame);
+
+    return () => {
+      if (receiptDetectionFrameRef.current) {
+        cancelAnimationFrame(receiptDetectionFrameRef.current);
+      }
+    };
+  }, [state.phase, receiptAutoMode, capturedReceiptImage, isReceiptCapturing, drawReceiptBoundsOverlay, captureReceiptWithBounds]);
+
+  // Process captured receipt image
+  const processReceiptImage = useCallback(async (imageDataUrl: string) => {
+    if (!selectedStoreId) return;
+
+    dispatch({ type: "RECEIPT_CAPTURED", image: imageDataUrl });
+    setCapturedReceiptImage(null); // Clear preview
+
+    try {
+      const result = await processReceipt(
+        imageDataUrl,
+        {
+          chainName: currentStore?.chainName || "",
+          storeName: currentStore?.name || "Store",
+        },
+        (step: ProcessingStep, progress: number) => {
+          dispatch({ type: "RECEIPT_PROCESSING_UPDATE", step, progress });
+        }
+      );
+
+      if (result.items.length === 0) {
+        addToast({
+          type: "error",
+          title: "No items found",
+          message: "Could not extract items from receipt. Try again with better lighting.",
+        });
+        dispatch({ type: "SWITCH_TO_BARCODE" });
+        return;
+      }
+
+      dispatch({ type: "RECEIPT_PARSED", receipt: result });
+    } catch (err) {
+      console.error("[ScanTab] Receipt processing error:", err);
+      addToast({
+        type: "error",
+        title: "Processing failed",
+        message: err instanceof Error ? err.message : "Failed to process receipt",
+      });
+      dispatch({ type: "SWITCH_TO_BARCODE" });
+    }
+  }, [selectedStoreId, addToast]);
+
+  // Confirm receipt capture and start processing
+  const confirmReceiptCapture = useCallback(() => {
+    if (capturedReceiptImage) {
+      processReceiptImage(capturedReceiptImage);
+    }
+  }, [capturedReceiptImage, processReceiptImage]);
+
+  // Retake receipt photo
+  const retakeReceiptPhoto = useCallback(() => {
+    setCapturedReceiptImage(null);
+    setReceiptRotation(0);
+    setIsReceiptCapturing(false);
+    documentDetectorRef.current?.reset();
+  }, []);
+
+  // Rotate receipt image
+  const rotateReceiptImage = useCallback(() => {
+    if (!capturedReceiptImage || !trainingCanvasRef.current) return;
+
+    const newRotation = (receiptRotation + 90) % 360;
+    setReceiptRotation(newRotation);
+
+    const img = new window.Image();
+    img.onload = () => {
+      const canvas = trainingCanvasRef.current!;
+      const ctx = canvas.getContext("2d")!;
+
+      if (newRotation === 90 || newRotation === 270) {
+        canvas.width = img.height;
+        canvas.height = img.width;
+      } else {
+        canvas.width = img.width;
+        canvas.height = img.height;
+      }
+
+      ctx.save();
+      ctx.translate(canvas.width / 2, canvas.height / 2);
+      ctx.rotate((newRotation * Math.PI) / 180);
+      ctx.drawImage(img, -img.width / 2, -img.height / 2);
+      ctx.restore();
+
+      setCapturedReceiptImage(canvas.toDataURL("image/jpeg", 0.9));
+    };
+    img.src = capturedReceiptImage;
+  }, [capturedReceiptImage, receiptRotation]);
+
+  // Manual receipt capture (tap button)
+  const manualReceiptCapture = useCallback(() => {
+    if (receiptDetection?.bounds) {
+      captureReceiptWithBounds(receiptDetection.bounds);
+    } else {
+      captureReceiptWithBounds(null);
+    }
+  }, [receiptDetection, captureReceiptWithBounds]);
+
+  // Handle gallery selection for receipt
+  const handleReceiptGallerySelect = useCallback((e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+
+    const reader = new FileReader();
+    reader.onload = (event) => {
+      const dataUrl = event.target?.result as string;
+      setCapturedReceiptImage(dataUrl);
+      setReceiptRotation(0);
+    };
+    reader.readAsDataURL(file);
+  }, []);
+
+  // Search products for receipt item
+  const handleReceiptProductSearch = useCallback(async (query: string) => {
+    setIsReceiptSearching(true);
+    setReceiptSearchResults([]);
+    
+    try {
+      const results = await searchProductsForItem(query);
+      setReceiptSearchResults(results);
+    } catch (error) {
+      console.error("[ScanTab] Receipt product search error:", error);
+      addToast({
+        type: "error",
+        title: "Search failed",
+        message: "Failed to search products",
+      });
+    } finally {
+      setIsReceiptSearching(false);
+    }
+  }, [addToast]);
+
   // ---------- Start / resume barcode scanning ----------
   const ensureBarcodeScannerRunning = useCallback(
     async () => {
@@ -688,14 +1129,9 @@ export default function ScanTab() {
   const handleSelectStore = (storeId: string) => {
     setSelectedStoreId(storeId);
     setCurrent(storeId);
-  };
-
-  const toggleScanMode = () => {
-    if (scanMode === 'barcode') {
-      setScanMode('receipt');
-    } else if (scanMode === 'receipt') {
-      setScanMode('barcode');
-    }
+    dispatch({ type: "SELECT_STORE" });
+    // Start camera after store is selected
+    void ensureBarcodeScannerRunning();
   };
 
   const endTrip = () => {
@@ -1147,22 +1583,43 @@ export default function ScanTab() {
         return "Now scan the price on the shelf tag.";
       case "confirm":
         return "Review and save the price.";
+      // Receipt phases
+      case "scanningReceipt":
+        if (capturedReceiptImage) return "Review your capture";
+        if (isReceiptCapturing) return "Capturing...";
+        if (!receiptAutoMode) return "Position receipt and tap to capture";
+        if (receiptDetection?.detected) {
+          if (receiptDetection.isStable) return "Hold steady...";
+          const progress = Math.round((documentDetectorRef.current?.getStabilityProgress() || 0) * 100);
+          return `Document detected • ${progress}%`;
+        }
+        return "Position receipt in frame";
+      case "processingReceipt":
+        return `Processing receipt...`;
+      case "reviewingReceipt":
+        return "Review extracted items";
+      case "reviewingReceiptItem":
+        return "Match product";
       default:
         return "";
     }
-  }, [state.phase, useCaptureButton, isCapturing]);
+  }, [state.phase, useCaptureButton, isCapturing, capturedReceiptImage, isReceiptCapturing, receiptAutoMode, receiptDetection]);
 
   const frameLabel = useMemo(() => {
     if (state.phase === "scanningBarcode") return "Barcode";
     if (state.phase === "lookingUpProduct") return "Looking up...";
+    if (state.phase === "scanningReceipt") return receiptAutoMode ? "Receipt Scan • Auto" : "Receipt Scan";
+    if (state.phase === "processingReceipt") return "Processing";
+    if (state.phase === "reviewingReceipt" || state.phase === "reviewingReceiptItem") return "Receipt Items";
     return "Price on shelf tag";
-  }, [state.phase]);
+  }, [state.phase, receiptAutoMode]);
 
   const frameBorderClasses = useMemo(() => {
     if (state.phase === "scanningBarcode") return "border-green-400";
     if (state.phase === "lookingUpProduct") return "border-yellow-400";
     if (state.phase === "scanningPrice") return "border-blue-400";
     if (state.phase === "confirm") return "border-emerald-400";
+    if (state.phase === "scanningReceipt") return "border-green-400";
     return "border-white/20";
   }, [state.phase]);
 
@@ -1189,24 +1646,11 @@ export default function ScanTab() {
   return (
     <>
       {/* Store Selection Screen - Map-first view with bottom sheet */}
-      {state.phase === "storeSelect" && !selectedStoreId && (
+      {state.phase === "storeSelect" && (
         <StoreMapSelect
           stores={storeOptions}
           lastStoreId={currentStoreId}
           onSelectStore={handleSelectStore}
-        />
-      )}
-
-      {/* Receipt Scan Mode */}
-      {scanMode === 'receipt' && selectedStoreId && currentStore && (
-        <ReceiptScanMode
-          storeId={selectedStoreId}
-          storeName={currentStore.name}
-          onBack={() => setScanMode('barcode')}
-          onReceiptProcessed={(data) => {
-            console.log('Receipt processed:', data);
-            // TODO: Handle receipt data and populate products
-          }}
         />
       )}
 
@@ -1294,11 +1738,114 @@ export default function ScanTab() {
         </div>
       )}
 
-      {/* Camera View - shown during active barcode scanning (not during manual entry or receipt mode) */}
-      {state.phase !== "storeSelect" && state.phase !== "productNotFound" && scanMode === 'barcode' && (
+      {/* Camera View - shown during active scanning (not during manual entry) */}
+      {state.phase !== "storeSelect" && state.phase !== "productNotFound" && (
         <main className="h-screen w-screen overflow-hidden bg-black text-white relative">
           {/* Fullscreen camera */}
           <video ref={videoRef} className="absolute inset-0 w-full h-full object-cover bg-black" autoPlay muted playsInline />
+
+          {/* Receipt document detection overlay - renders bounds on top of camera */}
+          {state.phase === "scanningReceipt" && !capturedReceiptImage && (
+            <canvas
+              ref={receiptOverlayCanvasRef}
+              className="absolute inset-0 w-full h-full pointer-events-none"
+            />
+          )}
+
+          {/* Captured receipt image preview */}
+          {state.phase === "scanningReceipt" && capturedReceiptImage && (
+            <div className="absolute inset-0 flex items-center justify-center bg-black z-10">
+              <img
+                src={capturedReceiptImage}
+                alt="Captured receipt"
+                className="max-w-full max-h-full object-contain"
+              />
+            </div>
+          )}
+
+          {/* Receipt processing overlay */}
+          {state.phase === "processingReceipt" && state.receiptProcessingStep && (
+            <div className="absolute inset-0 z-20">
+              <ReceiptProcessing
+                step={state.receiptProcessingStep}
+                progress={state.receiptProcessingProgress || 0}
+                className="h-full"
+              />
+            </div>
+          )}
+
+          {/* Receipt review overlay */}
+          {state.phase === "reviewingReceipt" && state.parsedReceipt && (
+            <div className="absolute inset-0 z-20 bg-white">
+              <ReceiptItemsGrid
+                items={state.parsedReceipt.items}
+                metadata={state.parsedReceipt.metadata}
+                currentReviewIndex={state.currentReceiptItemIndex || 0}
+                reviewedItems={state.reviewedReceiptItems || new Set()}
+                onSelectItem={(index: number) => dispatch({ type: "RECEIPT_ITEM_SELECT", index })}
+                onConfirmItem={(id: string) => {
+                  dispatch({ type: "RECEIPT_ITEM_REVIEWED", itemId: id });
+                }}
+                onSkipItem={(id: string) => {
+                  dispatch({ type: "RECEIPT_ITEM_REVIEWED", itemId: id });
+                }}
+                onConfirmAll={() => {
+                  // TODO: Implement confirm all
+                  addToast({ type: "info", title: "Coming soon", message: "Batch save feature coming soon" });
+                }}
+              />
+            </div>
+          )}
+
+          {/* Receipt item detail overlay */}
+          {state.phase === "reviewingReceiptItem" && state.parsedReceipt && state.currentReceiptItemIndex !== undefined && (
+            <div className="absolute inset-0 z-20 bg-white">
+              <ReceiptItemReview
+                item={state.parsedReceipt.items[state.currentReceiptItemIndex]}
+                onConfirm={() => {
+                  const item = state.parsedReceipt!.items[state.currentReceiptItemIndex!];
+                  dispatch({ type: "RECEIPT_ITEM_REVIEWED", itemId: item.id });
+                }}
+                onEdit={(data) => {
+                  const item = state.parsedReceipt!.items[state.currentReceiptItemIndex!];
+                  dispatch({ type: "RECEIPT_ITEM_UPDATE", itemId: item.id, updates: data });
+                }}
+                onSkip={() => {
+                  const item = state.parsedReceipt!.items[state.currentReceiptItemIndex!];
+                  dispatch({ type: "RECEIPT_ITEM_REVIEWED", itemId: item.id });
+                }}
+                onSearchProduct={handleReceiptProductSearch}
+                searchResults={receiptSearchResults}
+                isSearching={isReceiptSearching}
+                onSelectProduct={(product) => {
+                  const item = state.parsedReceipt!.items[state.currentReceiptItemIndex!];
+                  dispatch({
+                    type: "RECEIPT_ITEM_UPDATE",
+                    itemId: item.id,
+                    updates: {
+                      matchedProduct: {
+                        upc: product.upc,
+                        name: product.name,
+                        brand: product.brand || undefined,
+                        imageUrl: product.imageUrl || undefined,
+                        sizeText: product.sizeText || undefined,
+                      },
+                      matchConfidence: "high" as const,
+                      matchMethod: "user_selected" as const,
+                      userCorrected: true,
+                      correctedData: {
+                        ...item.correctedData,
+                        selectedProductUpc: product.upc,
+                        productName: product.name,
+                      },
+                    },
+                  });
+                  dispatch({ type: "RECEIPT_ITEM_REVIEWED", itemId: item.id });
+                }}
+                onClose={() => dispatch({ type: "RECEIPT_ITEM_SELECT", index: -1 })}
+              />
+            </div>
+          )}
 
           {/* Product lookup loading overlay */}
           {state.phase === "lookingUpProduct" && (
@@ -1327,7 +1874,7 @@ export default function ScanTab() {
               </button>
 
               <div className="flex gap-2">
-                {state.phase !== "scanningBarcode" && state.phase !== "lookingUpProduct" && (
+                {state.phase !== "scanningBarcode" && state.phase !== "lookingUpProduct" && state.phase !== "scanningReceipt" && state.phase !== "processingReceipt" && state.phase !== "reviewingReceipt" && state.phase !== "reviewingReceiptItem" && (
                   <button
                     type="button"
                     onClick={backToBarcode}
@@ -1354,20 +1901,83 @@ export default function ScanTab() {
                 </div>
               )}
 
-              {/* Scan mode switcher button - toggle between barcode and receipt */}
-              {selectedStoreId && state.phase !== "storeSelect" && (
+              {/* Receipt scan button - switches to receipt scanning mode */}
+              {state.phase === "scanningBarcode" && (
                 <button
                   type="button"
-                  onClick={toggleScanMode}
+                  onClick={() => dispatch({ type: "SWITCH_TO_RECEIPT" })}
                   className="p-2 rounded-xl bg-black/50 backdrop-blur-sm border border-white/20 hover:bg-white/10 transition-colors"
-                  aria-label={`Switch to ${scanMode === 'barcode' ? 'receipt' : 'barcode'} scan mode`}
-                  title={`Switch to ${scanMode === 'barcode' ? 'receipt' : 'barcode'} scanning`}
+                  aria-label="Scan receipt"
+                  title="Scan receipt for multiple prices"
                 >
-                  {scanMode === 'barcode' ? (
-                    <Receipt className="size-5 text-white/70" />
-                  ) : (
-                    <Scan className="size-5 text-white/70" />
-                  )}
+                  <Receipt className="size-5 text-white/70" />
+                </button>
+              )}
+
+              {/* Barcode scan button - switches back from receipt mode */}
+              {state.phase === "scanningReceipt" && (
+                <button
+                  type="button"
+                  onClick={() => dispatch({ type: "SWITCH_TO_BARCODE" })}
+                  className="p-2 rounded-xl bg-black/50 backdrop-blur-sm border border-white/20 hover:bg-white/10 transition-colors"
+                  aria-label="Scan barcode"
+                  title="Switch to barcode scanner"
+                >
+                  <ScanBarcode className="size-5 text-white/70" />
+                </button>
+              )}
+
+              {/* Receipt auto mode toggle */}
+              {state.phase === "scanningReceipt" && !capturedReceiptImage && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setReceiptAutoMode(!receiptAutoMode);
+                    documentDetectorRef.current?.reset();
+                  }}
+                  className={`p-2 rounded-xl backdrop-blur-sm border transition-colors ${
+                    receiptAutoMode
+                      ? "bg-green-500/20 border-green-400/50 hover:bg-green-500/30"
+                      : "bg-black/50 border-white/20 hover:bg-white/10"
+                  }`}
+                  aria-label={receiptAutoMode ? "Disable auto-capture" : "Enable auto-capture"}
+                  title={receiptAutoMode ? "Auto mode ON" : "Auto mode OFF"}
+                >
+                  <Scan className={`size-5 ${receiptAutoMode ? "text-green-400" : "text-white/70"}`} />
+                </button>
+              )}
+
+              {/* Receipt gallery button */}
+              {state.phase === "scanningReceipt" && !capturedReceiptImage && (
+                <>
+                  <input
+                    type="file"
+                    accept="image/*"
+                    capture="environment"
+                    onChange={handleReceiptGallerySelect}
+                    className="hidden"
+                    id="receipt-gallery-input"
+                  />
+                  <label
+                    htmlFor="receipt-gallery-input"
+                    className="p-2 rounded-xl bg-black/50 backdrop-blur-sm border border-white/20 hover:bg-white/10 transition-colors cursor-pointer"
+                    title="Select from gallery"
+                  >
+                    <ImagePlus className="size-5 text-white/70" />
+                  </label>
+                </>
+              )}
+
+              {/* Receipt rotate button (when image captured) */}
+              {state.phase === "scanningReceipt" && capturedReceiptImage && (
+                <button
+                  type="button"
+                  onClick={rotateReceiptImage}
+                  className="p-2 rounded-xl bg-black/50 backdrop-blur-sm border border-white/20 hover:bg-white/10 transition-colors"
+                  aria-label="Rotate image"
+                  title="Rotate image"
+                >
+                  <RotateCcw className="size-5 text-white/70" />
                 </button>
               )}
 
@@ -1407,51 +2017,117 @@ export default function ScanTab() {
         </p>
       </div>
 
-      {/* Central framing box - different sizes for barcode vs price */}
-      <div className="absolute inset-0 flex items-center justify-center pointer-events-none">
-        <div
-          className={`relative rounded-2xl border-2 transition-all duration-200 ${
-            state.phase === "scanningPrice" 
-              ? "w-[80%] max-w-[350px] h-28" // Taller for price (capture full tag)
-              : "w-3/4 max-w-xs h-32" // Taller for barcodes
-          } ${
-            barcodePing && state.phase === "scanningBarcode" ? "border-green-300 shadow-lg shadow-green-500/30" : frameBorderClasses
-          }`}
-        >
-          {/* Capture button - shown during price scanning in capture mode (Safari/iOS) */}
-          {state.phase === "scanningPrice" && useCaptureButton && (
+      {/* Central framing box - different sizes for barcode vs price (hidden during receipt scanning) */}
+      {state.phase !== "scanningReceipt" && state.phase !== "processingReceipt" && state.phase !== "reviewingReceipt" && state.phase !== "reviewingReceiptItem" && (
+        <div className="absolute inset-0 flex items-center justify-center pointer-events-none">
+          <div
+            className={`relative rounded-2xl border-2 transition-all duration-200 ${
+              state.phase === "scanningPrice" 
+                ? "w-[80%] max-w-[350px] h-28" // Taller for price (capture full tag)
+                : "w-3/4 max-w-xs h-32" // Taller for barcodes
+            } ${
+              barcodePing && state.phase === "scanningBarcode" ? "border-green-300 shadow-lg shadow-green-500/30" : frameBorderClasses
+            }`}
+          >
+            {/* Capture button - shown during price scanning in capture mode (Safari/iOS) */}
+            {state.phase === "scanningPrice" && useCaptureButton && (
+              <button
+                type="button"
+                onClick={handleCapturePrice}
+                disabled={isCapturing}
+                className={`absolute inset-0 m-auto w-16 h-16 rounded-full pointer-events-auto transition-all duration-200 flex items-center justify-center ${
+                  isCapturing 
+                    ? "bg-blue-500/80 scale-95" 
+                    : "bg-white/20 hover:bg-white/30 active:scale-95 active:bg-blue-500/60"
+                } backdrop-blur-sm border-2 border-white/50 shadow-lg`}
+                aria-label="Capture price"
+              >
+                {isCapturing ? (
+                  <Loader2 className="size-7 text-white animate-spin" />
+                ) : (
+                  <Camera className="size-7 text-white" />
+                )}
+              </button>
+            )}
+          </div>
+
+          {state.phase === "scanningBarcode" && barcodeBox && (
+            <div
+              className="absolute border-2 border-green-300/80 rounded-lg shadow-lg shadow-green-500/20"
+              style={{
+                left: `${barcodeBox.x * 100}%`,
+                top: `${barcodeBox.y * 100}%`,
+                width: `${barcodeBox.w * 100}%`,
+                height: `${barcodeBox.h * 100}%`,
+              }}
+            />
+          )}
+        </div>
+      )}
+
+      {/* Receipt framing guide - shown when no document detected and not showing captured image */}
+      {state.phase === "scanningReceipt" && !capturedReceiptImage && (!receiptAutoMode || !receiptDetection?.detected) && (
+        <div className="absolute inset-0 flex items-center justify-center pointer-events-none">
+          <div className="w-[80%] max-w-[320px] aspect-[3/4] relative rounded-2xl border-2 border-green-400" />
+        </div>
+      )}
+
+      {/* Receipt stability progress indicator */}
+      {state.phase === "scanningReceipt" && receiptAutoMode && receiptDetection?.detected && !receiptDetection.isStable && !capturedReceiptImage && (
+        <div className="absolute inset-x-0 bottom-36 flex justify-center pointer-events-none">
+          <div className="w-32 h-1.5 bg-white/20 rounded-full overflow-hidden">
+            <div 
+              className="h-full bg-green-400 transition-all duration-150 ease-out rounded-full"
+              style={{ width: `${(documentDetectorRef.current?.getStabilityProgress() || 0) * 100}%` }}
+            />
+          </div>
+        </div>
+      )}
+
+      {/* Receipt capture/review controls at bottom */}
+      {state.phase === "scanningReceipt" && (
+        <div className="absolute bottom-0 inset-x-0 p-6 pb-10 flex items-center justify-center pointer-events-auto z-10">
+          {capturedReceiptImage ? (
+            <div className="flex items-center gap-8">
+              <button
+                onClick={retakeReceiptPhoto}
+                className="flex flex-col items-center gap-2"
+              >
+                <div className="p-3 rounded-xl bg-black/50 backdrop-blur-sm border border-white/20 hover:bg-white/10 transition-colors">
+                  <RotateCcw className="size-6 text-white" />
+                </div>
+                <span className="text-xs text-white/70">Retake</span>
+              </button>
+              
+              <button
+                onClick={confirmReceiptCapture}
+                className="flex flex-col items-center gap-2"
+              >
+                <div className="p-5 rounded-full bg-white hover:bg-white/90 transition-colors shadow-lg active:scale-95">
+                  <Check className="size-8 text-black" />
+                </div>
+                <span className="text-xs text-white/70">Use Photo</span>
+              </button>
+            </div>
+          ) : (
             <button
-              type="button"
-              onClick={handleCapturePrice}
-              disabled={isCapturing}
-              className={`absolute inset-0 m-auto w-16 h-16 rounded-full pointer-events-auto transition-all duration-200 flex items-center justify-center ${
-                isCapturing 
-                  ? "bg-blue-500/80 scale-95" 
-                  : "bg-white/20 hover:bg-white/30 active:scale-95 active:bg-blue-500/60"
-              } backdrop-blur-sm border-2 border-white/50 shadow-lg`}
-              aria-label="Capture price"
+              onClick={manualReceiptCapture}
+              disabled={isReceiptCapturing}
+              className="group"
             >
-              {isCapturing ? (
-                <Loader2 className="size-7 text-white animate-spin" />
-              ) : (
-                <Camera className="size-7 text-white" />
-              )}
+              <div className={`size-20 rounded-full border-4 border-white flex items-center justify-center transition-all ${
+                isReceiptCapturing 
+                  ? "bg-green-500/30" 
+                  : "bg-white/10 group-hover:bg-white/20 group-active:scale-95"
+              }`}>
+                <div className={`size-14 rounded-full transition-colors ${
+                  isReceiptCapturing ? "bg-green-400" : "bg-white group-active:bg-white/80"
+                }`} />
+              </div>
             </button>
           )}
         </div>
-
-        {state.phase === "scanningBarcode" && barcodeBox && (
-          <div
-            className="absolute border-2 border-green-300/80 rounded-lg shadow-lg shadow-green-500/20"
-            style={{
-              left: `${barcodeBox.x * 100}%`,
-              top: `${barcodeBox.y * 100}%`,
-              width: `${barcodeBox.w * 100}%`,
-              height: `${barcodeBox.h * 100}%`,
-            }}
-          />
-        )}
-      </div>
+      )}
 
       {/* OCR Debug Display - DEV ONLY - shows raw model/LLM output during price scanning */}
       {IS_DEV && state.phase === "scanningPrice" && ocrDebugText && (
@@ -1547,6 +2223,8 @@ export default function ScanTab() {
           )}
         </main>
       )}
+
+
     </>
   );
 }

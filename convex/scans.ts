@@ -377,3 +377,127 @@ export const confirmShelfScan = mutation({
 });
 
 // Note: To save a price without adding to basket, call confirmShelfScan with addToBasket: false
+
+/**
+ * Confirm a receipt scan with multiple items
+ * Batch saves all validated receipt items as price observations
+ */
+export const confirmReceiptScan = mutation({
+  args: {
+    ownerKey: v.string(),
+    storeId: v.id("stores"),
+    items: v.array(v.object({
+      upc: v.string(),
+      productName: v.optional(v.string()),
+      priceCents: v.number(),
+      priceBasis: v.optional(v.string()),
+      quantity: v.optional(v.number()),
+      matchConfidence: v.optional(v.union(v.literal("high"), v.literal("medium"), v.literal("low"))),
+      matchMethod: v.optional(v.string()),
+    })),
+    receiptDate: v.optional(v.number()),
+    receiptImageUrl: v.optional(v.string()),
+    batchId: v.string(),
+  },
+  handler: async (ctx, args) => {
+    const now = Date.now();
+    const savedItems: Array<{ productId: Id<"products">; upc: string }> = [];
+    
+    for (const item of args.items) {
+      // 1) Upsert product
+      const existingProduct = await ctx.db
+        .query("products")
+        .withIndex("by_upc", (q) => q.eq("upc", item.upc))
+        .unique();
+      
+      const productId = existingProduct?._id ??
+        (await ctx.db.insert("products", {
+          upc: item.upc,
+          name: item.productName,
+          createdAt: now,
+          updatedAt: now,
+        }));
+      
+      const product = existingProduct ?? (await ctx.db.get(productId));
+      const name = product?.name || item.productName || `UPC ${item.upc}`;
+      const brand = product?.brand;
+      const sizeText = product?.sizeText;
+      const searchText = [name, brand, item.upc].filter(Boolean).join(" ");
+      
+      // 2) Record observation
+      await ctx.db.insert("priceObservations", {
+        ownerKey: args.ownerKey,
+        storeId: args.storeId,
+        productId,
+        catalogItemId: undefined,
+        priceCents: item.priceCents,
+        priceBasis: item.priceBasis || "each",
+        unitPriceCents: undefined,
+        unitBasis: undefined,
+        sizeMin: undefined,
+        sizeMax: undefined,
+        sizeUnit: undefined,
+        promotionText: undefined,
+        promotionEffectiveCents: undefined,
+        matchConfidence: item.matchConfidence,
+        matchMethod: item.matchMethod || "receipt_ocr",
+        evidencePhotoUrl: args.receiptImageUrl,
+        source: "receipt_scan",
+        observedAt: args.receiptDate || now,
+      });
+      
+      // 3) Update storeProducts snapshot
+      const existingStoreProduct = await ctx.db
+        .query("storeProducts")
+        .withIndex("by_store_product", (q) => 
+          q.eq("storeId", args.storeId).eq("productId", productId)
+        )
+        .unique();
+      
+      const storeProductData = {
+        storeId: args.storeId,
+        productId,
+        upc: item.upc,
+        name,
+        brand,
+        sizeText,
+        searchText,
+        isStoreBrand: false,
+        priceCents: item.priceCents,
+        priceBasis: item.priceBasis || "each",
+        unitPriceCents: undefined,
+        unitBasis: undefined,
+        sizeMin: undefined,
+        sizeMax: undefined,
+        sizeUnit: undefined,
+        promotionText: undefined,
+        promotionEffectiveCents: undefined,
+        matchConfidence: item.matchConfidence,
+        observedAt: args.receiptDate || now,
+        updatedAt: now,
+      };
+      
+      if (!existingStoreProduct) {
+        await ctx.db.insert("storeProducts", storeProductData);
+      } else {
+        await ctx.db.patch(existingStoreProduct._id, {
+          ...storeProductData,
+          storeId: undefined, // Don't update immutable fields
+          productId: undefined,
+          upc: undefined,
+        });
+      }
+      
+      savedItems.push({ productId, upc: item.upc });
+    }
+    
+    // 4) Track contribution
+    const isNewContribution = savedItems.length > 0;
+    if (isNewContribution) {
+      await recordPriceContribution(ctx, args.ownerKey, false, !!args.receiptImageUrl);
+    }
+    
+    return { ok: true, savedCount: savedItems.length, items: savedItems };
+  },
+});
+

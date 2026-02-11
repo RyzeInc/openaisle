@@ -347,13 +347,13 @@ const schema = defineSchema({
 
     // Match confidence
     matchConfidence: v.optional(v.union(v.literal("high"), v.literal("medium"), v.literal("low"))),
-    matchMethod: v.optional(v.string()), // "shelf_tag", "barcode", "manual"
+    matchMethod: v.optional(v.string()), // "shelf_tag", "barcode", "manual", "receipt_ocr"
 
     // Evidence
     evidencePhotoUrl: v.optional(v.string()),
     evidencePhotoStorageId: v.optional(v.id("_storage")), // Convex storage ref for photo
 
-    source: v.union(v.literal("scan"), v.literal("manual")),
+    source: v.union(v.literal("scan"), v.literal("manual"), v.literal("receipt_scan")),
     observedAt: v.number(),
 
     // ── Gap 4 fix: Size snapshot at time of observation (shrinkflation detection) ──

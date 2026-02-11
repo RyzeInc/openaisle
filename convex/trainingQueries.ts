@@ -167,3 +167,116 @@ export const markScansAsUsed = mutation({
     return { marked: args.scanIds.length };
   },
 });
+
+/**
+ * Add receipt line item training data
+ * Records OCR text → product match mappings for ML improvement
+ */
+export const addReceiptTrainingData = mutation({
+  args: {
+    ownerKey: v.string(),
+    ocrText: v.string(),
+    lineText: v.string(),
+    storeChain: v.optional(v.string()),
+    productName: v.string(),
+    price: v.number(),
+    quantity: v.number(),
+    matchedUpc: v.optional(v.string()),
+    wasUserCorrected: v.boolean(),
+    originalConfidence: v.union(v.literal("high"), v.literal("medium"), v.literal("low")),
+  },
+  handler: async (ctx, args) => {
+    const now = Date.now();
+    
+    // Create a simple hash from lineText + price for deduplication
+    const contentKey = `${args.lineText}-${args.price}-${args.matchedUpc || ""}`;
+    const simpleHash = contentKey.split("").reduce((acc, char) => 
+      ((acc << 5) - acc + char.charCodeAt(0)) | 0, 0
+    ).toString(16);
+    
+    // Check for existing (crude dedup without Node crypto)
+    const existing = await ctx.db
+      .query("trainingScans")
+      .withIndex("by_imageHash", (q) => q.eq("imageHash", `receipt-line-${simpleHash}`))
+      .first();
+    
+    if (existing) {
+      // Already have this exact mapping
+      return { id: existing._id, cached: true };
+    }
+    
+    // Store as training scan with receipt-specific data
+    const id = await ctx.db.insert("trainingScans", {
+      // Use lineText as "image" for receipt line items
+      imageBase64: JSON.stringify({
+        type: "receipt_line_item",
+        ocrText: args.ocrText.substring(0, 500), // Truncate to save space
+        lineText: args.lineText,
+        storeChain: args.storeChain,
+        productName: args.productName,
+        price: args.price,
+        quantity: args.quantity,
+        matchedUpc: args.matchedUpc,
+      }),
+      imageHash: `receipt-line-${simpleHash}`,
+      detectedPrice: args.price * 100, // Convert to cents for consistency
+      detectedConfidence: args.originalConfidence === "high" ? 0.9 : args.originalConfidence === "medium" ? 0.6 : 0.3,
+      correctedPrice: args.wasUserCorrected ? args.price * 100 : undefined,
+      userCorrected: args.wasUserCorrected,
+      storeId: args.storeChain,
+      barcode: args.matchedUpc,
+      modelVersion: "llama-3.3-70b-versatile",
+      timestamp: now,
+      usedForTraining: false,
+      imageCategory: "receipt_line",
+    });
+    
+    return { id, cached: false };
+  },
+});
+
+/**
+ * Get receipt-specific training data for export
+ */
+export const exportReceiptTrainingData = query({
+  args: {},
+  handler: async (ctx) => {
+    const pending = await ctx.db
+      .query("trainingScans")
+      .withIndex("by_usedForTraining", (q) => q.eq("usedForTraining", false))
+      .collect();
+    
+    // Filter to receipt data only
+    const receiptData = pending.filter(s => 
+      s.imageCategory === "receipt" || s.imageCategory === "receipt_line"
+    );
+    
+    return {
+      timestamp: new Date().toISOString(),
+      totalSamples: receiptData.length,
+      samples: receiptData.map(scan => {
+        // Parse the JSON data stored in imageBase64
+        let parsedData = null;
+        try {
+          if (scan.imageBase64.startsWith("{")) {
+            parsedData = JSON.parse(scan.imageBase64);
+          }
+        } catch {
+          // Not JSON, might be actual base64 image
+        }
+        
+        return {
+          type: scan.imageCategory,
+          data: parsedData,
+          image_base64: parsedData ? null : scan.imageBase64,
+          store_id: scan.storeId,
+          barcode: scan.barcode,
+          model_version: scan.modelVersion,
+          was_correction: scan.userCorrected,
+          timestamp: scan.timestamp,
+        };
+      }),
+    };
+  },
+});
+
