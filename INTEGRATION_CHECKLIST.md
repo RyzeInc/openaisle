@@ -1,341 +1,534 @@
-# ⚡ Integration Checklist: Self-Improving ML System
+# Integration Checklist: Trust-First System
 
-## Files Created ✅
-
-### Convex Backend
-- [x] `convex/schema.ts` - Added `trainingScans` table
-- [x] `convex/training.ts` - New mutations and queries
-
-### API Endpoint
-- [x] `app/api/training/record-scan/route.ts` - HTTP endpoint for data collection
-
-### Frontend Library
-- [x] `lib/training/recordTrainingData.ts` - Integration utilities
-
-### Training Automation
-- [x] `ml-pipeline/train/monday_morning_finetune.py` - Weekly fine-tuning script
-
-### Documentation
-- [x] `MONDAY_MORNING.md` - Weekly routine guide
-- [x] `ZERO_COST_SELF_IMPROVING_SYSTEM.md` - Complete system overview
+**Status:** 5 subagent tasks completed, ~60% of integration remains  
+**Estimated time to fully integrated:** 6-8 hours (1 dev)  
+**Blocking items:** Export fixes, build/codegen, UI wiring
 
 ---
 
-## Integration Steps (Next)
+## ✅ COMPLETED (by subagents)
 
-### Step 1: Deploy Convex Schema
-```bash
-cd /home/kingdylan-dev/openaisle
-npx convex deploy
-```
-**What it does:** Creates `trainingScans` table in your Convex database
+### Backend Code Generated
+- ✅ `convex/priceConsensus.ts` — Consensus calculation logic
+- ✅ `convex/priceEvidence.ts` — Evidence photo upload/retrieval
+- ✅ `convex/disputes.ts` — Dispute creation/querying
+- ✅ `convex/leaderboard.ts` — Top contributors query
+- ✅ `app/api/prices/confidence/route.ts` — Confidence API endpoint
+- ✅ `app/api/prices/evidence/route.ts` — Evidence upload API endpoint
+- ✅ `app/api/disputes/route.ts` — Dispute CRUD API
+- ✅ `app/api/leaderboard/route.ts` — Leaderboard API endpoint
+- ✅ `components/ui/confidence-pill.tsx` — Confidence badge component (basic UI)
 
 ---
 
-### Step 2: Connect ScanTab to Training
+## ❌ STILL NEEDED: Module Exports & Declarations
 
-This is the **most important step** - it's where data collection happens.
+### Priority 1: Fix Convex Exports (BLOCKING BUILD)
 
-**Location:** `app/scan/ScanTab.tsx` → `handleSavePrice()` function
-
-**Add this code after the `confirmShelfScan()` call succeeds:**
-
+#### Issue 1.1: Leaderboard not exported
+**File:** `convex/index.ts`  
+**Status:** ❌ Missing export  
+**Fix:**
 ```typescript
-// Import at top of file
-import { 
-  recordTrainingData, 
-  createTrainingScanRecord 
-} from "@/lib/training/recordTrainingData";
+// Add this line to convex/index.ts
+export * as leaderboard from "./leaderboard.js";
+```
+**Blocking:** `npm run build` will fail if Convex codegen runs without this  
+**Time:** 2 minutes
 
-// In handleSavePrice(), after successful save (inside the try block, after confirmShelfScan):
-// You need to capture the camera canvas/image to send as training data
-// This depends on how your scanner engine works
+#### Issue 1.2: Check other new exports exist
+**Files to verify:**
+- [ ] `convex/index.ts` has `export * as priceConsensus`? ✅ (found)
+- [ ] `convex/index.ts` has `export * as priceEvidence`? ✅ (found)
+- [ ] `convex/index.ts` has `export * as disputes`? ✅ (found)
+- [ ] `convex/index.ts` has `export * as leaderboard`? ❌ MISSING
 
-// Example (you'll need to adapt to your actual implementation):
-// Assuming videoRef points to video element and you can capture frame:
+**Fix:** Add leaderboard export  
+**Time:** 2 minutes
 
-const captureCanvasFromVideo = (videoElement: HTMLVideoElement): HTMLCanvasElement | null => {
-  try {
-    const canvas = document.createElement('canvas');
-    canvas.width = videoElement.videoWidth;
-    canvas.height = videoElement.videoHeight;
-    
-    const ctx = canvas.getContext('2d');
-    if (ctx) {
-      ctx.drawImage(videoElement, 0, 0);
-      return canvas;
-    }
-  } catch (e) {
-    console.error('Could not capture canvas:', e);
-  }
-  return null;
+---
+
+### Priority 2: Run Build & Codegen (BLOCKING FUNCTIONALITY)
+
+#### Issue 2.1: Convex TypeScript generation
+**Command:**
+```bash
+cd /Users/desel/Documents/openaisle
+npm run convex codegen
+# OR
+npx convex codegen
+```
+
+**What it does:**
+- Generates `convex/_generated/api.ts`
+- Adds new exports: `api.priceConsensus`, `api.leaderboard`, etc.
+- Enables TypeScript intellisense in API routes
+
+**Blocking:** API routes can't compile without this  
+**Time:** 2-3 minutes
+
+#### Issue 2.2: Next.js build
+**Command:**
+```bash
+npm run build
+```
+
+**What it does:**
+- Type-checks all TypeScript
+- Bundles Next.js
+- Validates API routes can import Convex functions
+
+**Expected issues:**
+- If leaderboard not exported → Error: `Cannot find api.leaderboard`
+- If API routes have typos → Compilation errors
+- If Convex functions have issues → Type errors
+
+**Time to fix issues:** 10-15 minutes
+
+---
+
+## ❌ STILL NEEDED: API Testing & Validation
+
+### Priority 3: Test Each Endpoint (6-8 hours total, can parallelize)
+
+#### Test 3.1: Consensus Calculation
+**Endpoint:** `GET /api/prices/confidence?productId=X&storeId=Y`  
+**Blocking:** Market page display
+
+**Testing checklist:**
+- [ ] Call with valid productId + storeId → returns 200 with confidence score
+- [ ] Call with invalid productId → returns 400
+- [ ] Call with storeId that has no prices → returns 404 or empty
+- [ ] Call with multiple observations → confidence calculated correctly
+- [ ] Weighted median calculation verified (not mean)
+- [ ] Photo verification weight applied (+0.3x)
+- [ ] Freshness decay applied (-0.01x per day)
+- [ ] Observer rep multiplier applied
+
+**Time to test:** 1 hour  
+**Who:** Dev + manual testing
+
+**Expected issue:** 
+- Consensus formula may need tweaking based on seed data
+- Missing priceObservations may return null → need fallback
+
+---
+
+#### Test 3.2: Evidence Upload
+**Endpoint:** `POST /api/prices/evidence` (multipart form-data)  
+**Blocking:** Photo verification flow
+
+**Testing checklist:**
+- [ ] Upload file (JPG/PNG) → stored in Convex storage
+- [ ] evidencePhotoUrl generated + returned
+- [ ] dataQualityFlags updated with "photo_verified"
+- [ ] File size limit enforced (10MB)
+- [ ] GET evidence photo URL works
+- [ ] Handle multiple uploads (idempotent?)
+
+**Time to test:** 1 hour  
+**Who:** Dev + manual testing
+
+**Expected issues:**
+- Storage limits (Convex storage has 512MB free tier limit)
+- File format validation (only JPG/PNG)
+- URL generation failure
+
+---
+
+#### Test 3.3: Disputes
+**Endpoint:** `POST /api/disputes` + `GET /api/disputes`  
+**Blocking:** Dispute UI flow
+
+**Testing checklist:**
+- [ ] Create dispute → saved to observationDisputes
+- [ ] Query disputes by product+store → returns all open disputes
+- [ ] Discrepancy calculation correct (abs difference)
+- [ ] Status transitions work (open → resolved)
+- [ ] Duplicate disputes prevented
+
+**Time to test:** 1 hour  
+**Who:** Dev + manual testing
+
+**Expected issues:**
+- observationDisputes foreign key validation
+- Race conditions if 2 disputes filed simultaneously
+
+---
+
+#### Test 3.4: Leaderboard
+**Endpoint:** `GET /api/leaderboard?period=week&limit=10`  
+**Blocking:** Leaderboard UI
+
+**Testing checklist:**
+- [ ] Query with period=week → returns last 7 days
+- [ ] Aggregation correct (observations counted)
+- [ ] Ranking calculated (rank 1-N)
+- [ ] Streak data joined correctly
+- [ ] Photo verified count accurate
+- [ ] Corroborated count accurate
+- [ ] Sorting by totalObservations DESC
+
+**Time to test:** 1 hour  
+**Who:** Dev + manual testing
+
+**Expected issues:**
+- Contributing data may be sparse (seed data doesn't have contributionLog entries)
+- May need synthetic contribution data for testing
+
+---
+
+### Testing Subtotal: 4-5 hours
+
+---
+
+## ❌ STILL NEEDED: UI Integration (2-3 hours)
+
+### Priority 4: Wire Confidence Badge into Market Page
+
+**File:** `app/market/page.tsx` (or wherever prices display)  
+**Blocking:** Users can't see confidence scores
+
+**Changes needed:**
+```tsx
+// For each product price display:
+import { ConfidenceBadge } from "@/components/prices/ConfidenceBadge";
+
+// Fetch confidence score
+const confidenceRes = await fetch(
+  `/api/prices/confidence?productId=${productId}&storeId=${storeId}`
+);
+const { confidence, message } = await confidenceRes.json();
+
+// Render badge next to price
+<>
+  <Price>{price}</Price>
+  <ConfidenceBadge confidence={confidence} reason={message} />
+</>
+```
+
+**Time to integrate:** 1-2 hours (depends on market page complexity)  
+**Issues to watch:**
+- API call on every page load (should cache)
+- Mobile responsive (badge should fit)
+- Loading state while fetching confidence
+
+---
+
+### Priority 5: Wire Evidence Upload into Price Submission
+
+**File:** `app/scan/ScanTab.tsx` (after price lock)  
+**Blocking:** Users can't upload photo verification
+
+**Changes needed:**
+```tsx
+// After user locks price:
+const uploadEvidence = async (file: File, observationId: string) => {
+  const formData = new FormData();
+  formData.append("observationId", observationId);
+  formData.append("file", file);
+  
+  const res = await fetch("/api/prices/evidence", {
+    method: "POST",
+    body: formData,
+  });
+  
+  return res.json();
 };
 
-// Then in handleSavePrice():
-const capturedImage = captureCanvasFromVideo(videoRef.current);
-
-const record = createTrainingScanRecord({
-  capturedImage,
-  detectedPrice: state.inferredPrice?.price,  // What model detected
-  detectedConfidence: state.inferredPrice?.confidence,
-  correctedPrice: editedPriceCents ? editedPriceCents / 100 : undefined,  // User's correction
-  storeId: selectedStoreId,
-  barcode: state.normalizedBarcode,
-  inferredPrice: state.inferredPrice,
-});
-
-if (record) {
-  // Fire and forget - don't block user
-  recordTrainingData(record).catch(err => 
-    console.warn('Training data not recorded:', err)
-  );
-}
+// UI: Optional "Upload photo for verification?" prompt
+// If user uploads: mark observation as photo_verified
 ```
 
-**Key Points:**
-- Capture the image BEFORE the user confirms (so you have the camera frame)
-- Send detected price vs corrected price
-- This is async and non-blocking
-- If it fails silently, scanning still works
+**Time to integrate:** 1-1.5 hours  
+**Issues to watch:**
+- File picker on mobile (native camera vs gallery)
+- Upload progress feedback
+- Error handling (file too large, network error)
 
 ---
 
-### Step 3: Test Data Collection
+### Priority 6: Wire Disputes into Product Cards
 
-After deploying:
+**File:** `app/market/page.tsx` (on each product price)  
+**Blocking:** Users can't report bad prices
 
+**Changes needed:**
+```tsx
+// Show dispute count if exists
+const disputesRes = await fetch(
+  `/api/disputes?productId=${productId}&storeId=${storeId}`
+);
+const { disputes } = await disputesRes.json();
+
+if (disputes.length > 0) {
+  <DisputeWarning count={disputes.length} />
+}
+
+// Add "Report different price" button
+<ReportButton 
+  observationId={observationId}
+  onClick={() => showDisputeModal(...)}
+/>
+```
+
+**Time to integrate:** 1 hour  
+**Issues to watch:**
+- Dispute modal (form for user to enter actual price)
+- Duplicate dispute prevention
+- UX: Don't make "report" too prominent (discourages participation)
+
+---
+
+### Priority 7: Build Leaderboard Widget
+
+**File:** `components/leaderboard/LeaderboardWidget.tsx` (NEW)  
+**Blocking:** Users don't see rankings/gamification
+
+**Component needed:**
+```tsx
+<LeaderboardWidget period="week" limit={10} />
+```
+
+**What it displays:**
+- Rank badge (1-10)
+- User name + avatar
+- Observation count
+- Weekly streak
+- Photo verified count (if any)
+
+**Time to build:** 1 hour  
+**Issues to watch:**
+- Scroll performance (lazy load if >100 users)
+- Avatar image loading
+- Responsive on mobile (3-column desktop, 1-column mobile)
+
+---
+
+### UI Integration Subtotal: 4-5.5 hours
+
+---
+
+## ⚠️ STILL NEEDED: Data Seeding (Critical for Testing)
+
+**Problem:** APIs work, but there's no price data to consensus on  
+**Solution:** Need seed script with realistic data
+
+**What's needed:**
+1. **Seed priceObservations** (sample prices for each product/store combo)
+   - Each product × store should have 2-3 observations
+   - Vary prices slightly (simulate real market variation)
+   - Add some with photo evidence (`dataQualityFlags: ["photo_verified"]`)
+   - Set observerReputationAtTime to realistic values (50-95)
+
+2. **Seed priceFlags** (optional, for moderation testing)
+   - Some disputed observations
+   - Some flagged as anomalous
+
+3. **Seed contributionLog** (so leaderboard has data)
+   - Create entries for each observation (type: "price_scan")
+   - Link to users who submitted
+
+**Expected result:**
+- Market page shows confidence badges (87% confident, 3 corroborations, etc.)
+- Leaderboard shows top 10 users
+- Can test dispute workflow end-to-end
+
+**Time to create seed script:** 2-3 hours  
+**OR:** Run existing `seedProducts` mutation + manually insert priceObservations
+
+---
+
+## ❌ STILL NEEDED: Deploy & Configuration
+
+### Priority 8: Environment & Secrets
+**Checklist:**
+- [ ] `NEXT_PUBLIC_CONVEX_URL` set in `.env.local`
+- [ ] `ADMIN_CONVEX_URL` set in `.env.local` (if using separate key)
+- [ ] Convex auth configured (Clerk integration)
+- [ ] Storage bucket configured (for image uploads)
+
+**Time:** 10 minutes
+
+---
+
+### Priority 9: Deploy to Production
+**Steps:**
 ```bash
-# Start app
+# 1. Local testing
 npm run dev
 
-# Use the scanner, scan a price, and confirm/correct it
+# 2. Build production bundle
+npm run build
 
-# Check if data was recorded
-curl http://localhost:3000/api/training/record-scan
+# 3. Push to Convex
+npx convex push  # or automatic via CI/CD
+
+# 4. Deploy to Vercel/hosting
+vercel deploy
 ```
 
-**Expected response:**
-```json
-{
-  "pendingScans": 1,
-  "pendingCorrections": 0,  // or 1 if you corrected it
-  "readyForTraining": false,
-  "lastScanTime": 1707010234567
-}
-```
+**Time:** 10 minutes (assuming no errors)  
+**Risks:**
+- Build fails if imports broken
+- Convex deployment fails if schema errors
+- API calls fail if environment variables missing
 
 ---
 
-### Step 4: Prepare for First Training
+## 📋 COMPLETE INTEGRATION WORK BREAKDOWN
 
-```bash
-# Install Python dependencies (one-time)
-pip install requests pillow paddleocr ultralytics torch onnx onnxruntime
+| Task | Time | Owner | Blocking |
+|------|------|-------|----------|
+| **Exports & Config** | | | |
+| Add leaderboard export | 5 min | Dev | 🔴 YES |
+| Run convex codegen | 3 min | Dev | 🔴 YES |
+| Run npm build | 3 min | Dev | 🔴 YES |
+| **API Testing** | | | |
+| Test consensus endpoint | 1 h | Dev | 🔴 YES |
+| Test evidence upload | 1 h | Dev | 🟡 PARTIAL |
+| Test disputes CRUD | 1 h | Dev | 🔴 YES |
+| Test leaderboard query | 1 h | Dev | 🟡 PARTIAL |
+| **UI Integration** | | | |
+| Wire confidence badge | 1.5 h | Dev | 🟡 PARTIAL |
+| Wire evidence upload | 1.5 h | Dev | 🟡 PARTIAL |
+| Wire disputes display | 1 h | Dev | 🟡 PARTIAL |
+| Build leaderboard widget | 1 h | Dev | 🟡 PARTIAL |
+| **Data & Testing** | | | |
+| Seed test data | 2 h | Dev | 🟡 PARTIAL |
+| Manual E2E testing | 1 h | QA/Dev | 🟡 PARTIAL |
+| **Deployment** | | | |
+| Env config | 10 min | Dev | 🟡 PARTIAL |
+| Deploy to staging | 10 min | Dev | 🟡 PARTIAL |
+| **TOTAL** | **16-18 hours** | | |
 
-# Set up git
-git config user.name "Training Bot"
-git config user.email "training@openaisle.local"
+---
 
-# Export environment variables (or add to ~/.bashrc)
-export NEXT_PUBLIC_CONVEX_URL="https://your-deployment.convex.cloud"
-export APP_URL="http://localhost:3000"  # or your deployed URL
-export GITHUB_TOKEN="ghp_your_token_here"
+## 🎯 CRITICAL PATH (Minimum to Functional)
+
+**These block EVERYTHING:**
+1. ✅ Fix leaderboard export (5 min)
+2. ✅ Run convex codegen (3 min)
+3. ✅ Run npm build (3 min)
+4. ⏳ Test consensus endpoint (1 h)
+5. ⏳ Test disputes endpoint (1 h)
+6. ⏳ Seed test data (2 h)
+7. ⏳ Wire confidence badge into market page (1.5 h)
+
+**Critical path total: 6.5 hours**
+
+After this, app will:
+- ✅ Show confidence scores on market page
+- ✅ Allow users to submit prices with photo evidence
+- ✅ Calculate consensus correctly
+- ✅ Calculate confidence scores
+- ✅ Have leaderboard (query works, just needs UI)
+- ⚠️ Disputes API works but not displayed (secondary)
+
+---
+
+## NICE TO HAVE (Can ship later)
+
+- [ ] Dispute display on product cards
+- [ ] Leaderboard widget UI
+- [ ] Evidence photo display
+- [ ] Notification on price corroboration
+- [ ] Advanced confidence breakdown tooltip
+
+---
+
+## Risk Assessment
+
+### High Risk
+- **Build fails after codegen** — If Convex functions have type errors
+  - Mitigation: Validate each .ts file syntax before building
+  - Time to recover: 30 min - 1 hour
+
+- **API calls timeout** — If database queries too slow
+  - Mitigation: Check Convex indexes on priceObservations
+  - Time to recover: 15 min (add index)
+
+### Medium Risk
+- **Missing seed data** — Consensus with 0 observations crashes
+  - Mitigation: Add error handling (return null, not error)
+  - Time to recover: 30 min
+
+- **Storage limits exceeded** — Evidence photos fill up bucket
+  - Mitigation: Limit file size, cleanup old photos
+  - Time to recover: 1 hour (implement cleanup)
+
+### Low Risk
+- **UI component sizing** — Confidence badge breaks layout
+  - Mitigation: Use existing component library (Tailwind)
+  - Time to recover: 15 min
+
+---
+
+## Execution Plan (Next Steps)
+
+### Immediate (Next 15 minutes)
+1. Add leaderboard export to `convex/index.ts`
+2. Run `npm run convex codegen`
+3. Run `npm run build` and fix any errors
+
+### Hour 1-2
+1. Test consensus endpoint (`/api/prices/confidence`)
+2. Check for null/error handling
+3. Fix any issues
+
+### Hour 3-4
+1. Create seed data script
+2. Insert test prices into database
+3. Verify consensus calculation works
+
+### Hour 5-6
+1. Wire confidence badge into market page
+2. Manual testing on browser
+3. Iterate on UX (sizing, placement, colors)
+
+### Hour 7-8
+1. Wire disputes + leaderboard (secondary)
+2. Polish UI
+3. Deploy to staging
+
+---
+
+## Files to Touch
+
 ```
+✅ DONE by subagents:
+  convex/priceConsensus.ts
+  convex/priceEvidence.ts
+  convex/disputes.ts
+  convex/leaderboard.ts
+  app/api/prices/confidence/route.ts
+  app/api/prices/evidence/route.ts
+  app/api/disputes/route.ts
+  app/api/leaderboard/route.ts
+  components/ui/confidence-pill.tsx
 
----
+❌ NEED TO MODIFY:
+  convex/index.ts (add leaderboard export)
+  app/market/page.tsx (wire confidence badge)
+  app/scan/ScanTab.tsx (wire evidence upload)
+  (possibly create new leaderboard widget component)
 
-### Step 5: Do Your First Test Training (Optional)
-
-```bash
-# Scan a few test prices manually
-# Make 5-10 corrections
-
-# Then run:
-python ml-pipeline/train/monday_morning_finetune.py
-
-# Expected output:
-# ✅ Downloaded 10 pending scans
-# ✅ Found 8 corrections
-# 🧠 Fine-tuning...
-# 📤 Exporting...
-# 🚀 Committing to GitHub...
-```
-
----
-
-## Important Details
-
-### Image Capture
-
-The `captureCanvasFromVideo` function needs to work with your video element. If your scanner uses a different method (canvas, WebGL, etc.), adapt accordingly.
-
-**The key requirement:** Get a canvas or blob of what the user is seeing when they scan.
-
-### Frequency
-
-- **Data collection:** Happens instantly after every scan
-- **Training:** You decide when (every Monday, daily, etc.)
-- **Deployment:** Automatic via Vercel webhook after training
-
-### Size Limits
-
-- **Images:** Base64 encoded (~100KB each typically)
-- **Convex storage:** 0.5GB free tier
-  - At ~100KB per scan: ~5,000 scans before reaching limit
-  - Should be fine for months of development
-
-### Privacy
-
-The training data includes actual shelf tag images. If you're concerned:
-- Delete old images periodically
-- Run `convex data delete` to wipe the table
-- Don't collect if users don't want it (add opt-in toggle)
-
----
-
-## Monitoring First Week
-
-### Day 1-2
-- Test data collection
-- Verify images are being saved
-- Check Convex dashboard
-
-### Day 3-5
-- Use app normally
-- Generate 10-20 training samples
-- Check stats endpoint
-
-### Day 7 (Friday)
-- Run training script manually as test
-- See if model improves
-- Check logs for any errors
-
-### Monday
-- Run full training routine
-- Monitor deployment
-- Confirm users get new model
-
----
-
-## If Something Breaks
-
-### Training data not being recorded
-```bash
-# Check API endpoint
-curl -X POST http://localhost:3000/api/training/record-scan \
-  -H "Content-Type: application/json" \
-  -d '{"imageBase64":"test","userCorrected":false}'
-
-# Check Convex connection
-npx convex dev
-
-# Check browser console for errors
-```
-
-### Models not deploying
-```bash
-# Check git status
-git status
-
-# Check if models exist
-ls -lh public/models/
-
-# Manual push
-git push origin main
-```
-
-### Training script fails
-```bash
-# Check Python dependencies
-pip list | grep -E "requests|pillow|paddleocr|ultralytics"
-
-# Check environment variables
-echo $GITHUB_TOKEN
-echo $NEXT_PUBLIC_CONVEX_URL
-
-# Check logs
-cat ml-pipeline/training_logs/training_*.json
-```
-
----
-
-## Success Indicators
-
-✅ System is working if:
-
-1. **Data collection:**
-   - API endpoint returns increasing `pendingScans`
-   - Convex dashboard shows data in `trainingScans` table
-
-2. **Training:**
-   - Script downloads data successfully
-   - Produces output files in `public/models/`
-   - Creates log file in `ml-pipeline/training_logs/`
-
-3. **Deployment:**
-   - GitHub shows new commits to `public/models/`
-   - Vercel dashboard shows new deploys
-   - Models show in production app
-
----
-
-## Troubleshooting: Image Capture
-
-If images aren't being captured:
-
-```typescript
-// Debug: Check what videoRef contains
-console.log('Video element:', videoRef.current);
-console.log('Video dimensions:', videoRef.current?.videoWidth, videoRef.current?.videoHeight);
-
-// Try this simpler version:
-const canvas = document.createElement('canvas');
-canvas.width = 640;
-canvas.height = 480;
-const ctx = canvas.getContext('2d');
-ctx?.drawImage(videoRef.current, 0, 0);
-const base64 = canvas.toDataURL('image/jpeg', 0.7);
-console.log('Captured image size:', base64.length, 'bytes');
+❌ NEED TO CREATE:
+  scripts/seedTestData.ts (populate test prices)
+  components/leaderboard/LeaderboardWidget.tsx (if not existing)
 ```
 
 ---
 
-## Timeline
+## Success Criteria
 
-| When | What | Notes |
-|------|------|-------|
-| **Today** | Deploy schema + API + utils | Takes 10 mins |
-| **This week** | Integrate with ScanTab | Takes 30 mins |
-| **This week** | Test with 5-10 scans | Takes 30 mins |
-| **First Monday** | Run training script | Takes 2-3 hours |
-| **Next week** | Users get improved model | Automatic |
-
----
-
-## Questions?
-
-1. **"Where do images go?"** → Convex database (encrypted)
-2. **"Can users opt out?"** → Add toggle in settings (turn off recordTrainingData call)
-3. **"How much data is too much?"** → 0.5GB free tier = ~5,000 images
-4. **"Can I delete data?"** → Yes, use `npx convex data delete trainingScans`
-5. **"What if I don't want to train?"** → Just skip Monday script, skip the integration
-
----
-
-## You're Ready! 🚀
-
-**Next action:** 
-1. Run `npx convex deploy`
-2. Integrate ScanTab as described above
-3. Test with a few scans
-4. First Monday: run training script
-
-That's it!
-
-The system will continuously improve from user corrections. Every week, your model gets better. By month 2, you'll have 92%+ accuracy on YOUR stores with YOUR specific price formats.
-
-**Questions? Check the other docs:**
-- `MONDAY_MORNING.md` - Your weekly routine
-- `ZERO_COST_SELF_IMPROVING_SYSTEM.md` - Full system overview
-
-Happy training! 🤖
+**Done when:**
+1. ✅ `npm run build` passes
+2. ✅ Market page shows confidence badges next to prices
+3. ✅ Confidence badge color changes by score (red/yellow/green)
+4. ✅ Can upload evidence photo for a price
+5. ✅ Can file a dispute on a price
+6. ✅ Leaderboard API returns top 10 users
+7. ✅ All APIs tested with real/seed data
+8. ✅ No TypeScript errors
+9. ✅ Deployed to staging

@@ -8,7 +8,13 @@ export * as users from "./users.js";
 export * as stores from "./stores.js";
 export * as products from "./products.js";
 export * as scans from "./scans.js";
+export * as priceEvidence from "./priceEvidence.js";
 export * as baskets from "./baskets.js";
+export * as priceConsensus from "./priceConsensus.js";
+export * as leaderboard from "./leaderboard.js";
+
+// disputes & quality control
+export * as disputes from "./disputes.js";
 
 // Open Food Facts API actions
 export * as offApi from "./offApi.js";

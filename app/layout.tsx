@@ -24,7 +24,8 @@ export const viewport: Viewport = {
   initialScale: 1,
   maximumScale: 1,
   userScalable: false,
-  viewportFit: "cover",
+  viewportFit: "cover", // iOS safe area support
+  interactiveWidget: "resizes-content", // iOS Safari bottom bar handling
 };
 
 export const metadata: Metadata = {
@@ -44,10 +45,20 @@ export default function RootLayout({
     <ClerkProvider>
       <html lang="en">
         <head>
+          {/* iOS-specific meta tags */}
           <meta name="apple-mobile-web-app-capable" content="yes" />
-          <meta name="apple-mobile-web-app-status-bar-style" content="black" />
+          <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
           <meta name="apple-mobile-web-app-title" content="OpenAisle" />
+          <meta name="format-detection" content="telephone=no" />
+          
+          {/* iOS touch icons */}
           <link rel="apple-touch-icon" href="/icons/icon-192.png" />
+          <link rel="apple-touch-icon" sizes="180x180" href="/icons/icon-192.png" />
+          
+          {/* iOS splash screens - will be generated for different iPhone models */}
+          <link rel="apple-touch-startup-image" href="/icons/icon-512.png" />
+          
+          {/* PWA manifest */}
           <link rel="manifest" href="/manifest.webmanifest" />
         </head>
         <body className={`${geistSans.variable} ${geistMono.variable} antialiased`}>

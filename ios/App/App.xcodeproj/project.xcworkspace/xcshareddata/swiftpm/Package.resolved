@@ -1,0 +1,15 @@
+{
+  "originHash" : "6f1ab1fb5efc2a29c93a5bb2562a5611e85e6f49a0aaef786828d399e791ac5c",
+  "pins" : [
+    {
+      "identity" : "capacitor-swift-pm",
+      "kind" : "remoteSourceControl",
+      "location" : "https://github.com/ionic-team/capacitor-swift-pm.git",
+      "state" : {
+        "revision" : "abbe3387892339dbb29a0022a5d802ebb693ac72",
+        "version" : "7.5.0"
+      }
+    }
+  ],
+  "version" : 3
+}

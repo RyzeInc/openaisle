@@ -2,14 +2,38 @@
 
 This workspace contains the OpenAisle Next.js app and a landing page designed to reproduce the layout rhythm and structure of the Yuka website while remaining original in branding, copy, and assets.
 
-Quick start
+## 🍎 iOS Development (NEW!)
+
+Want to test the app on your iPhone with live reload?
+
+**[👉 START HERE: IOS_START_HERE.md](./IOS_START_HERE.md)**
+
+Quick summary:
+```bash
+npm run iphone:ip           # Get your Mac's IP
+npm run dev                 # Terminal 1: Start dev server
+npm run ios:setup           # Terminal 2: Open Xcode
+# Then in Xcode: Select iPhone → Click Run ▶️
+# Edit code → Watch iPhone update instantly!
+```
+
+Full guides:
+- 📱 [iOS Development Guide](./IOS_DEVELOPMENT_GUIDE.md) - Complete reference
+- 🧪 [iPhone Testing Guide](./IPHONE_TESTING_GUIDE.md) - Testing checklist
+- 📦 [Deployment Guide](./IPHONE_DEPLOYMENT_GUIDE.md) - PWA vs Native options
+
+---
+
+## Quick start
 
 1. Install dependencies
 
 ```bash
-pnpm install
-# or
 npm install
+# or
+yarn install
+# or
+pnpm install
 ```
 
 2. Run development server
@@ -25,14 +49,18 @@ npm run build
 npm run start
 ```
 
-Project structure
+4. **For iPhone testing** → See iOS Development section above
+
+## Project structure
 
 - `/app` — Next.js App Router pages (landing page at `/app/page.tsx`)
+- `/ios` — Capacitor iOS project (native app wrapper)
+- `/scripts` — Helper scripts for development
 - `/components` — Reusable UI components (Nav, Hero, Features, Trust, CTA, Footer)
 - `/content/copy.ts` — Centralized copy for the landing page
 - `/reference-spec.md` — Design spec and tokens
 
-Notes
+## Notes
 
 - All visual assets added are original placeholders (SVG mockups). Replace with final production assets as needed.
 This is a [Next.js](https://nextjs.org) project bootstrapped with [`create-next-app`](https://nextjs.org/docs/app/api-reference/cli/create-next-app).
