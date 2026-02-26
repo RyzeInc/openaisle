@@ -11,6 +11,7 @@ import {
   StoreExchanges,
   ActivityFeed,
 } from "@/components/market";
+import { LeaderboardWidget } from "@/components/leaderboard";
 import {
   BarChart3,
   Home,
@@ -21,6 +22,7 @@ import {
   Settings,
   ChevronLeft,
   RefreshCw,
+  Trophy,
 } from "lucide-react";
 import { useState, useEffect } from "react";
 import { cn } from "@/lib/utils";
@@ -29,6 +31,7 @@ import { ConfidencePriceSample } from "@/components/market/ConfidencePriceSample
 // Market-specific sidebar sections
 const marketSidebarSections = [
   { title: "Exchanges", id: "exchanges", icon: BarChart3 },
+  { title: "Leaderboard", id: "leaderboard", icon: Trophy },
   { title: "Watchlist", id: "watchlist", icon: Search },
   { title: "Alerts", id: "alerts", icon: Bell },
 ];
@@ -71,6 +74,28 @@ function Sidebar() {
           {activeSection === "exchanges" && (
             <div className="pl-2 space-y-2 animate-in fade-in duration-200">
               <StoreExchanges />
+            </div>
+          )}
+        </div>
+
+        {/* Leaderboard Section */}
+        <div className="px-3 mb-4">
+          <button
+            onClick={() => setActiveSection("leaderboard")}
+            className={cn(
+              "w-full flex items-center gap-2 px-3 py-2 rounded-lg text-sm font-medium transition-colors mb-3",
+              activeSection === "leaderboard"
+                ? "text-emerald-400 bg-zinc-800/50"
+                : "text-zinc-400 hover:text-white hover:bg-zinc-800/30"
+            )}
+          >
+            <Trophy className="w-4 h-4 flex-shrink-0" />
+            <span>Top Contributors</span>
+          </button>
+
+          {activeSection === "leaderboard" && (
+            <div className="pl-2 animate-in fade-in duration-200">
+              <LeaderboardWidget period="week" limit={10} />
             </div>
           )}
         </div>

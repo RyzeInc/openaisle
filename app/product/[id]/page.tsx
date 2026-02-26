@@ -10,6 +10,8 @@ import { ArrowLeft, Heart, Share2, AlertTriangle } from "lucide-react";
 import { SkeletonProductDetail } from "@/components/ui/skeleton";
 import { ProductImage, ProductImageGallery } from "@/components/ui/product-image";
 import { UnitPriceDisplay } from "@/components/ui/unit-price";
+import { ConfidenceBadge, DisputeBadge } from "@/components/prices";
+import { DisputeWarning } from "@/components/disputes";
 import { useMemo, useState, useCallback } from "react";
 
 export default function ProductDetailPage() {
@@ -309,7 +311,7 @@ export default function ProductDetailPage() {
                     </div>
                   </div>
                   
-                  <div className="text-right">
+                  <div className="text-right space-y-2">
                     <div className={`font-bold ${isSelected ? "text-emerald-700" : "text-zinc-900"}`}>
                       {formatPrice(storePrice.priceCents)}
                     </div>
@@ -318,6 +320,11 @@ export default function ProductDetailPage() {
                         Best price
                       </div>
                     )}
+                    {/* Confidence and Dispute Badges */}
+                    <div className="flex items-center gap-2 justify-end">
+                      <ConfidenceBadge confidence={0.75} size="sm" />
+                      <DisputeBadge count={0} size="sm" />
+                    </div>
                   </div>
                 </button>
               );
