@@ -24,6 +24,7 @@ import {
 } from "lucide-react";
 import { useState, useEffect } from "react";
 import { cn } from "@/lib/utils";
+import { ConfidencePriceSample } from "@/components/market/ConfidencePriceSample";
 
 // Market-specific sidebar sections
 const marketSidebarSections = [
@@ -255,8 +256,13 @@ export default function MarketPage() {
                   <PriceMovers />
                 </section>
 
-                {/* Two-column: Top Products + Activity Feed */}
+                {/* Price Confidence Scores - Sample Integration */}
                 <section className="animate-in fade-in slide-in-from-top-2 duration-500 delay-300">
+                  <ConfidencePriceSample />
+                </section>
+
+                {/* Two-column: Top Products + Activity Feed */}
+                <section className="animate-in fade-in slide-in-from-top-2 duration-500 delay-400">
                   <div className="grid grid-cols-1 xl:grid-cols-3 gap-6">
                     <div className="xl:col-span-2">
                       <TopProductsTable />
