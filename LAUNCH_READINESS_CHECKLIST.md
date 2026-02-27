@@ -1,678 +1,414 @@
-# OpenAisle Launch Readiness Checklist
+# OpenAisle Launch Readiness Checklist (Revised)
 
 **Assessment Date:** February 27, 2026  
 **Status:** Pre-Launch Analysis  
-**Current Build:** commit 2767854 (UI components integrated)
+**Current Build:** commit 265e129 (launch readiness doc added)  
+**Revised by:** Dylan Lewis (Core Priorities)
 
 ---
 
 ## Executive Summary
 
-OpenAisle is **architecturally complete** (backend APIs + UI components deployed) but **operationally incomplete** for launch. The core trust system is built, but 5 critical gaps must be closed:
+OpenAisle is **architecturally complete** but **user experience incomplete** for launch. The trust system works, but 3 critical UX flows must be optimized:
 
-1. **Cold Start** — App is empty on day 1
-2. **Data Quality & Moderation** — No quality gates or abuse prevention
-3. **Retention & Engagement** — No incentives to keep using
-4. **Operations & Compliance** — No support, legal docs, or incident response
-5. **Safety & Anti-Abuse** — No rate limits, ban system, or spam detection
+1. **Native Login Experience** — Clerk feels external, not part of the app
+2. **Receipt Scanning Pipeline** — LLM-based parsing is slow, need optimized OCR + barcode flow
+3. **Data Collection UX** — Need to study & replicate Ibotta/Fetch patterns for user-generated data
+4. **Web UI Polish** — Overall webapp needs visual + interaction design improvements
 
-**Estimated runway to launch:** 6-8 weeks with focused execution
+**Key Reframe:** No cold-start seeding. Crowdsource is the feature. Focus on making data collection smooth, trustworthy, and addictive.
 
----
-
-## 🎯 CRITICAL GAPS (Block Launch)
-
-### 1. Cold Start Problem
-
-**Status:** ❌ NOT SOLVED  
-**Severity:** CRITICAL — App is unusable empty  
-**Impact:** Users scan first product, see zero prices → abandon
-
-#### What's Needed
-
-- **Seed 500+ common grocery products** via Open Food Facts API
-- **Pre-populate 8 major Florida stores** (Publix, Whole Foods, Walmart, Target, Kroger, Aldi, Trader Joe's, Costco)
-- **Add 2-3 initial price observations per product+store** (synthetic but realistic)
-- **Create sample bot contributors** with high reputation to show leaderboard
-
-#### Success Criteria
-
-```json
-{
-  "targetMetrics": {
-    "productsWithPrices": 500,
-    "storesSeeded": 8,
-    "averageObservationsPerProduct": 2.5,
-    "coveragePerStore": "≥50 products with recent prices"
-  }
-}
-```
-
-#### Implementation
-
-**Files to create/modify:**
-- `scripts/seedProducts.ts` — Bulk import from OFF API
-- `scripts/seedPrices.ts` — Generate synthetic observations
-- `convex/seeds.ts` — Mutations for bulk insert
-
-**Effort:** 6 hours  
-**Timeline:** 1 day  
-**Owner:** Dev team / Sub-agent
+**Estimated runway to launch:** 4-6 weeks with focused execution
 
 ---
 
-### 2. Data Quality & Moderation
+## 🎯 CRITICAL PRIORITIES (Block Launch)
 
-**Status:** ❌ NOT SOLVED  
-**Severity:** CRITICAL — Data integrity at risk  
-**Impact:** Bad actors spam fake prices → kills market trust
+### 1. Native Login Experience (Clerk Integration)
+
+**Status:** ⚠️ WORKS BUT NOT NATIVE  
+**Severity:** CRITICAL — First impression matters  
+**Impact:** Users see Clerk modal/redirect → doesn't feel like the app
+
+#### Current Issues
+
+Clerk sign-in currently:
+- Opens modal dialog (breaks immersion)
+- Redirects to external Clerk domain (breaks brand)
+- Doesn't integrate with app's visual design
+- No smooth context recovery (user scans, gets asked to login, loses scan)
+- Mobile sign-up flow is clunky (password entry on tiny screen)
 
 #### What's Needed
 
-**A. Input Validation (Preventative)**
-
-```typescript
-observationValidation rules:
-- priceCents: 1 ≤ x ≤ 999,999 (1¢ to $9,999.99)
-- Must have productId OR catalogItemId
-- Must have storeId
-- observedAt: must be ≤ now (no future dates)
-- evidencePhotoUrl: optional but high-weight if present
-- Prevent duplicates: same product+store+day = merge
+**A. Embedded Sign-In Component**
+```
+Replace Clerk modal with embedded sign-in that:
+- Lives inside the app UI (no redirect)
+- Matches OpenAisle design language
+- Shows on signup route + contextual prompts
+- Smooth transition post-auth back to user's last action
 ```
 
-**B. Outlier Detection (During consensus)**
-
-```typescript
-If price > median + 3*stddev:
-- Flag as "anomalous" (don't auto-reject)
-- Reduce confidence score
-- Add to moderation queue
+**B. Contextual Auth Prompts**
+```
+UX Flow:
+User tries to submit price → auth modal appears inline
+"Sign in to confirm your price"
+Options: Google, Apple, Magic Link (not password field)
+Post-auth → redirect to price submit (not homepage)
 ```
 
-**C. Archival Policy (After 30 days)**
-
-```typescript
-archivalPolicy:
-- If observedAt > 30 days old AND no recent corroboration → archive
-- Keep record but exclude from consensus calculation
-- Allow "resurrect" if user manually re-verifies
-- Photo-verified observations: extend to 60 days
+**C. Social Login First**
+```
+Lead with:
+- Google (fastest)
+- Apple (for iOS/Mac)
+- Email magic link (no password needed)
+- Password only as fallback
 ```
 
-**D. Moderation Queue (Admin dashboard)**
-
+**D. Mobile-First Sign-Up**
 ```
-Moderation Workflow:
-1. Flagged observation → moderation_queue table
-2. Admin UI shows:
-   - Original price + challenger price + diff
-   - Observer reputation score
-   - Photo evidence (if exists)
-   - Dispute count + messages
-   - Product details + recent prices
-3. Admin actions:
-   - Approve (mark verified, boost observer rep)
-   - Reject (archive, reduce observer rep)
-   - Investigate (request more data, hold pending)
-   - Ban user (if repeated abuse)
-4. Audit trail: log all actions + timestamps
+Current: Email + password (painful on mobile)
+Better: Tap "Google" → sign in with face/fingerprint → done
+Goal: <20 seconds from app install to first price submit
 ```
 
 #### Success Criteria
 
-- [ ] All prices validated before insert
-- [ ] Outliers caught within 1 hour
-- [ ] Admin moderation queue functional
-- [ ] Archival cron job running daily
-- [ ] Zero fake prices in consensus after moderation active
+```
+✅ User opens app → no Clerk branding visible
+✅ User tries to scan price → smooth native auth prompt
+✅ User signs in with Google/Apple → instant redirect to scan
+✅ Sign-up to first scan: <60 seconds on mobile
+✅ Retention: 40%+ of users who sign up return day 2
+```
 
-#### Implementation
+#### Implementation Research Needed
 
-**Files to create/modify:**
-- `convex/priceValidation.ts` — Input validation + bounds
-- `convex/moderationQueue.ts` — Moderation workflow
-- `app/admin/ModerationDashboard.tsx` — Admin UI
-- `convex/archivalCron.ts` — Daily archival job
+- [ ] Clerk embedded sign-in best practices
+- [ ] How other apps (Venmo, Splitwise, etc.) handle native auth
+- [ ] Custom theming for Clerk to match OpenAisle
+- [ ] Context preservation on redirect (preserve scan state)
 
-**Effort:** 10-12 hours  
-**Timeline:** 2-3 days  
-**Owner:** Dev team / Sub-agent
+**Research Owner:** Frontend / UX sub-agent  
+**Implementation Owner:** Frontend dev  
+**Effort:** 6-8 hours  
+**Timeline:** 1-2 days
 
 ---
 
-### 3. Retention & Engagement Loops
+### 2. Receipt Scanning Pipeline Optimization
+
+**Status:** ⚠️ SLOW & EXPENSIVE  
+**Severity:** CRITICAL — Core feature must be fast  
+**Impact:** Slow scanning kills adoption (users get frustrated, abandon)
+
+#### Current Approach
+
+**What's working:**
+- Groq LLM for OCR + parsing (works but slow)
+- Identifies products + prices
+- Matches to database
+
+**What's slow:**
+- LLM calls cost ~0.5¢ per receipt (adds up with scale)
+- Response time: 3-5 seconds (feels sluggish)
+- Fails on low-light/blurry images
+- No barcode follow-up (can't resolve ambiguity)
+
+#### Research Goal
+
+**Find faster, cheaper alternative:**
+
+```
+Option 1: Local OCR (Tesseract.js)
+- Free, open-source
+- Runs on device (no API latency)
+- Fast: <1 second
+- Drawback: Less accurate on slanted/low-light images
+
+Option 2: Hybrid (OCR + Barcode)
+- Use free OCR for text extraction
+- Then scan barcodes of items for verification
+- User scans receipt → extract text → show items → user confirms with barcode
+- Much more accurate, still fast
+
+Option 3: Google Vision API (free tier)
+- 1000 calls/month free
+- Document OCR (designed for receipts)
+- Better accuracy than Tesseract
+- Still cheaper than LLM
+
+Option 4: Paddle OCR (free, on-device)
+- Already in your repo (yolov8n.pt)
+- Fast, accurate
+- No API costs
+```
+
+#### Benchmark Target
+
+```
+Requirement:
+- Receipt parsing: <2 seconds
+- Cost: <$0.01 per receipt (or free)
+- Accuracy: 95%+ on common items
+- Mobile-friendly: Works on older phones
+```
+
+#### Competitive Research
+
+**How does Ibotta collect receipt data?**
+```
+1. User takes photo of receipt
+2. App auto-crops receipt area
+3. OCR extracts items + prices
+4. User can manually confirm/edit items
+5. User scans barcodes of items (optional but encouraged)
+6. Submission = text data + barcodes + photo
+7. Confidence based on barcode verification
+```
+
+**How does Fetch Rewards do it?**
+```
+Similar flow:
+1. Receipt photo
+2. Auto-parsing (fast)
+3. Manual review: User confirms items
+4. Barcode scan for ambiguous items
+5. Gamified: Points for accuracy
+```
+
+**Key insight:** Both use barcode follow-up as verification step, not OCR as primary.
+
+#### What We Should Replicate
+
+```
+Receipt flow:
+1. User takes photo → auto-crop receipt
+2. Fast OCR (Tesseract or Paddle) extracts items + prices
+3. Show extracted data to user (editable)
+4. User can:
+   a. Confirm without barcode ("looks right")
+   b. Scan barcodes of items for verification ("verify with barcode")
+5. Submit with confidence level based on verification method
+6. Barcode scan = higher confidence than OCR alone
+```
+
+**This gives us:**
+- Fast processing (<1 second)
+- Low cost (free if Tesseract/Paddle)
+- Optional barcode verification
+- Higher accuracy through user confirmation
+- Better data quality (user input caught errors)
+
+#### Success Criteria
+
+```
+✅ Receipt parsing: <2 seconds end-to-end
+✅ Cost: Free or <$0.001 per receipt
+✅ Accuracy: 95%+ on common items
+✅ UX: 5-step flow (photo → extract → confirm → optionally barcode → submit)
+✅ User satisfaction: 80%+ of receipts parsed correctly on first try
+```
+
+#### Implementation Research Needed
+
+- [ ] Benchmark Tesseract vs Paddle vs Google Vision API
+- [ ] Measure accuracy on sample receipts (low-light, slanted, wrinkled)
+- [ ] Design barcode follow-up UX
+- [ ] Test with Ibotta/Fetch to reverse-engineer their exact flows
+- [ ] Cost analysis: Current (Groq) vs proposed (free/cheap OCR)
+
+**Research Owner:** Backend/ML sub-agent  
+**Implementation Owner:** Backend + Mobile dev  
+**Effort:** 8-12 hours research + 12-16 hours implementation  
+**Timeline:** 2-4 days
+
+---
+
+### 3. Data Collection UX (Replicate Ibotta/Fetch)
+
+**Status:** ❌ NOT DESIGNED  
+**Severity:** CRITICAL — How users confirm prices is everything  
+**Impact:** Bad UX = unreliable data, low participation
+
+#### Current State
+
+Users can:
+- [ ] Scan price tags (works)
+- [ ] Upload receipts (slow, clunky)
+- [ ] Manual entry (not designed yet)
+
+**Missing:**
+- No guidance on how to verify prices (photo? scan? both?)
+- No reward for accuracy
+- No social proof (see what other scouts verified)
+- Confusing what makes a "good" submission
+
+#### What Ibotta Does (Best in Class)
+
+```
+1. Receipt submission → instant points (reward immediate)
+2. Receipt review → get feedback same day
+3. Accuracy score → public stat on profile
+4. Weekly leaderboard → compete for bonus points
+5. Challenge submissions → "verify 5 prices today" → earn bonus
+6. Social proof → "123 scouts confirmed this price" → builds trust
+
+UX principles:
+- Every action gets feedback (you just earned X points!)
+- Transparent scoring (see why your submission was rejected)
+- Streaks matter (consistent contributors get bonuses)
+- Gamification drives quality (high-accuracy scouts get trusted badge)
+```
+
+#### What We Should Build
+
+**Phase 1: Barcode-Based Pricing**
+
+```
+UX Flow:
+1. User taps "Scan Price Tag"
+2. Camera opens
+3. Scans item barcode → pulls product from database
+4. Scans price label → extracts price (or manual entry)
+5. Takes photo of price tag as evidence
+6. Submits → immediate confirmation
+7. "Great! You're now at 🔥 7-day streak"
+```
+
+**Phase 2: Receipt-Based Pricing (after optimized OCR)**
+
+```
+UX Flow:
+1. User takes receipt photo
+2. OCR extracts items + prices
+3. Shows extracted data for manual review
+4. User can:
+   a. Tap barcode icon → scan item barcodes for verification
+   b. Tap "looks good" → submit as-is with OCR confidence
+5. Submit → immediate feedback
+
+"You submitted 12 items. 10 matched our database, 2 are new products."
+Points: 50 base + 20 for barcode verification = 70 points
+Accuracy: 95% (you're in top 10% of scouts!)
+```
+
+**Phase 3: Gamification Loop**
+
+```
+Every submission shows:
+- Points earned (immediate reward)
+- Accuracy percentage (competitive)
+- Streak status (🔥 7-day streak, keep it up!)
+- Comparison ("94% is better than 73% of scouts")
+- Next milestone ("4 more verified items → unlock badge")
+
+Weekly challenge:
+- "Verify 20 prices this week" → +100 bonus points
+- "Find a price drop" → +50 bonus
+- "Scout 5 new products" → +75 bonus
+```
+
+#### Success Criteria
+
+```
+✅ Users understand what makes a "good" price submission
+✅ 70%+ of submissions include photo evidence
+✅ 60%+ of users submit ≥2 prices in first week
+✅ Leaderboard drives repeat usage (want to climb ranks)
+✅ Gamification is non-annoying (points matter, but not pushy)
+```
+
+#### Implementation Research Needed
+
+- [ ] Deep dive on Ibotta's submission flow (use app, take notes)
+- [ ] Deep dive on Fetch's gamification (points, streaks, badges)
+- [ ] Analyze common reasons users stop submitting (exit interviews?)
+- [ ] Design barcode scanning UX (in-app camera, auto-detect)
+- [ ] Sketch gamification dashboard (points, accuracy, streaks, badges)
+
+**Research Owner:** UX/Product sub-agent  
+**Implementation Owner:** Frontend + Product  
+**Effort:** 6-8 hours research + 16-20 hours design/implementation  
+**Timeline:** 3-5 days
+
+---
+
+### 4. Web UI/UX Audit & Redesign
+
+**Status:** ⚠️ FUNCTIONAL BUT NEEDS POLISH  
+**Severity:** HIGH — First impressions matter  
+**Impact:** Ugly UI = low credibility, low adoption
+
+#### Current Issues (To Research)
+
+- [ ] Market page: Unclear what it's for (trends? prices? where to tap?)
+- [ ] Product detail: Too much info, hard to scan quickly
+- [ ] Scan tab: Not obvious what to do (how do you scan a price?)
+- [ ] Navigation: Where do I go? (Tabs? Menu? Both?)
+- [ ] Mobile responsiveness: Awkward on small screens
+- [ ] Color/typography: Inconsistent (too many font sizes?)
+- [ ] Whitespace: Either too much or too little
+- [ ] Buttons: Hard to see call-to-action
+
+#### Success Criteria
+
+```
+✅ First-time user: Can submit a price in <60 seconds
+✅ Mobile: App is just as easy on 6" phone as desktop
+✅ Visual hierarchy: Most important info jumps out
+✅ Accessibility: 4.5+ Lighthouse score, keyboard navigable
+✅ Speed: All pages load <2 seconds
+✅ Brand: App feels premium (not "startup in a weekend")
+```
+
+#### Implementation Research Needed
+
+- [ ] Usability test with 5 new users (watch them use the app)
+- [ ] Accessibility audit (WCAG 2.1 AA)
+- [ ] Mobile screenshot review (how does it look on iPhone SE?)
+- [ ] Competitor analysis (how do Ibotta/Fetch/GroceryPal UI look?)
+- [ ] Design system audit (too many colors? fonts? component inconsistency?)
+- [ ] Analytics: Where do users drop off? (might show UX problems)
+
+**Research Owner:** Design/UX sub-agent  
+**Implementation Owner:** Design + Frontend  
+**Effort:** 4-6 hours research + 20-30 hours design/implementation  
+**Timeline:** 4-6 days
+
+---
+
+## 📊 SECONDARY PRIORITIES (Week 2+)
+
+### 5. Data Quality & Moderation
+
+**Status:** ✅ ARCHITECTURE DONE (from sub-agents)  
+**What's ready:** Confidence scoring, dispute system, leaderboard  
+**What's needed:** Moderation workflow, input validation, outlier detection
+
+See INTEGRATION_COMPLETE.md for technical details. This is lower priority because we need data flow UX locked first.
+
+---
+
+### 6. Retention & Engagement
 
 **Status:** ⚠️ PARTIALLY DONE  
 **What exists:** Leaderboard ✅, Confidence badges ✅  
-**What's missing:** Everything else  
-**Severity:** HIGH — Users scan once and ghost  
+**What's needed:** Streaks, badges, notifications, weekly challenges
 
-#### What's Needed
-
-**A. Streaks & Badges**
-
-```
-Streak System:
-- Track consecutive days of activity
-- Notify on day 3, 7, 30, 100+
-- Badge: "🔥 7-day streak"
-- Leaderboard rank bonus: +2x points for streak activity
-
-Badges:
-- "First Scout" — First price submission
-- "Photo Verifier" — 10 photo-verified submissions
-- "Price Detective" — 50+ total submissions
-- "Community Champion" — Top 10 leaderboard
-```
-
-**B. Notifications**
-
-```
-Types:
-- Price drop alert: "Milk just dropped to $2.49 at Publix!"
-- Rank change: "You're now #5 on the leaderboard!"
-- Dispute response: "Your price was confirmed by 3 other scouts"
-- Streaks: "Keep it up! 7 days in a row 🔥"
-
-Delivery:
-- Push (iOS/Android via Capacitor)
-- Email digest (daily at 7 AM)
-- In-app bell icon with badge count
-```
-
-**C. Weekly Challenges**
-
-```
-Examples:
-- "Scout 10 new products this week" → +50 points
-- "Verify 5 prices with photos" → +75 points
-- "Discover a price drop >$2" → +30 points + featured post
-- "Correct 3 disputed prices" → +100 points
-
-Leaderboard:
-- Global weekly leaderboard (separate from all-time)
-- Top 3 get featured spotlight
-- Badges earned carry to profile
-```
-
-**D. Social & Discussion**
-
-```
-Features:
-- Comments on prices: "This was $3.99 at my store yesterday"
-- Dispute discussions: Challengers can debate
-- Follow other scouts: See their activity in feed
-- Follower network effects: Recommendations from people you follow
-```
-
-#### Success Criteria
-
-- [ ] 40% of users return within 7 days (engagement metric)
-- [ ] 10%+ of users hit 7-day streak
-- [ ] Comments/discussion on ≥20% of prices
-- [ ] Notifications drive 5%+ re-engagement rate
-
-#### Implementation
-
-**Files to create/modify:**
-- `convex/streaks.ts` — Track consecutive activity days
-- `convex/badges.ts` — Badge logic + awarding
-- `app/api/notifications/send` — Push/email delivery
-- `components/NotificationBell.tsx` — UI bell icon
-- `app/challenges/page.tsx` — Weekly challenges page
-- `components/PriceDiscussion.tsx` — Comments thread
-
-**Effort:** 30 hours  
-**Timeline:** 4-5 days  
-**Owner:** Design + Dev team
+Depends on gamification UX being finalized first. Can start design now, implement after data collection UX is locked.
 
 ---
 
-### 4. Operations & Compliance
+### 7. Operations & Compliance
 
-**Status:** ❌ NOT SOLVED  
-**Severity:** CRITICAL — Can't operate legally  
-**Impact:** No support, no legal protection, no incident response
+**Status:** ❌ NOT STARTED  
+**What's needed:** Support email, legal docs, incident runbook, monitoring
 
-#### What's Needed
-
-**A. Support System**
-
-```
-Channels:
-- support@openaisle.com (ticketing system)
-- In-app help center (FAQ, common issues)
-- Community Discord (peer support + announcements)
-
-Response SLAs:
-- Tier 1 (account/payment): 4 hours
-- Tier 2 (feature request/bug): 24 hours
-- Tier 3 (general inquiry): 48 hours
-
-Ticketing software:
-- Cheapest option: Freshdesk, Zendesk, or custom Convex table
-```
-
-**B. Legal Documentation**
-
-```
-Required:
-- Terms of Service (price accuracy disclaimers, liability limits)
-- Privacy Policy (data collection, retention, CCPA/GDPR)
-- Community Guidelines (what's prohibited, enforcement)
-- Data Retention Policy (how long we keep prices, user data)
-
-Non-required but valuable:
-- Return policy (for marketplace future)
-- Dispute resolution procedure
-- DMCA takedown process
-```
-
-**C. Incident Response Plan**
-
-```
-Scenarios:
-1. Data breach (prices compromised, user email leaked)
-   - Within 1 hour: Notify internal team
-   - Within 4 hours: Assess damage, notify Convex/Clerk
-   - Within 24 hours: Notify affected users
-   - Within 72 hours: Public incident report + remediation
-
-2. Price manipulation (1000 fake prices in 1 hour)
-   - Within 15 min: Detect via anomaly alerts
-   - Within 30 min: Isolate malicious user, rollback prices
-   - Within 2 hours: Investigation + root cause
-   - Public post: "We've patched a spam attack"
-
-3. Service outage (API down, database slow)
-   - Automatic: Status page update (statuspage.io)
-   - Within 5 min: Slack alert to on-call team
-   - Within 30 min: Customer notification
-   - Postmortem: RCA + prevention steps
-
-Runbook locations:
-- Slack channel: #incidents
-- Wiki: docs/incident-response.md
-- On-call rotation: PagerDuty or similar
-```
-
-**D. Monitoring & Alerts**
-
-```
-Metrics to monitor:
-- API latency (p95 <200ms for confidence endpoint)
-- Error rate (>1% = alert)
-- Convex function invocations (track cost)
-- Observation submission rate (flag if 10x normal)
-- Leaderboard calculation time (should be <30s)
-
-Alert thresholds:
-- Latency spike: If p95 > 500ms for 5 min
-- Error rate: If error % > 2% for 2 min
-- Spam: If observations/hour > 10x rolling average
-- Database: If Convex storage > 80% quota
-```
-
-#### Success Criteria
-
-- [ ] Support email monitored daily
-- [ ] Legal docs reviewed by lawyer
-- [ ] Incident runbook documented + team trained
-- [ ] Monitoring dashboards live
-- [ ] 4-hour response SLA for critical issues
-
-#### Implementation
-
-**Tools:**
-- Email: Gmail + Freshdesk integration
-- Monitoring: Vercel Analytics + custom Convex dashboards
-- Status page: statuspage.io (free tier)
-- Runbooks: Notion or GitHub Wiki
-
-**Effort:** 12-15 hours  
-**Timeline:** 2-3 days  
-**Owner:** Ops / Dylan
-
----
-
-### 5. Safety & Anti-Abuse
-
-**Status:** ❌ NOT SOLVED  
-**Severity:** HIGH — Bad actors exploit system  
-**Impact:** Spam submissions, price manipulation, DoS
-
-#### What's Needed
-
-**A. Rate Limiting**
-
-```typescript
-Per-user limits:
-- Max 20 price submissions per day (prevent spam)
-- Max 5 disputes per hour (prevent abuse)
-- Max 1 photo upload per minute (prevent storage spam)
-
-Per-store limits:
-- Max 100 observations per day (detect bulk bots)
-- Max 1000 observations per week (capacity)
-
-Enforcement:
-- HTTP 429 (Too Many Requests) when limit hit
-- Clear error message: "Try again in 4 hours"
-- Whitelist trusted users (manual approval)
-```
-
-**B. Reputation System**
-
-```
-Reputation scoring:
-+Points:
-  - New observation: +1
-  - Photo verified: +3
-  - Corroborated by 2+ others: +2
-  - Accepted by moderator: +5
-
--Points:
-  - Price rejected by moderator: -5
-  - Dispute filed against price: -1 (per dispute)
-  - Price flagged as anomaly: -3
-  - User banned: -999 (hidden permanently)
-
-Reputation tiers:
-- <0: Shadowbanned (submissions require mod approval)
-- 0-10: New scout (limited to 5/day)
-- 10-50: Scout (normal 20/day limit)
-- 50+: Trusted scout (100/day, can resolve disputes)
-- 100+: Elite contributor (featured on leaderboard)
-```
-
-**C. Ban System**
-
-```
-Automatic triggers:
-- Rep score < -50: Auto-shadowban
-- 10+ rejected submissions in 24h: Auto-suspend 24h
-- Spam pattern detected (10 identical prices): Ban 7 days
-
-Manual triggers (admin):
-- Explicit abuse: Ban 30 days → permanent
-- Repeated policy violation: Progressive bans
-- Data manipulation: Permanent ban + audit
-
-Ban types:
-- Shadowban: Submissions visible only to mod queue
-- Suspension: Can't submit for N days
-- Permanent: Account deleted, data archived
-```
-
-**D. Spam & Bot Detection**
-
-```
-Automated detection:
-- Identical prices from different users → flag
-- 100+ submissions from 1 IP in 1 hour → block IP
-- All prices from one user submitted at 2 AM → flag
-- Prices with typos/missing data → auto-reject
-
-Human review:
-- Mod dashboard shows "suspicious" submissions
-- Click to view: IP, device, timing, content pattern
-- Action: Approve, reject, investigate, ban
-```
-
-#### Success Criteria
-
-- [ ] Rate limits enforced at API level
-- [ ] Reputation system tracking daily
-- [ ] 0 spam submissions reaching consensus
-- [ ] Ban system functional with audit trail
-- [ ] Suspicious submissions caught within 1 hour
-
-#### Implementation
-
-**Files to create/modify:**
-- `app/api/middleware/rateLimiter.ts` — Per-user/IP limits
-- `convex/reputation.ts` — Reputation scoring
-- `convex/bans.ts` — Ban system + tracking
-- `app/admin/SafetyDashboard.tsx` — Mod tools
-
-**Effort:** 10-12 hours  
-**Timeline:** 2-3 days  
-**Owner:** Dev team / Sub-agent
-
----
-
-## 📊 HIGH PRIORITY (Week 1-2)
-
-### 6. Performance & Scale
-
-**Status:** ⚠️ PARTIAL  
-**What exists:** APIs live and responding ✅  
-**What's missing:** Optimization for 1000+ concurrent users
-
-#### What's Needed
-
-**A. Database Indexing**
-
-```sql
--- Missing indexes on high-query tables:
-CREATE INDEX idx_priceObservations_productId ON priceObservations(productId);
-CREATE INDEX idx_priceObservations_storeId ON priceObservations(storeId);
-CREATE INDEX idx_priceObservations_observedAt ON priceObservations(observedAt DESC);
-CREATE UNIQUE INDEX idx_storeProducts_composite ON storeProducts(storeId, productId);
-CREATE INDEX idx_disputes_productStore ON disputes(productId, storeId);
-```
-
-**Impact:** Confidence API calls drop from 500ms to 50ms
-
-**B. API Caching**
-
-```
-Endpoints to cache:
-- GET /api/leaderboard (300s max-age, user doesn't need fresh every sec)
-- GET /api/prices/confidence (60s, calculation heavy)
-- GET /api/prices/evidence (3600s, immutable after upload)
-
-Strategy:
-- Add `Cache-Control: public, max-age=300` headers
-- Implement Convex query caching
-- CloudFlare caching (if using)
-```
-
-**Impact:** Reduce API load by 70%, save bandwidth
-
-**C. Full-Text Search**
-
-```
-Current search is O(n) scan (slow with 5000+ products)
-Solution: Add search index
-
-Options:
-1. Convex full-text search (beta, native)
-2. Algolia (managed, $10-100/mo)
-3. Elasticsearch (self-hosted, ops overhead)
-
-Recommend: Convex native FTS (free, simple)
-```
-
-**Impact:** Product search drops from 2s to 100ms
-
-**D. Load Testing**
-
-```
-Test with k6 or Locust:
-- 100 concurrent users submitting prices
-- 500 concurrent users viewing leaderboard
-- Peak scenario: 1000 users + price upload spike
-
-Target metrics:
-- p95 latency < 200ms
-- Error rate < 0.1%
-- 0 timeouts
-```
-
-#### Success Criteria
-
-- [ ] Indexes created + query plans reviewed
-- [ ] Cache headers set on all APIs
-- [ ] Full-text search live
-- [ ] Load test passes with 1000 concurrent users
-
-#### Implementation
-
-**Effort:** 8 hours  
-**Timeline:** 1-2 days  
-**Owner:** Dev team
-
----
-
-### 7. Code Quality
-
-**Status:** ⚠️ NEEDS WORK  
-**What's wrong:** 72 lint issues, 5000+ line admin file, `any` types
-
-#### What's Needed
-
-**A. Auto-Fix Lint Issues**
-
-```bash
-npm run lint -- --fix
-```
-
-**Impact:** 42 auto-fixable errors + 30 warnings gone  
-**Effort:** 5 minutes  
-**Benefit:** Cleaner build, faster CI/CD
-
-**B. Replace `<img>` with `next/image`**
-
-```tsx
-// Before
-<img src={productUrl} alt="product" width="200" height="200" />
-
-// After
-<Image 
-  src={productUrl} 
-  alt="product" 
-  width={200} 
-  height={200}
-  priority={false}
-/>
-```
-
-**Files:** admin page (~50 instances), search, market, product pages  
-**Impact:** +20-30% image load performance  
-**Effort:** 45 minutes
-
-**C. Break Up `app/admin/page.tsx` (5085 lines!)**
-
-```
-Current:
-- Single 5000+ line file
-- All state mixed together
-- Hard to locate functions
-- Slow to develop
-
-Target:
-app/admin/page.tsx (main routing)
-├── components/admin/ProductManager.tsx
-├── components/admin/StoreManager.tsx
-├── components/admin/TrainingDataManager.tsx
-├── components/admin/StatsPanel.tsx
-└── components/admin/ActivityLog.tsx
-```
-
-**Impact:** Maintainability 10x, faster builds, testable  
-**Effort:** 2 hours
-
-**D. Replace TypeScript `any` Types**
-
-```typescript
-// Before (not type safe)
-const handlePrice = (data: any) => { ... }
-
-// After (fully typed)
-interface PriceData {
-  productId: Id<"products">;
-  storeId: string;
-  priceCents: number;
-}
-const handlePrice = (data: PriceData) => { ... }
-```
-
-**Files:** admin, API routes  
-**Impact:** Catch bugs at compile time, 100% type safety  
-**Effort:** 2 hours
-
-#### Success Criteria
-
-- [ ] 0 lint errors
-- [ ] All images use `next/image`
-- [ ] Admin components split + organized
-- [ ] 0 `any` types (except necessities)
-
-#### Implementation
-
-**Effort:** 4-5 hours  
-**Timeline:** 1 day  
-**Owner:** Dev team
-
----
-
-### 8. Data Coverage Metrics
-
-**Status:** ❌ NOT SOLVED  
-**Severity:** MEDIUM — Need to know if data is useful
-
-#### What's Needed
-
-**Dashboard showing:**
-
-```
-Per Store:
-- # Products with recent prices
-- % of common items covered
-- Avg price age (how fresh?)
-- Daily submission rate trend
-
-Per Category:
-- # Products in category
-- # With prices (coverage %)
-- Avg confidence score
-- Most active contributors
-
-Regional Heatmap:
-- Price density by ZIP code
-- Submission velocity
-- New stores added this week
-
-Health Thresholds:
-🟢 Good: ≥50 products, ≥80% <7d old, ≥1 new obs/day
-🟡 Warning: ≥30 products, ≥60% <14d old
-🔴 Critical: <20 products or no recent data
-```
-
-**Admin Access:**
-```
-GET /api/admin/coverage?storeId=X&category=Y
-→ Returns coverage metrics + health status
-```
-
-#### Success Criteria
-
-- [ ] Dashboard live in admin panel
-- [ ] Metrics update hourly
-- [ ] Alerts if store coverage drops below threshold
-
-#### Implementation
-
-**Files to create:**
-- `convex/coverage.ts` — Calculate metrics
-- `app/admin/CoverageDashboard.tsx` — Admin UI
-- `app/api/admin/coverage` — API endpoint
-
-**Effort:** 4-5 hours  
-**Timeline:** 1 day  
-**Owner:** Dev team
+Can run parallel with dev work. Not blocking launch but needed before Day 1 users.
 
 ---
 
@@ -681,178 +417,142 @@ GET /api/admin/coverage?storeId=X&category=Y
 - ✅ **Backend APIs** (consensus, confidence, disputes, leaderboard, evidence)
 - ✅ **UI Components** (LeaderboardWidget, ConfidenceBadge, DisputeBadge)
 - ✅ **iOS Integration** (Capacitor framework)
-- ✅ **Receipt Scanning** (LLM + YOLO + PaddleOCR)
+- ✅ **Barcode Scanning** (YOLO + PaddleOCR already in repo)
 - ✅ **Market Page** (price trends, activity feed, store exchanges)
-- ✅ **Convex Schema** (comprehensive L1-L7 data model)
-- ✅ **Build Pipeline** (Next.js, Vercel deployment)
+- ✅ **Receipt Parsing** (currently using Groq LLM, ready for optimization)
+- ✅ **Build Pipeline** (Next.js, Vercel deployment, auto-scaling)
 
 ---
 
-## 📈 ESTIMATED TIMELINE TO LAUNCH
+## 📈 REVISED TIMELINE TO LAUNCH
 
 | Phase | Focus | Effort | Timeline | Owner |
 |-------|-------|--------|----------|-------|
-| **Phase 1** | Cold start seed + data quality + moderation | 28h | 3-4 days | Dev + Sub-agent |
-| **Phase 2** | Retention loops + operations + safety | 40h | 4-5 days | Design + Dev |
-| **Phase 3** | Performance + code quality + testing | 12h | 2 days | Dev |
-| **Phase 4** | Beta launch + user feedback + iterate | — | Launch ready | Dylan |
+| **Research** | Auth UX, Receipt pipeline, Data collection, UI audit | 24h | 1-2 days | Sub-agents (4 parallel) |
+| **Design** | Finalize UX flows, wireframes, design system | 12h | 1 day | Design team |
+| **Phase 1** | Native auth + optimized receipt scanning | 20h | 2 days | Frontend + Backend |
+| **Phase 2** | Data collection gamification + UI polish | 40h | 3-4 days | Frontend + Design |
+| **Phase 3** | Moderation + ops + compliance | 20h | 2 days | Backend + Ops |
+| **Testing** | QA + user feedback + iteration | 16h | 2 days | QA team |
 
-**Total Development:** 80 hours ≈ 2 weeks (focused team)  
-**Total Timeline:** 6-8 weeks (with testing, QA, design reviews)
+**Total Development:** 130 hours ≈ 3-4 weeks (focused team)  
+**Total Timeline:** 4-6 weeks to launch (vs 6-8 before)
 
 ---
 
-## 🚀 IMMEDIATE NEXT STEPS (Today/Tomorrow)
+## 🚀 IMMEDIATE NEXT STEPS (Right Now)
 
-### Priority 1: Unblock Empty App (Cold Start)
+### Spawn 4 Research Sub-Agents (in parallel)
 
-**Action:** Spawn sub-agent to seed 500 products + initial prices  
-**Timeline:** 6 hours  
-**Deliverable:**
-- 500 products imported from OFF API
-- 4,000 storeProducts created (500 × 8 stores)
-- 2-3 observations per product (synthetic but realistic)
-- Sample "scout" users on leaderboard
+**1. Auth UX Research** (6-8 hours)
+```
+Task:
+- Research Clerk embedded sign-in best practices
+- Study how Venmo, Splitwise, Uber handle native mobile auth
+- Analyze iPhone sign-in with Google/Apple (Face ID flow)
+- Document findings + UX recommendations
+Deliverable: 1-page doc with auth UX strategy
+```
 
-**Owner:** Sub-agent / Dev team
+**2. Receipt Scanning Optimization** (8 hours)
+```
+Task:
+- Benchmark Tesseract vs Paddle vs Google Vision API
+- Test on 10 sample receipts (low-light, slanted, crumpled)
+- Measure accuracy + speed + cost for each
+- Design barcode follow-up UX (wireframes)
+- Document findings + recommended approach
+Deliverable: Comparison doc + proposed pipeline design
+```
 
-**Verification:**
-```bash
-curl https://openaisle.vercel.app/api/leaderboard
-→ Shows ≥8 contributors with 100+ observations
+**3. Data Collection UX (Ibotta/Fetch Research)** (6-8 hours)
+```
+Task:
+- Use Ibotta app, document exact UX flow for receipt submission
+- Use Fetch Rewards, document gamification mechanics
+- Analyze what makes users keep submitting (streaks? leaderboard? points?)
+- Reverse-engineer confidence scoring (how do they build trust?)
+- Sketch OpenAisle data collection flow
+Deliverable: Detailed UX specification + wireframes for barcode + receipt flows
+```
+
+**4. Web UI/UX Audit** (6 hours)
+```
+Task:
+- Usability test with 3-5 new users (record sessions)
+- Screenshot review: How does app look on iPhone SE + iPad + desktop?
+- Accessibility audit: Run Lighthouse, check keyboard nav
+- Competitor analysis: Screenshots of Ibotta, Fetch, GroceryPal
+- Document top 10 UX problems + recommendations
+Deliverable: Audit report + priority fixes list
 ```
 
 ---
 
-### Priority 2: Moderation Queue (Data Quality)
+### Then Spawn 2 Implementation Sub-Agents (based on findings)
 
-**Action:** Spawn sub-agent to build admin moderation dashboard  
-**Timeline:** 8 hours  
-**Deliverable:**
-- Admin dashboard to review flagged prices
-- Approve/reject/investigate actions
-- User rep score tracking
-- Audit trail logging
-
-**Owner:** Sub-agent / Dev team
-
-**Verification:**
+**5. Native Auth Implementation** (8 hours)
 ```
-Admin logs in → sees moderation queue
-Can flag/approve prices → user rep updates
+Based on research findings:
+- Implement Clerk embedded sign-in
+- Custom theming to match brand
+- Context preservation on auth redirect
+- Social login (Google, Apple)
+- Magic link (no password)
+Deliverable: Native auth working end-to-end
 ```
 
----
-
-### Priority 3: Operations Planning (Dylan)
-
-**Actions:**
-- [ ] Review + approve data quality policies
-- [ ] Draft Terms of Service (use template from OpenAI/Stripe)
-- [ ] Set up support email (support@openaisle.com)
-- [ ] Create incident response runbook
-
-**Timeline:** 4 hours  
-**Deliverable:** Legal docs + support process documented
-
----
-
-## 📋 Launch Readiness Checklist
-
-- [ ] **Cold Start**
-  - [ ] 500 products seeded
-  - [ ] 8 stores populated
-  - [ ] Initial prices visible
-  - [ ] Leaderboard shows sample scouts
-
-- [ ] **Data Quality**
-  - [ ] Input validation active
-  - [ ] Outlier detection working
-  - [ ] Moderation queue live
-  - [ ] Archival cron running
-
-- [ ] **Retention**
-  - [ ] Streaks system live
-  - [ ] Weekly challenges active
-  - [ ] Notifications sending
-  - [ ] Comments/discussions working
-
-- [ ] **Operations**
-  - [ ] Support email monitored
-  - [ ] Legal docs finalized
-  - [ ] Incident runbook documented
-  - [ ] Monitoring dashboards live
-
-- [ ] **Safety**
-  - [ ] Rate limits enforced
-  - [ ] Reputation system tracking
-  - [ ] Ban system functional
-  - [ ] Spam detection active
-
-- [ ] **Performance**
-  - [ ] Database indexes created
-  - [ ] API caching enabled
-  - [ ] Full-text search live
-  - [ ] Load test passes
-
-- [ ] **Code Quality**
-  - [ ] 0 lint errors
-  - [ ] All images use next/image
-  - [ ] Admin components split
-  - [ ] 0 `any` types
-
-- [ ] **Testing**
-  - [ ] Unit tests passing
-  - [ ] E2E tests for critical flows
-  - [ ] Manual QA complete
-  - [ ] Beta user feedback addressed
-
----
-
-## 💡 Design Notes
-
-### Why This Order?
-
-1. **Cold Start first** — No point building moderation for empty app
-2. **Moderation second** — Protects data as users arrive
-3. **Retention/Ops parallel** — Both needed before public launch
-4. **Performance last** — Optimize after you have real traffic
-
-### Why Skip Seed Data?
-
-You asked for **crowdsource only**. But crowdsourcing 500 products takes months. Cold start seed (temporary, marked as "seed") is needed to:
-- Show the app works
-- Attract early scouts to contribute
-- Let them verify/replace with real data
-
-This is standard (Uber, Lyft, Airbnb all pre-seeded with contractor data).
-
-### Why Moderation First?
-
-The trust system is built (consensus, confidence, disputes). But without gates (validation, moderation), spam destroys it on day 1. Moderators stop bleeding before it happens.
-
----
-
-## 🎯 Success Metrics (Launch)
-
+**6. Receipt Pipeline Optimization** (16 hours)
 ```
-Metrics we need to hit:
-- 500+ products with prices
-- ≥8 stores covered
-- 0 fake prices in consensus
-- <100ms p95 latency
-- ≥50 early scout users
-- 40%+ 7-day retention
-- 4-hour support response time
-- 0 critical security issues
+Based on research findings:
+- Implement chosen OCR solution (Tesseract/Paddle/Google)
+- Build barcode scanning UX
+- Test accuracy on sample receipts
+- Optimize speed (<2 seconds)
+- Document setup for future devs
+Deliverable: Fast, accurate receipt scanning pipeline
 ```
 
 ---
 
-## Questions?
+## 📋 Launch Readiness Checklist (Revised)
 
-- **Cost:** All work is dev time (no new services except optional Freshdesk/$10/mo)
-- **Risk:** Most gaps are mitigation, not features. Low risk.
-- **Timeline:** If you commit 2 devs full-time, launch by mid-March.
+**Critical Path (Must-Have):**
+- [ ] Research: Auth UX strategy finalized
+- [ ] Research: Receipt pipeline optimized
+- [ ] Research: Data collection UX designed
+- [ ] Implementation: Native auth working
+- [ ] Implementation: Receipt scanning <2 seconds
+- [ ] Implementation: Gamification dashboard live
+- [ ] Testing: Usability test passes
+- [ ] Launch: Public beta with 100 users
 
-**Ready to start?** Which would you like to tackle first?
+**Secondary (Can Add Soon After):**
+- [ ] Moderation workflow live
+- [ ] Advanced retention loops (challenges, badges, streaks)
+- [ ] Full compliance docs
+- [ ] Advanced analytics
+
+---
+
+## 💡 Philosophy
+
+**Original Checklist focused on:** Building safety rails, preventing abuse, managing empty database
+
+**Revised Checklist focuses on:** Making users WANT to submit data, making it FAST and EASY, building trust through transparency
+
+**The shift:** Instead of seeding data (wrong), make the submission flow so good users can't resist participating.
+
+---
+
+## Ready to Start Research?
+
+I can spawn 4 research sub-agents right now to investigate:
+1. Native auth best practices
+2. Receipt OCR benchmarks + barcode UX
+3. Ibotta/Fetch data collection mechanics
+4. Web UI/UX audit
+
+Then based on findings, spawn implementation teams.
+
+**Shall I start?**
