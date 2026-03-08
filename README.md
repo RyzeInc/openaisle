@@ -9,6 +9,7 @@ This workspace contains the OpenAisle Next.js app and a landing page designed to
 | Name | Role | Contribution |
 |------|------|--------------|
 | **Durina** | Full-Stack Core Features | Payments integration (Plaid), core product workflows, feature shipping |
+| **Kaler** | Mobile/UX Strategy Lead | UI/UX polish, responsive design, accessibility, design system coherence, user experience strategy |
 
 ## 🍎 iOS Development (NEW!)
 
