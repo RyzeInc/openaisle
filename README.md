@@ -2,6 +2,14 @@
 
 This workspace contains the OpenAisle Next.js app and a landing page designed to reproduce the layout rhythm and structure of the Yuka website while remaining original in branding, copy, and assets.
 
+---
+
+## 🔧 Team Contributors
+
+| Name | Role | Contribution |
+|------|------|--------------|
+| **Durina** | Full-Stack Core Features | Payments integration (Plaid), core product workflows, feature shipping |
+
 ## 🍎 iOS Development (NEW!)
 
 Want to test the app on your iPhone with live reload?
