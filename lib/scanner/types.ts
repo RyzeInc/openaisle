@@ -20,6 +20,144 @@ export interface ExtractedPriceData {
 }
 
 /**
+ * How the tag was physically produced. ESL (electronic shelf label) tags are
+ * small, glossy, and often photographed at an angle — worth knowing because
+ * they carry a QR/barcode that is far more reliable than OCR at that size.
+ */
+export type LabelFormat = "paper" | "esl" | "handwritten" | "unknown";
+
+/**
+ * Retail tag classification, derived from the printed callout.
+ * Drives UI treatment and lets us reason about price validity.
+ */
+export type TagType =
+  | "regular"
+  | "sale"
+  | "clearance"
+  | "rollback"
+  | "price_drop"
+  | "new"
+  | "seasonal_find"
+  | "fan_favorite"
+  | "multibuy"
+  | "unknown";
+
+/** Planogram placement printed on Walmart-style tags: "FAC 1 CAP 6". */
+export interface PlanogramInfo {
+  /** Facings allocated to this product. */
+  facing: number | null;
+  /** Shelf capacity in units. */
+  capacity: number | null;
+}
+
+/**
+ * Nutrition callout panel some chains attach to the shelf tag
+ * (e.g. the "better choice" / Guiding Stars style green panel).
+ */
+export interface NutritionCallout {
+  program: string | null;      // "better choice", "guiding stars", …
+  servingSize: string | null;  // "1 1/4 Cup(s)"
+  calories: number | null;
+  sugarG: number | null;
+  sodiumMg: number | null;
+  fiberG: number | null;
+  satFatG: number | null;
+}
+
+/**
+ * Rich shelf-label understanding returned by the vision model.
+ * Captures every price form present on a tag (any, all, or one).
+ *
+ * Fields below the core pricing block are OPTIONAL: they appear on some
+ * chains' tags and not others, and older stored labels predate them. Treat a
+ * missing field as "not printed on this tag", never as zero.
+ */
+export interface ShelfLabelData {
+  /** The big/main price printed on the tag (dollars), e.g. 3.99 */
+  displayPrice: number | null;
+  /** What the display price is per: each|lb|oz|fl_oz|ct|100ct|kg|g */
+  displayBasis: string | null;
+  /** The smaller legally-required unit price (dollars), e.g. 0.19 */
+  unitPrice: number | null;
+  /** Unit basis for the unit price: oz|lb|fl_oz|ct|100ct|kg|g|each */
+  unitBasis: string | null;
+  /** True for produce/meat/deli sold by weight */
+  isVariableWeight: boolean;
+  /** Package size as printed, e.g. "18.8 oz" */
+  sizeText: string | null;
+  /** Promotion details if any */
+  promo: {
+    type: string | null; // multibuy|sale|bogo|coupon
+    text: string | null;
+    quantity: number | null;
+    totalPrice: number | null;
+    effectiveEach: number | null;
+  } | null;
+  /** Product name printed on the tag */
+  productName: string | null;
+  /** Model confidence in displayPrice (0-1) */
+  confidence: number;
+
+  // ── Price history & savings ────────────────────────────────────────────
+  /** Previous/regular price: "Was $2.69", "WAS $24.96". */
+  wasPrice?: number | null;
+  /** Printed savings amount: the 3.96 in "SAVE 3.96 ON 2". */
+  savingsAmount?: number | null;
+  /** Quantity the savings applies to: the 2 in "SAVE 3.96 ON 2". */
+  savingsQuantity?: number | null;
+
+  // ── Product identity ───────────────────────────────────────────────────
+  brand?: string | null;
+  /**
+   * Alternate sizes the tag price covers: "10.7 or 12-oz pkg." →
+   * ["10.7 oz", "12 oz"]. Critical for matching — the same sign can price
+   * several pack sizes.
+   */
+  sizeAlternatives?: string[];
+  /**
+   * Other products this sign also covers: "or Velveeta Cheese Slices,
+   * 16-oz pkg.". One tag can legitimately price multiple items.
+   */
+  secondaryItems?: string[];
+
+  // ── Codes printed on the tag ───────────────────────────────────────────
+  /** Store/chain item number: ALDI "5601", Kroger "71116", Walmart "3080". */
+  sku?: string | null;
+  /** Partial UPC some ESLs print, e.g. "UPC 0530". Not a full barcode. */
+  upcFragment?: string | null;
+  /** A scannable 1D barcode is present on the tag itself. */
+  barcodePresent?: boolean;
+  /** A QR / 2D code is present — usually far easier to read than the text. */
+  qrPresent?: boolean;
+
+  // ── Retail operations metadata ─────────────────────────────────────────
+  retailer?: string | null;
+  /** Store number printed on the sign (Kroger footer "1218"). */
+  storeNumber?: string | null;
+  /** Department code: GROC, MEA, DEL, BAK, PRO, DIS, … */
+  department?: string | null;
+  /** Print-batch sequence number, e.g. Kroger "(1557)". */
+  batchNumber?: string | null;
+  /** When the ad starts. Kroger prints MMDD ("0401"); normalize to ISO. */
+  adStartDate?: string | null;
+  /** Expiry printed on clearance/seasonal tags ("05/07/2025"). */
+  priceValidUntil?: string | null;
+  /** "FAC 1 CAP 6" — facings and shelf capacity. */
+  planogram?: PlanogramInfo | null;
+
+  // ── Tag classification ─────────────────────────────────────────────────
+  tagType?: TagType | null;
+  labelFormat?: LabelFormat | null;
+  /** Raw callout text as printed: ["PRICE DROPS"], ["ROLLBACK"], ["NEW!"]. */
+  badges?: string[];
+  /** "QUANTITY LIMITS PER HOUSEHOLD APPLY", "Limit 4". */
+  quantityLimit?: string | null;
+
+  // ── Nutrition callout panel ────────────────────────────────────────────
+  nutritionCallout?: NutritionCallout | null;
+}
+
+/**
  * Bounding box for detected content (normalized 0-1 coordinates)
  */
 export interface BoundingBox {
@@ -71,6 +209,8 @@ export interface ScanResult {
   timestamp: number;
   /** Extended price data for price scans (main price + unit price) */
   priceData?: ExtractedPriceData;
+  /** Rich shelf-label understanding from the vision model (all price forms) */
+  label?: ShelfLabelData;
   /** Bounding box of detected content (normalized 0-1) */
   boundingBox?: BoundingBox;
   /** Processing latency for this frame in ms */
@@ -161,4 +301,4 @@ export interface ScannerEngine {
   getLastCapturedImage?(): ImageData | null;
 }
 
-export type EngineName = "zxing" | "zxing-turbo" | "tesseract" | "tesseract-turbo" | "paddleocr" | "scandit-placeholder";
+export type EngineName = "zxing" | "zxing-turbo" | "tesseract" | "tesseract-turbo" | "paddleocr" | "vision-price" | "scandit-placeholder";

@@ -8,28 +8,28 @@ import {
   loadReceiptLabel,
   getAvailableReceipts,
   calculateMetrics,
-  formatMetricsReport,
+  hasCorpus,
 } from '../../lib/test-helpers/test-utils'
+
+// Corpus-dependent benchmarks run only when a labeled corpus is present;
+// otherwise they are honestly skipped (the previous suite faked a pass with
+// `expect(true).toBe(true)`, masking that nothing was measured).
+const corpusTest = hasCorpus() ? test : test.skip
 
 describe('Accuracy Benchmarking', () => {
   const ACCURACY_THRESHOLD = 0.90 // 90% minimum
   const KEY_FIELD_THRESHOLD = 0.95 // 95% for critical fields
 
-  let overallMetrics: Record<string, any> = {}
+  const overallMetrics: Record<string, any> = {}
 
   describe('Corpus Availability', () => {
-    test('should verify corpus contains receipts', () => {
+    corpusTest('should verify corpus contains receipts', () => {
       const receipts = getAvailableReceipts()
-      if (receipts.size > 0) {
-        console.log(`✓ Corpus contains ${receipts.size} store types`)
-        expect(receipts.size).toBeGreaterThan(0)
-      } else {
-        console.warn('⚠️ Corpus is empty; using mock receipts for testing')
-        expect(true).toBe(true)
-      }
+      console.log(`✓ Corpus contains ${receipts.size} store types`)
+      expect(receipts.size).toBeGreaterThan(0)
     })
 
-    test('should verify labeled receipts per store', () => {
+    corpusTest('should verify labeled receipts per store', () => {
       const receipts = getAvailableReceipts()
 
       for (const [store, indices] of receipts.entries()) {
@@ -40,7 +40,7 @@ describe('Accuracy Benchmarking', () => {
   })
 
   describe('Field-Level Accuracy', () => {
-    test('should measure store name accuracy', () => {
+    corpusTest('should measure store name accuracy', () => {
       const receipts = getAvailableReceipts()
       const storeMetrics: number[] = []
 
@@ -75,7 +75,7 @@ describe('Accuracy Benchmarking', () => {
       }
     })
 
-    test('should measure total price accuracy', () => {
+    corpusTest('should measure total price accuracy', () => {
       const receipts = getAvailableReceipts()
       const totalMetrics: number[] = []
 
@@ -112,7 +112,7 @@ describe('Accuracy Benchmarking', () => {
       }
     })
 
-    test('should measure tax accuracy', () => {
+    corpusTest('should measure tax accuracy', () => {
       const receipts = getAvailableReceipts()
       const taxMetrics: number[] = []
 
@@ -154,7 +154,7 @@ describe('Accuracy Benchmarking', () => {
       }
     })
 
-    test('should measure items/line items accuracy', () => {
+    corpusTest('should measure items/line items accuracy', () => {
       const receipts = getAvailableReceipts()
       const itemMetrics: any[] = []
 
@@ -201,7 +201,7 @@ describe('Accuracy Benchmarking', () => {
   })
 
   describe('Store-Level Accuracy', () => {
-    test('should measure accuracy per store', () => {
+    corpusTest('should measure accuracy per store', () => {
       const receipts = getAvailableReceipts()
       const storeAccuracies: Record<string, number[]> = {}
 
@@ -234,7 +234,7 @@ describe('Accuracy Benchmarking', () => {
   })
 
   describe('Condition-Level Accuracy', () => {
-    test('should handle good lighting conditions', () => {
+    corpusTest('should handle good lighting conditions', () => {
       // Good lighting is the current test condition
       const receipts = getAvailableReceipts()
       let totalAccuracy = 0

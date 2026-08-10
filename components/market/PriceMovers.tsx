@@ -4,35 +4,6 @@ import { useQuery } from "convex/react";
 import { api } from "@/convex/_generated/api";
 import { TrendingUp, TrendingDown, Clock, Package, AlertTriangle } from "lucide-react";
 import { cn } from "@/lib/utils";
-import { Area, AreaChart, ResponsiveContainer } from "recharts";
-
-// Mini sparkline for table rows
-function RowSparkline({ direction }: { direction: "up" | "down" | "flat" }) {
-  const isUp = direction === "up";
-  const color = isUp ? "#10b981" : "#ef4444";
-
-  // Generate trend data based on direction
-  const data = Array.from({ length: 12 }, (_, i) => ({
-    v: isUp ? 50 + i * 3 + Math.random() * 10 : 100 - i * 3 - Math.random() * 10,
-  }));
-
-  return (
-    <div className="w-16 h-6">
-      <ResponsiveContainer width="100%" height="100%">
-        <AreaChart data={data} margin={{ top: 0, right: 0, bottom: 0, left: 0 }}>
-          <Area
-            type="monotone"
-            dataKey="v"
-            stroke={color}
-            strokeWidth={1.5}
-            fill="transparent"
-            isAnimationActive={false}
-          />
-        </AreaChart>
-      </ResponsiveContainer>
-    </div>
-  );
-}
 
 interface MoverRowProps {
   name: string;
@@ -124,11 +95,6 @@ function MoverRow({
         </span>
       </td>
 
-      {/* Trend */}
-      <td className="py-3 px-4">
-        <RowSparkline direction={isUp ? "up" : "down"} />
-      </td>
-
       {/* Time */}
       <td className="py-3 px-4">
         <div className="flex items-center gap-1.5 text-xs text-zinc-500">
@@ -217,7 +183,6 @@ export function PriceMovers() {
                   <th className="py-2 px-4 font-medium text-right">Now</th>
                   <th className="py-2 px-4 font-medium text-right">Δ$</th>
                   <th className="py-2 px-4 font-medium text-right">Δ%</th>
-                  <th className="py-2 px-4 font-medium">Trend</th>
                   <th className="py-2 px-4 font-medium">When</th>
                 </tr>
               </thead>
@@ -258,7 +223,6 @@ export function PriceMovers() {
                   <th className="py-2 px-4 font-medium text-right">Now</th>
                   <th className="py-2 px-4 font-medium text-right">Δ$</th>
                   <th className="py-2 px-4 font-medium text-right">Δ%</th>
-                  <th className="py-2 px-4 font-medium">Trend</th>
                   <th className="py-2 px-4 font-medium">When</th>
                 </tr>
               </thead>

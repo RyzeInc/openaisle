@@ -1,8 +1,6 @@
 // convex/achievements.ts
 import { mutation, query } from "./_generated/server";
 import { v } from "convex/values";
-import type { Doc, Id } from "./_generated/dataModel";
-import type { MutationCtx } from "./_generated/server";
 
 // ============================================================================
 // BADGE DEFINITIONS
@@ -527,326 +525,6 @@ export const getContributionStats = query({
 });
 
 // ============================================================================
-// CONTRIBUTION TRACKING & BADGE AWARDING
-// ============================================================================
-
-async function getUserFromOwnerKey(ctx: MutationCtx, ownerKey: string): Promise<Doc<"users"> | null> {
-  // ownerKey could be clerkUserId or a device ID
-  // First try to find by clerkUserId
-  const user = await ctx.db
-    .query("users")
-    .withIndex("by_clerkUserId", (q) => q.eq("clerkUserId", ownerKey))
-    .first();
-  
-  return user;
-}
-
-async function checkAndAwardBadges(
-  ctx: MutationCtx,
-  userId: Id<"users">,
-  // eslint-disable-next-line @typescript-eslint/no-unused-vars
-  _contributionType: string, // captured for logging and future extensibility
-): Promise<string[]> {
-  const awardedBadges: string[] = [];
-  const now = Date.now();
-  
-  // Get user's contribution counts
-  const contributions = await ctx.db
-    .query("contributionLog")
-    .withIndex("by_user", (q) => q.eq("userId", userId))
-    .collect();
-  
-  const priceContributions = contributions.filter(
-    (c) => c.type === "price_scan" || c.type === "price_update"
-  ).length;
-  
-  const communityPosts = contributions.filter((c) => c.type === "community_post").length;
-  
-  // Get user's current streaks
-  const streaks = await ctx.db
-    .query("userStreaks")
-    .withIndex("by_user_type", (q) => q.eq("userId", userId).eq("streakType", "daily_scan"))
-    .first();
-  
-  const currentStreak = streaks?.currentStreak ?? 0;
-  
-  // Get all badges
-  const allBadges = await ctx.db.query("badges").collect();
-  
-  // Get user's already unlocked badges
-  const userBadges = await ctx.db
-    .query("userBadges")
-    .withIndex("by_user", (q) => q.eq("userId", userId))
-    .collect();
-  
-  const unlockedBadgeIds = new Set(userBadges.map((ub) => ub.badgeId));
-  
-  // Check each badge for unlock conditions
-  for (const badge of allBadges) {
-    if (unlockedBadgeIds.has(badge._id)) continue;
-    
-    let shouldUnlock = false;
-    
-    switch (badge.slug) {
-      case "first_scan":
-        shouldUnlock = priceContributions >= 1;
-        break;
-      case "price_pioneer":
-        shouldUnlock = priceContributions >= 10;
-        break;
-      case "price_hunter":
-        shouldUnlock = priceContributions >= 50;
-        break;
-      case "price_master":
-        shouldUnlock = priceContributions >= 100;
-        break;
-      case "streak_starter":
-        shouldUnlock = currentStreak >= 3;
-        break;
-      case "week_warrior":
-        shouldUnlock = currentStreak >= 7;
-        break;
-      case "streak_champion":
-        shouldUnlock = currentStreak >= 30;
-        break;
-      case "community_voice":
-        shouldUnlock = communityPosts >= 1;
-        break;
-    }
-    
-    if (shouldUnlock) {
-      await ctx.db.insert("userBadges", {
-        userId,
-        badgeId: badge._id,
-        unlockedAt: now,
-        progress: undefined,
-      });
-      
-      // Award points
-      const stats = await ctx.db
-        .query("userStats")
-        .withIndex("by_userId", (q) => q.eq("userId", userId))
-        .first();
-      
-      if (stats) {
-        await ctx.db.patch(stats._id, {
-          communityPoints: stats.communityPoints + badge.pointsAwarded,
-          updatedAt: now,
-        });
-      }
-      
-      awardedBadges.push(badge.name);
-      
-      // Check if badge unlocks any cosmetics
-      await unlockBadgeCosmetics(ctx, userId, badge.slug);
-    }
-  }
-  
-  return awardedBadges;
-}
-
-async function unlockBadgeCosmetics(
-  ctx: MutationCtx,
-  userId: Id<"users">,
-  badgeSlug: string
-): Promise<void> {
-  const now = Date.now();
-  
-  // Find cosmetics unlocked by this badge
-  const cosmetics = await ctx.db.query("avatarCosmetics").collect();
-  
-  for (const cosmetic of cosmetics) {
-    if (cosmetic.unlockMethod === "badge" && cosmetic.unlockRequirement === badgeSlug) {
-      // Check if already unlocked
-      const existing = await ctx.db
-        .query("userCosmetics")
-        .withIndex("by_user_cosmetic", (q) => q.eq("userId", userId).eq("cosmeticId", cosmetic._id))
-        .first();
-      
-      if (!existing) {
-        await ctx.db.insert("userCosmetics", {
-          userId,
-          cosmeticId: cosmetic._id,
-          unlockedAt: now,
-          equipped: false,
-        });
-      }
-    }
-  }
-}
-
-async function updateStreak(
-  ctx: MutationCtx,
-  userId: Id<"users">,
-  streakType: string
-): Promise<{ current: number; isNewDay: boolean }> {
-  const now = Date.now();
-  const today = new Date().toISOString().split("T")[0]; // "2026-01-05"
-  
-  const existingStreak = await ctx.db
-    .query("userStreaks")
-    .withIndex("by_user_type", (q) => q.eq("userId", userId).eq("streakType", streakType))
-    .first();
-  
-  if (!existingStreak) {
-    // First activity ever
-    await ctx.db.insert("userStreaks", {
-      userId,
-      streakType,
-      currentStreak: 1,
-      longestStreak: 1,
-      lastActivityDate: today,
-      updatedAt: now,
-    });
-    return { current: 1, isNewDay: true };
-  }
-  
-  if (existingStreak.lastActivityDate === today) {
-    // Already logged activity today
-    return { current: existingStreak.currentStreak, isNewDay: false };
-  }
-  
-  // Check if yesterday
-  const yesterday = new Date(Date.now() - 24 * 60 * 60 * 1000).toISOString().split("T")[0];
-  
-  let newStreak: number;
-  if (existingStreak.lastActivityDate === yesterday) {
-    // Continuing streak
-    newStreak = existingStreak.currentStreak + 1;
-  } else {
-    // Streak broken, starting fresh
-    newStreak = 1;
-  }
-  
-  const newLongest = Math.max(existingStreak.longestStreak, newStreak);
-  
-  await ctx.db.patch(existingStreak._id, {
-    currentStreak: newStreak,
-    longestStreak: newLongest,
-    lastActivityDate: today,
-    updatedAt: now,
-  });
-  
-  // Check if streak unlocks any cosmetics
-  await unlockStreakCosmetics(ctx, userId, newStreak);
-  
-  return { current: newStreak, isNewDay: true };
-}
-
-async function unlockStreakCosmetics(
-  ctx: MutationCtx,
-  userId: Id<"users">,
-  streakDays: number
-): Promise<void> {
-  const now = Date.now();
-  
-  const cosmetics = await ctx.db.query("avatarCosmetics").collect();
-  
-  for (const cosmetic of cosmetics) {
-    if (cosmetic.unlockMethod === "streak" && cosmetic.unlockRequirement) {
-      const requiredStreak = parseInt(cosmetic.unlockRequirement, 10);
-      if (streakDays >= requiredStreak) {
-        const existing = await ctx.db
-          .query("userCosmetics")
-          .withIndex("by_user_cosmetic", (q) => q.eq("userId", userId).eq("cosmeticId", cosmetic._id))
-          .first();
-        
-        if (!existing) {
-          await ctx.db.insert("userCosmetics", {
-            userId,
-            cosmeticId: cosmetic._id,
-            unlockedAt: now,
-            equipped: false,
-          });
-        }
-      }
-    }
-  }
-}
-
-// Main function to record a contribution and trigger badge checks
-export const recordContribution = mutation({
-  args: {
-    ownerKey: v.string(),
-    type: v.union(
-      v.literal("price_scan"),
-      v.literal("price_update"),
-      v.literal("new_product"),
-      v.literal("photo_evidence"),
-      v.literal("community_post"),
-      v.literal("helpful_vote")
-    ),
-    referenceId: v.optional(v.string()),
-  },
-  handler: async (ctx, { ownerKey, type, referenceId }) => {
-    const user = await getUserFromOwnerKey(ctx, ownerKey);
-    if (!user) {
-      return { success: false, message: "User not found" };
-    }
-    
-    const now = Date.now();
-    
-    // Calculate points based on contribution type
-    const pointsMap: Record<string, number> = {
-      price_scan: 5,
-      price_update: 3,
-      new_product: 10,
-      photo_evidence: 2,
-      community_post: 5,
-      helpful_vote: 1,
-    };
-    
-    const pointsEarned = pointsMap[type] ?? 1;
-    
-    // Log the contribution
-    await ctx.db.insert("contributionLog", {
-      userId: user._id,
-      type,
-      referenceId,
-      pointsEarned,
-      createdAt: now,
-    });
-    
-    // Update user stats
-    const stats = await ctx.db
-      .query("userStats")
-      .withIndex("by_userId", (q) => q.eq("userId", user._id))
-      .first();
-    
-    if (stats) {
-      await ctx.db.patch(stats._id, {
-        communityPoints: stats.communityPoints + pointsEarned,
-        contributionsCount: stats.contributionsCount + 1,
-        updatedAt: now,
-      });
-    }
-    
-    // Update streak for scan-related contributions
-    let streakInfo = null;
-    if (type === "price_scan" || type === "price_update") {
-      streakInfo = await updateStreak(ctx, user._id, "daily_scan");
-      
-      // Update streakDays in userStats
-      if (stats && streakInfo.isNewDay) {
-        await ctx.db.patch(stats._id, {
-          streakDays: streakInfo.current,
-        });
-      }
-    }
-    
-    // Check for new badges
-    const newBadges = await checkAndAwardBadges(ctx, user._id, type);
-    
-    return {
-      success: true,
-      pointsEarned,
-      newBadges,
-      streak: streakInfo?.current,
-    };
-  },
-});
-
-// ============================================================================
 // COSMETIC MANAGEMENT
 // ============================================================================
 
@@ -904,6 +582,42 @@ export const equipCosmetic = mutation({
       });
     }
     
+    return { success: true };
+  },
+});
+
+export const unequipCosmeticType = mutation({
+  args: {
+    type: v.union(
+      v.literal("frame"),
+      v.literal("background"),
+      v.literal("accessory"),
+      v.literal("effect"),
+    ),
+  },
+  handler: async (ctx, { type }) => {
+    const identity = await ctx.auth.getUserIdentity();
+    if (!identity) throw new Error("Not authenticated");
+
+    const user = await ctx.db
+      .query("users")
+      .withIndex("by_clerkUserId", (q) => q.eq("clerkUserId", identity.subject))
+      .first();
+    if (!user) throw new Error("User not found");
+
+    const userCosmetics = await ctx.db
+      .query("userCosmetics")
+      .withIndex("by_user", (q) => q.eq("userId", user._id))
+      .collect();
+
+    for (const userCosmetic of userCosmetics) {
+      if (!userCosmetic.equipped) continue;
+      const cosmetic = await ctx.db.get(userCosmetic.cosmeticId);
+      if (cosmetic?.type === type) {
+        await ctx.db.patch(userCosmetic._id, { equipped: false });
+      }
+    }
+
     return { success: true };
   },
 });

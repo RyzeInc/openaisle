@@ -1,6 +1,13 @@
 import { mutation, query, type QueryCtx } from "./_generated/server";
 import { v } from "convex/values";
 import type { Id } from "./_generated/dataModel";
+import {
+  assertOwns,
+  isAnonymousOwnerKey,
+  requireIdentity,
+  resolveOwnerForRead,
+  resolveOwnerForWrite,
+} from "./lib/auth";
 
 function formatMoney(cents: number | null | undefined): string | null {
   if (cents == null) return null;
@@ -77,12 +84,15 @@ type BasketLine = {
 
 export const getBasketView = query({
   args: {
-    ownerKey: v.string(),
+    ownerKey: v.optional(v.string()),
     currentStoreId: v.optional(v.id("stores")),
     compareStoreId: v.optional(v.id("stores")),
   },
   handler: async (ctx, { ownerKey, currentStoreId, compareStoreId }) => {
-    const basket = await ctx.db.query("baskets").withIndex("by_owner", (q) => q.eq("ownerKey", ownerKey)).first();
+    const owner = await resolveOwnerForRead(ctx, ownerKey);
+    const basket = owner
+      ? await ctx.db.query("baskets").withIndex("by_owner", (q) => q.eq("ownerKey", owner.ownerKey)).first()
+      : null;
     if (!basket) {
       return { basket: null, lines: [], totals: { current: 0, compare: 0, delta: 0 } };
     }
@@ -139,18 +149,19 @@ export const getBasketView = query({
  * Returns the basket ID.
  */
 export const ensureBasket = mutation({
-  args: { ownerKey: v.string(), name: v.optional(v.string()) },
+  args: { ownerKey: v.optional(v.string()), name: v.optional(v.string()) },
   handler: async (ctx, { ownerKey, name }) => {
+    const owner = await resolveOwnerForWrite(ctx, ownerKey);
     const existing = await ctx.db
       .query("baskets")
-      .withIndex("by_owner", (q) => q.eq("ownerKey", ownerKey))
+      .withIndex("by_owner", (q) => q.eq("ownerKey", owner.ownerKey))
       .first();
-    
+
     if (existing) return existing._id;
 
     const now = Date.now();
     return await ctx.db.insert("baskets", {
-      ownerKey,
+      ownerKey: owner.ownerKey,
       name: name ?? "My Basket",
       createdAt: now,
       updatedAt: now,
@@ -164,23 +175,24 @@ export const ensureBasket = mutation({
  */
 export const addItem = mutation({
   args: {
-    ownerKey: v.string(),
+    ownerKey: v.optional(v.string()),
     productId: v.id("products"),
     quantity: v.optional(v.number()),
   },
   handler: async (ctx, { ownerKey, productId, quantity }) => {
     const now = Date.now();
     const qty = quantity ?? 1;
+    const owner = await resolveOwnerForWrite(ctx, ownerKey);
 
     // Ensure basket exists
     let basket = await ctx.db
       .query("baskets")
-      .withIndex("by_owner", (q) => q.eq("ownerKey", ownerKey))
+      .withIndex("by_owner", (q) => q.eq("ownerKey", owner.ownerKey))
       .first();
 
     if (!basket) {
       const basketId = await ctx.db.insert("baskets", {
-        ownerKey,
+        ownerKey: owner.ownerKey,
         name: "My Basket",
         createdAt: now,
         updatedAt: now,
@@ -231,10 +243,17 @@ export const updateQuantity = mutation({
   args: {
     itemId: v.id("basketItems"),
     quantity: v.number(),
+    ownerKey: v.optional(v.string()),
   },
-  handler: async (ctx, { itemId, quantity }) => {
+  handler: async (ctx, { itemId, quantity, ownerKey }) => {
     const item = await ctx.db.get(itemId);
     if (!item) throw new Error("Basket item not found");
+
+    // Addressed by item id, so nothing here ties the row to the caller unless
+    // we check the owning basket.
+    const basket = await ctx.db.get(item.basketId);
+    if (!basket) throw new Error("Basket not found");
+    await assertOwns(ctx, basket.ownerKey, ownerKey);
 
     const now = Date.now();
 
@@ -244,11 +263,7 @@ export const updateQuantity = mutation({
       await ctx.db.patch(itemId, { quantity, updatedAt: now });
     }
 
-    // Update basket timestamp
-    const basket = await ctx.db.get(item.basketId);
-    if (basket) {
-      await ctx.db.patch(basket._id, { updatedAt: now });
-    }
+    await ctx.db.patch(basket._id, { updatedAt: now });
 
     return { deleted: quantity <= 0 };
   },
@@ -258,18 +273,17 @@ export const updateQuantity = mutation({
  * Remove an item from the basket.
  */
 export const removeItem = mutation({
-  args: { itemId: v.id("basketItems") },
-  handler: async (ctx, { itemId }) => {
+  args: { itemId: v.id("basketItems"), ownerKey: v.optional(v.string()) },
+  handler: async (ctx, { itemId, ownerKey }) => {
     const item = await ctx.db.get(itemId);
     if (!item) return { deleted: false };
 
-    await ctx.db.delete(itemId);
-
-    // Update basket timestamp
     const basket = await ctx.db.get(item.basketId);
-    if (basket) {
-      await ctx.db.patch(basket._id, { updatedAt: Date.now() });
-    }
+    if (!basket) return { deleted: false };
+    await assertOwns(ctx, basket.ownerKey, ownerKey);
+
+    await ctx.db.delete(itemId);
+    await ctx.db.patch(basket._id, { updatedAt: Date.now() });
 
     return { deleted: true };
   },
@@ -279,11 +293,12 @@ export const removeItem = mutation({
  * Clear all items from the basket.
  */
 export const clearBasket = mutation({
-  args: { ownerKey: v.string() },
+  args: { ownerKey: v.optional(v.string()) },
   handler: async (ctx, { ownerKey }) => {
+    const owner = await resolveOwnerForWrite(ctx, ownerKey);
     const basket = await ctx.db
       .query("baskets")
-      .withIndex("by_owner", (q) => q.eq("ownerKey", ownerKey))
+      .withIndex("by_owner", (q) => q.eq("ownerKey", owner.ownerKey))
       .first();
 
     if (!basket) return { deleted: 0 };
@@ -303,20 +318,140 @@ export const clearBasket = mutation({
   },
 });
 
+/** Max priceObservations re-keyed per call; more are reported via `remaining`. */
+const CLAIM_OBSERVATION_BATCH = 500;
+
+/**
+ * Re-key a device's anonymous data onto the signed-in user.
+ *
+ * Called once from UserBootstrap after sign-in with the device's stored
+ * `oa_owner_key`. Without this, signing in orphans the basket and every past
+ * scan, because writes now land under the Clerk id instead of `anon_*`.
+ *
+ * Idempotent: safe to call repeatedly, and safe to call when there is nothing
+ * to claim. Re-run while `remaining > 0` to finish large observation backlogs.
+ */
+export const claimAnonymousOwner = mutation({
+  args: { anonKey: v.string() },
+  handler: async (ctx, { anonKey }) => {
+    const identity = await requireIdentity(ctx);
+    const clerkUserId = identity.subject;
+
+    // Without this check the mutation is an account-takeover primitive: pass
+    // someone else's `user_...` key and their data would be re-keyed to you.
+    if (!isAnonymousOwnerKey(anonKey) || anonKey === clerkUserId) {
+      throw new Error("claimAnonymousOwner only accepts this device's anon_* key");
+    }
+
+    const now = Date.now();
+
+    // 1) Basket — merge into an existing one rather than leaving two behind.
+    const anonBasket = await ctx.db
+      .query("baskets")
+      .withIndex("by_owner", (q) => q.eq("ownerKey", anonKey))
+      .first();
+
+    let mergedItems = 0;
+
+    if (anonBasket) {
+      const ownBasket = await ctx.db
+        .query("baskets")
+        .withIndex("by_owner", (q) => q.eq("ownerKey", clerkUserId))
+        .first();
+
+      if (!ownBasket) {
+        await ctx.db.patch(anonBasket._id, { ownerKey: clerkUserId, updatedAt: now });
+      } else {
+        const anonItems = await ctx.db
+          .query("basketItems")
+          .withIndex("by_basket", (q) => q.eq("basketId", anonBasket._id))
+          .collect();
+
+        for (const item of anonItems) {
+          const existing = item.productId
+            ? await ctx.db
+                .query("basketItems")
+                .withIndex("by_basket_product", (q) =>
+                  q.eq("basketId", ownBasket._id).eq("productId", item.productId)
+                )
+                .first()
+            : null;
+
+          if (existing) {
+            await ctx.db.patch(existing._id, {
+              quantity: existing.quantity + item.quantity,
+              updatedAt: now,
+            });
+            await ctx.db.delete(item._id);
+          } else {
+            await ctx.db.patch(item._id, { basketId: ownBasket._id, updatedAt: now });
+          }
+          mergedItems++;
+        }
+
+        await ctx.db.delete(anonBasket._id);
+        await ctx.db.patch(ownBasket._id, { updatedAt: now });
+      }
+    }
+
+    // 2) Store state — keep whichever the signed-in account already has.
+    const anonStoreState = await ctx.db
+      .query("userStoreState")
+      .withIndex("by_owner", (q) => q.eq("ownerKey", anonKey))
+      .first();
+
+    if (anonStoreState) {
+      const ownStoreState = await ctx.db
+        .query("userStoreState")
+        .withIndex("by_owner", (q) => q.eq("ownerKey", clerkUserId))
+        .first();
+
+      if (ownStoreState) {
+        await ctx.db.delete(anonStoreState._id);
+      } else {
+        await ctx.db.patch(anonStoreState._id, { ownerKey: clerkUserId, updatedAt: now });
+      }
+    }
+
+    // 3) Price observations — bounded per call so the mutation stays inside
+    // Convex's transaction limits on large histories.
+    const observations = await ctx.db
+      .query("priceObservations")
+      .withIndex("by_owner", (q) => q.eq("ownerKey", anonKey))
+      .take(CLAIM_OBSERVATION_BATCH);
+
+    for (const observation of observations) {
+      await ctx.db.patch(observation._id, { ownerKey: clerkUserId });
+    }
+
+    const remaining = await ctx.db
+      .query("priceObservations")
+      .withIndex("by_owner", (q) => q.eq("ownerKey", anonKey))
+      .take(1);
+
+    return {
+      claimedObservations: observations.length,
+      mergedItems,
+      remaining: remaining.length > 0,
+    };
+  },
+});
+
 /**
  * Get enriched basket with full price observation data for each item.
  * Used for detailed basket view with confidence indicators.
  */
 export const getDetailedBasketView = query({
   args: {
-    ownerKey: v.string(),
+    ownerKey: v.optional(v.string()),
     currentStoreId: v.optional(v.id("stores")),
     compareStoreId: v.optional(v.id("stores")),
   },
   handler: async (ctx, { ownerKey, currentStoreId, compareStoreId }) => {
-    const basket = await ctx.db
+    const owner = await resolveOwnerForRead(ctx, ownerKey);
+    const basket = !owner ? null : await ctx.db
       .query("baskets")
-      .withIndex("by_owner", (q) => q.eq("ownerKey", ownerKey))
+      .withIndex("by_owner", (q) => q.eq("ownerKey", owner.ownerKey))
       .first();
 
     if (!basket) {
@@ -420,13 +555,14 @@ export const getDetailedBasketView = query({
  */
 export const getBasketStoreTotals = query({
   args: {
-    ownerKey: v.string(),
+    ownerKey: v.optional(v.string()),
   },
   handler: async (ctx, { ownerKey }) => {
     try {
-      const basket = await ctx.db
+      const owner = await resolveOwnerForRead(ctx, ownerKey);
+      const basket = !owner ? null : await ctx.db
         .query("baskets")
-        .withIndex("by_owner", (q) => q.eq("ownerKey", ownerKey))
+        .withIndex("by_owner", (q) => q.eq("ownerKey", owner.ownerKey))
         .first();
 
       if (!basket) {

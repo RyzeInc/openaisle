@@ -6,6 +6,7 @@ import { ZXingTurboBarcodeEngine } from "./zxingTurboEngine";
 import { TesseractPriceEngine } from "./tesseractEngine";
 import { TesseractTurboPriceEngine } from "./tesseractTurboEngine";
 import { PaddleOCREngine } from "./paddleOCREngine";
+import { VisionPriceEngine } from "./visionPriceEngine";
 import { ScanditPlaceholderEngine } from "./scanditEngine";
 
 export * from "./types";
@@ -13,6 +14,7 @@ export * from "./framePipeline";
 export { ZXingTurboBarcodeEngine } from "./zxingTurboEngine";
 export { TesseractTurboPriceEngine } from "./tesseractTurboEngine";
 export { PaddleOCREngine } from "./paddleOCREngine";
+export { VisionPriceEngine } from "./visionPriceEngine";
 
 /**
  * Create a scanner engine by name.
@@ -22,7 +24,8 @@ export { PaddleOCREngine } from "./paddleOCREngine";
  * - "zxing-turbo": High-performance barcode scanner (60fps, 4+ decodes/sec)
  * - "tesseract": Standard OCR price scanner (2 scans/sec)
  * - "tesseract-turbo": High-performance OCR scanner (4+ scans/sec)
- * - "paddleocr": PaddleOCR ONNX-based price scanner (4+ scans/sec, most accurate)
+ * - "paddleocr": PaddleOCR ONNX-based price scanner (deprecated; unreliable)
+ * - "vision-price": Vision-LLM shelf-label reader (all devices, capture-button)
  * - "scandit-placeholder": Placeholder for future Scandit integration
  */
 export function createScannerEngine(engineName: EngineName): ScannerEngine {
@@ -41,6 +44,9 @@ export function createScannerEngine(engineName: EngineName): ScannerEngine {
     }
     case "paddleocr": {
       return new PaddleOCREngine();
+    }
+    case "vision-price": {
+      return new VisionPriceEngine();
     }
     case "scandit-placeholder": {
       return new ScanditPlaceholderEngine();

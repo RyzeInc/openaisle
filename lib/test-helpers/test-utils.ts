@@ -2,11 +2,19 @@ import * as fs from 'fs'
 import * as path from 'path'
 
 /**
+ * Root of the labeled receipt corpus. Defaults to a repo-relative fixtures
+ * directory so tests are portable across machines and CI; override with the
+ * CORPUS_PATH env var to point at a larger local/production corpus.
+ */
+export const CORPUS_ROOT =
+  process.env.CORPUS_PATH || path.join(process.cwd(), '__tests__/fixtures/corpus')
+
+/**
  * Load receipt image from corpus
  */
 export function loadReceiptImage(store: string, index: number): Buffer {
   const corpusPath = path.join(
-    process.env.CORPUS_PATH || '/Users/nellus/.openclaw/workspace-ren/corpus',
+    CORPUS_ROOT,
     store,
     'good-lighting',
     `receipt_${index}.jpg`
@@ -24,7 +32,7 @@ export function loadReceiptImage(store: string, index: number): Buffer {
  */
 export function loadReceiptLabel(store: string, index: number): any {
   const corpusPath = path.join(
-    process.env.CORPUS_PATH || '/Users/nellus/.openclaw/workspace-ren/corpus',
+    CORPUS_ROOT,
     store,
     'good-lighting',
     'labels',
@@ -42,9 +50,10 @@ export function loadReceiptLabel(store: string, index: number): any {
  * Get available receipts in corpus
  */
 export function getAvailableReceipts(): Map<string, number[]> {
-  const corpusPath =
-    process.env.CORPUS_PATH || '/Users/nellus/.openclaw/workspace-ren/corpus'
+  const corpusPath = CORPUS_ROOT
   const receipts = new Map<string, number[]>()
+
+  if (!fs.existsSync(corpusPath)) return receipts
 
   const stores = fs.readdirSync(corpusPath)
   for (const store of stores) {
@@ -68,6 +77,14 @@ export function getAvailableReceipts(): Map<string, number[]> {
   }
 
   return receipts
+}
+
+/**
+ * Whether a labeled receipt corpus is actually present. Corpus-dependent tests
+ * should skip honestly (rather than falsely pass) when this is false.
+ */
+export function hasCorpus(): boolean {
+  return getAvailableReceipts().size > 0
 }
 
 /**

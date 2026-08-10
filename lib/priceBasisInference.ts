@@ -5,6 +5,8 @@
  * to avoid forcing users to manually select "Total price" vs "Unit price".
  */
 
+import type { ShelfLabelData } from "./scanner/types";
+
 export type PriceBasis = "each" | "lb" | "oz" | "100ct" | "fl_oz" | "gal" | "ct" | "kg" | "g";
 
 export interface InferredPriceData {
@@ -228,6 +230,167 @@ export function formatUnitPrice(cents: number, unit: string): string {
     return `${cents.toFixed(cents % 1 === 0 ? 0 : 2)}¢/${unit}`;
   }
   return `$${(cents / 100).toFixed(2)}/${unit}`;
+}
+
+const VALID_BASES: PriceBasis[] = ["each", "lb", "oz", "100ct", "fl_oz", "gal", "ct", "kg", "g"];
+
+/** Coerce a vision-model basis string to a known PriceBasis (defaults to "each"). */
+function toPriceBasis(basis: string | null | undefined): PriceBasis {
+  if (!basis) return "each";
+  const normalized = basis.toLowerCase().replace(/\s+/g, "_").replace(/\.$/, "") as PriceBasis;
+  return VALID_BASES.includes(normalized) ? normalized : "each";
+}
+
+function numberConfidenceToLevel(confidence: number): "high" | "medium" | "low" {
+  if (confidence >= 0.8) return "high";
+  if (confidence >= 0.5) return "medium";
+  return "low";
+}
+
+/**
+ * Map the vision model's rich shelf-label output into our InferredPriceData.
+ * This is the primary path now — the regex `inferPriceBasis` is a fallback for
+ * when only raw text (no structured label) is available.
+ */
+export function shelfLabelToInferred(label: ShelfLabelData): InferredPriceData | null {
+  if (label.displayPrice == null || !Number.isFinite(label.displayPrice)) {
+    return null;
+  }
+
+  const priceBasis = toPriceBasis(label.displayBasis);
+  const reasons: string[] = [];
+  reasons.push(`Read "${priceBasis}" price from tag`);
+
+  const result: InferredPriceData = {
+    displayPriceCents: Math.round(label.displayPrice * 100),
+    priceBasis,
+    confidence: numberConfidenceToLevel(label.confidence),
+    isVariableWeight: label.isVariableWeight === true || priceBasis === "lb" || priceBasis === "kg",
+    inferenceReason: "",
+  };
+
+  if (label.unitPrice != null && Number.isFinite(label.unitPrice)) {
+    result.unitPriceCents = Math.round(label.unitPrice * 100);
+    result.unitBasis = label.unitBasis ?? undefined;
+    reasons.push(`unit price ${label.unitPrice}/${label.unitBasis ?? "?"}`);
+  }
+
+  // Parse a single size like "18.8 oz" or a range like "9-14 oz" from sizeText.
+  if (label.sizeText) {
+    const range = label.sizeText.match(/(\d+(?:\.\d+)?)\s*[-–]\s*(\d+(?:\.\d+)?)\s*(oz|lb|fl\s*oz|ct|g|kg|gal)/i);
+    const single = label.sizeText.match(/(\d+(?:\.\d+)?)\s*(oz|lb|fl\s*oz|ct|g|kg|gal)/i);
+    if (range) {
+      result.sizeMin = parseFloat(range[1]);
+      result.sizeMax = parseFloat(range[2]);
+      result.sizeUnit = normalizeUnit(range[3]);
+    } else if (single) {
+      result.sizeMin = parseFloat(single[1]);
+      result.sizeMax = parseFloat(single[1]);
+      result.sizeUnit = normalizeUnit(single[2]);
+    }
+  }
+
+  if (label.promo && (label.promo.text || label.promo.effectiveEach != null)) {
+    result.promotionText = label.promo.text ?? undefined;
+    if (label.promo.effectiveEach != null && Number.isFinite(label.promo.effectiveEach)) {
+      result.promotionEffectiveCents = Math.round(label.promo.effectiveEach * 100);
+    } else if (
+      label.promo.totalPrice != null &&
+      label.promo.quantity != null &&
+      label.promo.quantity > 0
+    ) {
+      result.promotionEffectiveCents = Math.round((label.promo.totalPrice / label.promo.quantity) * 100);
+    }
+    reasons.push(`promo "${label.promo.text ?? label.promo.type}"`);
+  }
+
+  result.inferenceReason = reasons.join("; ");
+  return result;
+}
+
+
+/**
+ * Bases where the unit price is charged per *small* unit, so it must be far
+ * below the package price. Deliberately EXCLUDES lb/kg: a sub-pound package
+ * legitimately has a per-lb price above its shelf price (8 oz at $3.99 is
+ * $7.98/lb), so the correction below would corrupt those.
+ */
+const SUB_UNIT_BASES = new Set(["oz", "fl_oz", "g", "ml"]);
+
+/**
+ * Repair cents-read-as-dollars on a shelf-tag unit price.
+ *
+ * Tags print unit prices in cents ("14.56¢ PER OZ") and vision models
+ * intermittently transcribe the numeral without applying the ¢. Observed on
+ * real tags: display $4.99 with unit "15.59/oz" — implying a 0.32 oz package,
+ * which does not exist in grocery.
+ *
+ * For per-small-unit bases only, a unit price ABOVE the package price is
+ * physically impossible, so it is a factor-of-100 error. Deterministic and
+ * exact — prompt instructions alone did not reliably prevent this.
+ */
+export function repairUnitPriceMagnitude(
+  displayPrice: number | null,
+  unitPrice: number | null,
+  unitBasis: string | null,
+): { unitPrice: number | null; corrected: boolean } {
+  if (
+    displayPrice == null ||
+    unitPrice == null ||
+    !unitBasis ||
+    !SUB_UNIT_BASES.has(unitBasis.toLowerCase())
+  ) {
+    return { unitPrice, corrected: false };
+  }
+  if (unitPrice > displayPrice) {
+    return { unitPrice: unitPrice / 100, corrected: true };
+  }
+  return { unitPrice, corrected: false };
+}
+
+/**
+ * Inverse of `shelfLabelToInferred`: turn the (possibly user-edited)
+ * InferredPriceData back into a ShelfLabelData.
+ *
+ * Used to produce the GOLD training label after a user confirms or corrects a
+ * scan, so predicted and corrected labels share one schema and can be diffed
+ * field-by-field.
+ */
+export function inferredToShelfLabel(
+  inferred: InferredPriceData,
+  base?: Partial<ShelfLabelData>
+): ShelfLabelData {
+  const promoText = inferred.promotionText ?? null;
+  const effectiveEach =
+    inferred.promotionEffectiveCents != null
+      ? inferred.promotionEffectiveCents / 100
+      : null;
+
+  return {
+    displayPrice: inferred.displayPriceCents / 100,
+    displayBasis: inferred.priceBasis,
+    unitPrice: inferred.unitPriceCents != null ? inferred.unitPriceCents / 100 : null,
+    unitBasis: inferred.unitBasis ?? null,
+    isVariableWeight: inferred.isVariableWeight,
+    sizeText:
+      inferred.sizeMin != null && inferred.sizeUnit
+        ? inferred.sizeMax != null && inferred.sizeMax !== inferred.sizeMin
+          ? `${inferred.sizeMin}-${inferred.sizeMax} ${inferred.sizeUnit}`
+          : `${inferred.sizeMin} ${inferred.sizeUnit}`
+        : (base?.sizeText ?? null),
+    promo: promoText || effectiveEach != null
+      ? {
+          type: base?.promo?.type ?? null,
+          text: promoText,
+          quantity: base?.promo?.quantity ?? null,
+          totalPrice: base?.promo?.totalPrice ?? null,
+          effectiveEach,
+        }
+      : null,
+    productName: base?.productName ?? null,
+    confidence:
+      inferred.confidence === "high" ? 0.95 : inferred.confidence === "medium" ? 0.7 : 0.4,
+  };
 }
 
 /**

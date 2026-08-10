@@ -14,9 +14,30 @@ export * from "./types";
 export { performReceiptOCR, terminateReceiptOCR } from "./receiptOCR";
 export { parseReceiptWithLLM, parseReceiptWithVision, parseReceiptFallback } from "./receiptParser";
 export { postprocessReceiptOCR } from "./receiptPostprocess";
-export { searchProductsForItem, matchReceiptItem, matchAllReceiptItems, getHistoricalMatches } from "./productMatcher";
+export {
+  searchProductsForItem,
+  matchReceiptItem,
+  matchAllReceiptItems,
+  getHistoricalMatches,
+  learnFromConfirmation,
+  type ShorthandMemoryProvider,
+  type MemoryHit,
+} from "./productMatcher";
+
+// Learning layer — our own shorthand expertise + memory
+export {
+  normalizeShorthand,
+  shorthandSimilarity,
+  isLikelyProductLine,
+  expandToken,
+  extractSize,
+  abbreviationCount,
+  type NormalizedShorthand,
+} from "./shorthandNormalizer";
+export { createConvexMemoryProvider, createLocalMemoryProvider } from "./memoryProvider";
 
 import type { ParsedReceipt, ProcessingStep, ReceiptItem } from "./types";
+import type { ShorthandMemoryProvider } from "./productMatcher";
 import { performReceiptOCR } from "./receiptOCR";
 import { postprocessReceiptOCR } from "./receiptPostprocess";
 import { parseReceiptWithLLM, parseReceiptWithVision, parseReceiptFallback } from "./receiptParser";
@@ -44,7 +65,13 @@ export async function processReceipt(
     storeName: string;
     knownProducts?: Array<{ name: string; upc: string; brand?: string }>;
   },
-  onProgress?: (step: ProcessingStep, progress: number) => void
+  onProgress?: (step: ProcessingStep, progress: number) => void,
+  /**
+   * Learned shorthand memory. When supplied, previously-confirmed lines
+   * resolve instantly from our own database instead of hitting OFF — the
+   * receipt gets faster and more accurate the more the user shops.
+   */
+  memory?: ShorthandMemoryProvider
 ): Promise<ParsedReceipt> {
   let parsedReceipt: ParsedReceipt;
 
@@ -110,7 +137,8 @@ export async function processReceipt(
     parsedReceipt.items,
     (current, total) => {
       onProgress?.("matching", Math.round((current / total) * 100));
-    }
+    },
+    memory
   );
   onProgress?.("matching", 100);
   

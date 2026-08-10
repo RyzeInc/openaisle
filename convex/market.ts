@@ -85,17 +85,9 @@ export const getTickerRibbon = query({
     // Fallback: build pseudo-ticker from storeProducts grouped by brand
     const storeProducts = await ctx.db.query("storeProducts").collect();
     if (storeProducts.length === 0) {
-      // Absolute fallback — aspirational tickers
-      return [
-        { id: "dairy", symbol: "DAIRY", name: "Dairy Index", valueCents: 0, change: 0, direction: "flat" as const },
-        { id: "bread", symbol: "BREAD", name: "Bread Index", valueCents: 0, change: 0, direction: "flat" as const },
-        { id: "meat", symbol: "MEAT", name: "Meat Index", valueCents: 0, change: 0, direction: "flat" as const },
-        { id: "produce", symbol: "PRODUCE", name: "Produce Index", valueCents: 0, change: 0, direction: "flat" as const },
-        { id: "frozen", symbol: "FROZEN", name: "Frozen Index", valueCents: 0, change: 0, direction: "flat" as const },
-        { id: "snacks", symbol: "SNACKS", name: "Snacks Index", valueCents: 0, change: 0, direction: "flat" as const },
-        { id: "bev", symbol: "BEV", name: "Beverage Index", valueCents: 0, change: 0, direction: "flat" as const },
-        { id: "pantry", symbol: "PANTRY", name: "Pantry Index", valueCents: 0, change: 0, direction: "flat" as const },
-      ];
+      // No price data yet — return nothing rather than inventing $0.00 indices
+      // that don't exist. The UI renders an honest empty state.
+      return [];
     }
 
     const brandGroups = new Map<string, number[]>();

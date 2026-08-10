@@ -13,6 +13,7 @@ interface LeaderboardResponse {
     userId: string;
     screenName: string;
     avatarId: string;
+    equippedCosmetics: string[];
     totalObservations: number;
     totalPoints: number;
     photoVerified: number;

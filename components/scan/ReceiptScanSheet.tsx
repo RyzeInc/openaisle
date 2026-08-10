@@ -80,7 +80,7 @@ export interface ReceiptScanSheetProps {
   storeName: string;
   chainName?: string;
   /** Owner key for data attribution */
-  ownerKey: string;
+  ownerKey?: string;
   /** Called when receipt items are successfully saved */
   onSaveComplete?: (itemCount: number) => void;
   /** Called when user ends trip (taps X on store chip) */

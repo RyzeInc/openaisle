@@ -315,13 +315,120 @@ a,
 
 /* Glassmorphism effect */
 .glass-nav {
-  background: rgba(255, 255, 255, 0.8);
+  background: rgba(253, 252, 249, 0.82);
   backdrop-filter: blur(12px);
   -webkit-backdrop-filter: blur(12px);
 }
 
 .dark .glass-nav {
   background: rgba(17, 24, 39, 0.8);
+}
+
+/* ═══════════════════════════════════════════════════════════════════════
+   LANDING — "shelf tag" design language
+   The visual system is built from the printed price label clipped to a
+   grocery shelf: warm paper stock, an amber rail, monospace numerals,
+   and a barcode. See components/landing/illustrations.tsx.
+   ═══════════════════════════════════════════════════════════════════════ */
+
+.landing {
+  --oa-paper: #fdfcf9;
+  --oa-paper-deep: #f7f5ef;
+  --oa-ink: #12141a;
+  --oa-blue: #4f6cff;
+  --oa-green: #10b981;
+  --oa-amber: #f5a524;
+
+  background: var(--oa-paper);
+  color: var(--oa-ink);
+}
+
+.dark .landing {
+  --oa-paper: #0d0f14;
+  --oa-paper-deep: #14171e;
+  --oa-ink: #f4f4f5;
+
+  background: var(--oa-paper);
+  color: var(--oa-ink);
+}
+
+/* Handwriting accent — used on a few words only, for warmth. */
+.accent-script {
+  font-family: var(--font-caveat), ui-rounded, cursive;
+  font-weight: 700;
+  line-height: 0.9;
+}
+
+/* Monospace eyebrow label — the "printed on a tag" voice. */
+.tag-label {
+  font-family: var(--font-geist-mono), ui-monospace, monospace;
+  font-size: 0.6875rem;
+  font-weight: 600;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+}
+
+/* A card shaped like a physical shelf tag: amber rail + punch hole. */
+.shelf-tag {
+  position: relative;
+  background: #fff;
+  border-radius: 1rem;
+  overflow: hidden;
+  box-shadow:
+    0 1px 2px rgb(18 20 26 / 0.04),
+    0 8px 24px -12px rgb(18 20 26 / 0.18);
+}
+
+.dark .shelf-tag {
+  background: #1a1d25;
+  box-shadow:
+    0 1px 2px rgb(0 0 0 / 0.3),
+    0 8px 24px -12px rgb(0 0 0 / 0.6);
+}
+
+.shelf-tag::before {
+  content: "";
+  position: absolute;
+  inset: 0 0 auto 0;
+  height: 0.5rem;
+  background: var(--oa-amber);
+}
+
+/* Numerals should always read like a price tag, never like body copy. */
+.price-figure {
+  font-family: var(--font-geist-mono), ui-monospace, monospace;
+  font-variant-numeric: tabular-nums;
+  font-weight: 700;
+  letter-spacing: -0.02em;
+}
+
+/* Dotted leader, like a receipt line. */
+.receipt-row {
+  display: flex;
+  align-items: baseline;
+  gap: 0.5rem;
+}
+.receipt-row::after {
+  content: "";
+  flex: 1;
+  border-bottom: 1.5px dotted currentColor;
+  opacity: 0.22;
+  transform: translateY(-0.2em);
+}
+
+/* Slow marquee for the honest, data-driven stat rail. */
+@keyframes tag-marquee {
+  from { transform: translateX(0); }
+  to { transform: translateX(-50%); }
+}
+.tag-marquee {
+  animation: tag-marquee 40s linear infinite;
+}
+@media (prefers-reduced-motion: reduce) {
+  .tag-marquee { animation: none; }
+  .animate-float,
+  .animate-float-delayed,
+  .animate-bounce-subtle { animation: none; }
 }
 
 /* Smooth scroll */

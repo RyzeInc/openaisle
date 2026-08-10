@@ -32,11 +32,18 @@ export class ZXingBarcodeEngine implements ScannerEngine {
       const lib = await import("@zxing/library");
       const h = new Map();
       h.set(lib.DecodeHintType.POSSIBLE_FORMATS, [
+        // Product barcodes
         lib.BarcodeFormat.UPC_A,
         lib.BarcodeFormat.UPC_E,
         lib.BarcodeFormat.EAN_13,
         lib.BarcodeFormat.EAN_8,
         lib.BarcodeFormat.CODE_128,
+        // Shelf-tag codes. Electronic shelf labels (Walmart et al.) print a
+        // QR/DataMatrix that is FAR easier to decode than their 6pt text —
+        // on a shelf of tiny angled ESLs, OCR is hopeless but the 2D code
+        // still resolves. Cheap to add: same decode pass.
+        lib.BarcodeFormat.QR_CODE,
+        lib.BarcodeFormat.DATA_MATRIX,
       ]);
       h.set(lib.DecodeHintType.TRY_HARDER, false);
       hints = h;

@@ -365,7 +365,7 @@ export async function parseReceiptWithVision(
     ocrProcessingTimeMs: 0,
     metadata,
     items,
-    llmModel: "llama-4-maverick-17b-128e-instruct",
+    llmModel: "qwen/qwen3.6-27b",
     llmPromptTokens: tokens.prompt,
     llmCompletionTokens: tokens.completion,
     llmProcessingTimeMs: timeMs,

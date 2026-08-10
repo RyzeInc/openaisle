@@ -350,7 +350,7 @@ export function AddLocationWizard({ onAdd, onCancel, isLoading = false }: AddLoc
 
               <div className="p-3 bg-green-500/10 border border-green-500/30 rounded-lg flex items-start gap-2">
                 <CheckCircle className="size-5 text-green-400 flex-shrink-0 mt-0.5" />
-                <p className="text-sm text-green-300">Ready to add location. Click "Confirm" below to proceed.</p>
+                <p className="text-sm text-green-300">Ready to add location. Click “Confirm” below to proceed.</p>
               </div>
             </div>
           )}

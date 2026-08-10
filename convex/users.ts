@@ -7,6 +7,7 @@ import type { Doc, Id } from "./_generated/dataModel";
 // - if your file is convex/usernames.ts use "./usernames"
 // - if your file is convex/username.ts use "./username"
 import { makeScreenName, isReservedScreenName } from "./usernames";
+import { getOrCreateUserDoc, requireIdentity } from "./lib/auth";
 
 const SCREENNAME_COOLDOWN_MS = 14 * 24 * 60 * 60 * 1000; // 14 days
 const MAX_SCREENNAME_CHANGES = 5;
@@ -14,28 +15,7 @@ const MAX_SCREENNAME_CHANGES = 5;
 type AuthCtx = QueryCtx | MutationCtx;
 
 async function getViewerClerkId(ctx: AuthCtx): Promise<string> {
-  const identity = await ctx.auth.getUserIdentity();
-  if (!identity) throw new Error("Not authenticated");
-  return identity.subject;
-}
-
-async function getOrCreateUserDoc(ctx: MutationCtx, clerkUserId: string): Promise<Doc<"users">> {
-  const existing = await ctx.db
-    .query("users")
-    .withIndex("by_clerkUserId", (q) => q.eq("clerkUserId", clerkUserId))
-    .first();
-
-  if (existing) return existing;
-
-  const _id = await ctx.db.insert("users", {
-    clerkUserId,
-    phoneHash: undefined,
-    createdAt: Date.now(),
-    status: "active",
-  });
-  const user = await ctx.db.get(_id);
-  if (!user) throw new Error("Failed to create user.");
-  return user;
+  return (await requireIdentity(ctx)).subject;
 }
 
 async function isNameTaken(ctx: AuthCtx, screenName: string): Promise<boolean> {

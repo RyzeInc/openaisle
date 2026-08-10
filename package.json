@@ -32,6 +32,7 @@
     "ngrok": "node ./hello-ngrok/ngrok-forward.js"
   },
   "dependencies": {
+    "@anthropic-ai/sdk": "^0.116.0",
     "@clerk/nextjs": "^6.37.1",
     "@ngrok/ngrok": "^1.7.0",
     "@radix-ui/react-slot": "^1.2.4",

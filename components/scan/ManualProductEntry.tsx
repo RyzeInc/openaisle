@@ -32,7 +32,7 @@ export interface ManualProductEntryProps {
     source: "database";
   }) => void;
   onCancel: () => void;
-  ownerKey: string;
+  ownerKey?: string;
   className?: string;
 }
 

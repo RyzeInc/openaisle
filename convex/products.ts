@@ -1,6 +1,7 @@
 import { mutation, query } from "./_generated/server";
 import { v } from "convex/values";
 import type { Id } from "./_generated/dataModel";
+import { resolveOwnerForWrite } from "./lib/auth";
 
 // ============================================
 // OFF DATA TYPES (for upsertFromOFF)
@@ -198,10 +199,13 @@ export const submitManualProduct = mutation({
     brand: v.optional(v.string()),
     sizeText: v.optional(v.string()),
     imageStorageId: v.optional(v.id("_storage")),
-    submittedBy: v.string(), // ownerKey
+    // Honoured only for signed-out `anon_*` callers; signed-in submitters are
+    // resolved server-side so attribution can't be forged.
+    submittedBy: v.optional(v.string()),
   },
   handler: async (ctx, args) => {
     const now = Date.now();
+    const owner = await resolveOwnerForWrite(ctx, args.submittedBy);
 
     // Check if product already exists
     const existing = await ctx.db
@@ -234,7 +238,7 @@ export const submitManualProduct = mutation({
       submittedImageStorageId: args.imageStorageId,
       source: "manual",
       moderationStatus: "pending",
-      submittedBy: args.submittedBy,
+      submittedBy: owner.ownerKey,
       isUSProduct: true, // Assume US since they're in a US store
       createdAt: now,
       updatedAt: now,

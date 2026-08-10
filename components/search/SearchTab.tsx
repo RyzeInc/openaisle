@@ -89,14 +89,14 @@ function useRecentSearches() {
 }
 
 // Hook to get basket quantities for each product
-function useBasketState(ownerKey: string | null) {
+function useBasketState(ownerKey: string | undefined, ready: boolean) {
   const addItem = useMutation(api.baskets.addItem);
   const updateQuantity = useMutation(api.baskets.updateQuantity);
 
-  // Fetch current basket to get quantities
+  // Gate on `ready`: `ownerKey` is intentionally undefined when signed in.
   const basketData = useQuery(
     api.baskets.getBasketView,
-    ownerKey ? { ownerKey } : "skip"
+    ready ? { ownerKey } : "skip"
   );
 
   // Build a map of productId -> { itemId, quantity }
@@ -129,7 +129,7 @@ function useBasketState(ownerKey: string | null) {
 
   const setQuantity = useCallback(
     async (productId: string, quantity: number, upc?: string) => {
-      if (!ownerKey) return;
+      if (!ready) return;
 
       // Check if already in basket by UPC
       const existing = upc ? basketMap.get(upc) : undefined;
@@ -139,6 +139,7 @@ function useBasketState(ownerKey: string | null) {
         await updateQuantity({
           itemId: existing.itemId,
           quantity,
+          ownerKey,
         });
       } else if (quantity > 0) {
         // Add new item
@@ -149,7 +150,7 @@ function useBasketState(ownerKey: string | null) {
         });
       }
     },
-    [ownerKey, basketMap, addItem, updateQuantity]
+    [ready, ownerKey, basketMap, addItem, updateQuantity]
   );
 
   return { getQuantity, setQuantity, isLoading: basketData === undefined };
@@ -157,7 +158,7 @@ function useBasketState(ownerKey: string | null) {
 
 function SearchContent() {
   const router = useRouter();
-  const ownerKey = useOwnerKey();
+  const { ownerKey, ready } = useOwnerKey();
   const [query, setQuery] = useState("");
   const [debouncedQuery, setDebouncedQuery] = useState("");
   const [brand, setBrand] = useState<string | undefined>();
@@ -171,7 +172,7 @@ function SearchContent() {
   const [selectedBrands, setSelectedBrands] = useState<Set<string>>(new Set());
 
   const { recentSearches, addRecentSearch, clearRecentSearches } = useRecentSearches();
-  const { getQuantity, setQuantity } = useBasketState(ownerKey);
+  const { getQuantity, setQuantity } = useBasketState(ownerKey, ready);
   
   // OFF discovery search - uses Convex action (runs on Convex servers)
   const searchProductsAction = useAction(api.offApi.searchProducts);

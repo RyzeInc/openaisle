@@ -5,13 +5,10 @@
 // This replaces the broken PaddleOCR → text → LLM pipeline.
 
 import { NextRequest, NextResponse } from "next/server";
+import { readImageWithVision, activeVisionProvider } from "@/lib/ml/visionClient";
 
 // Allow larger request bodies for base64 receipt images (App Router style)
 export const maxDuration = 30; // seconds
-
-// Vision model that can read images natively
-const VISION_MODEL = "meta-llama/llama-4-maverick-17b-128e-instruct";
-const GROQ_API_URL = "https://api.groq.com/openai/v1/chat/completions";
 
 // ─── Strict schema prompt ───────────────────────────────────────────
 // Same schema as /api/receipt/parse but the model reads from the image directly.
@@ -58,9 +55,9 @@ Return ONLY the JSON object. No wrapping, no markdown fences.`;
 
 export async function POST(request: NextRequest) {
   try {
-    if (!process.env.GROQ_API_KEY) {
+    if (activeVisionProvider() === "none") {
       return NextResponse.json(
-        { error: "Groq API not configured" },
+        { error: "No vision provider configured. Set ANTHROPIC_API_KEY or GROQ_API_KEY." },
         { status: 503 }
       );
     }
@@ -74,8 +71,6 @@ export async function POST(request: NextRequest) {
         { status: 400 }
       );
     }
-
-    const startTime = Date.now();
 
     // Build user message with optional context
     let userText = "Parse this receipt image and extract all product line items.";
@@ -110,50 +105,32 @@ export async function POST(request: NextRequest) {
       rawBase64 = parts[1];
     }
 
-    // Call Groq Vision LLM — send image directly
-    const response = await fetch(GROQ_API_URL, {
-      method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-        Authorization: `Bearer ${process.env.GROQ_API_KEY}`,
-      },
-      body: JSON.stringify({
-        model: VISION_MODEL,
-        messages: [
-          { role: "system", content: RECEIPT_VISION_SYSTEM_PROMPT },
-          {
-            role: "user",
-            content: [
-              { type: "text", text: userText },
-              {
-                type: "image_url",
-                image_url: {
-                  url: `data:${mimeType};base64,${rawBase64}`,
-                },
-              },
-            ],
-          },
-        ],
-        temperature: 0.1,
-        max_tokens: 4096,
-        // Note: response_format json_object may not be supported with vision
-        // We'll parse JSON from the response text instead
-      }),
+    // Provider chosen by which API key is set (Claude preferred, else Groq).
+    //
+    // IMPORTANT: providers count the max_tokens *reservation* against the
+    // per-request rate-limit budget, not just the tokens actually used. At
+    // 8192 every receipt exceeded Groq's free-tier 8000 TPM ceiling and was
+    // rejected before inference started — regardless of image size. Measured
+    // usage on a 17-line receipt: 1311 prompt / 488 completion, so 4096 is
+    // ample. Raise via RECEIPT_MAX_TOKENS on a paid tier for long receipts.
+    const result = await readImageWithVision({
+      systemPrompt: RECEIPT_VISION_SYSTEM_PROMPT,
+      userText,
+      imageBase64: rawBase64,
+      mimeType,
+      maxTokens: Number(process.env.RECEIPT_MAX_TOKENS ?? 4096),
     });
 
-    if (!response.ok) {
-      const errorText = await response.text();
-      console.error("[Receipt Vision API] LLM error:", errorText);
+    if (!result.ok) {
+      console.error("[Receipt Vision API] LLM error:", result.provider, result.error);
       return NextResponse.json(
-        { error: "Vision LLM API error", details: errorText },
-        { status: response.status }
+        { error: "Vision LLM API error", details: result.error },
+        { status: result.status ?? 500 }
       );
     }
 
-    const data = await response.json();
-    const timeMs = Date.now() - startTime;
-
-    const content = data.choices?.[0]?.message?.content;
+    const timeMs = result.latencyMs;
+    const content = result.content;
     if (!content) {
       return NextResponse.json(
         { error: "No content in vision LLM response" },
@@ -232,8 +209,8 @@ export async function POST(request: NextRequest) {
       success: true,
       parsed,
       tokens: {
-        prompt: data.usage?.prompt_tokens || 0,
-        completion: data.usage?.completion_tokens || 0,
+        prompt: result.promptTokens,
+        completion: result.completionTokens,
       },
       timeMs,
       avgConfidence,

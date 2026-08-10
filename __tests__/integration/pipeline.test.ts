@@ -10,12 +10,17 @@
 
 import { MockGroqClient, MockConvexDB, MockAppleVision } from '../../lib/test-helpers/mocks'
 import {
-  loadReceiptImage,
   loadReceiptLabel,
   calculateMetrics,
   simulateOCR,
   getAvailableReceipts,
+  hasCorpus,
 } from '../../lib/test-helpers/test-utils'
+
+// Corpus-dependent tests run only when a labeled corpus is present; otherwise
+// they are honestly skipped (not falsely passed). Point CORPUS_PATH at a real
+// corpus to exercise them.
+const corpusTest = hasCorpus() ? test : test.skip
 
 describe('Receipt Processing Pipeline - Integration Tests', () => {
   let groqClient: MockGroqClient
@@ -29,31 +34,21 @@ describe('Receipt Processing Pipeline - Integration Tests', () => {
   })
 
   describe('1. End-to-End Pipeline', () => {
-    test('should load receipt image from corpus', () => {
+    corpusTest('should discover receipts in the corpus', () => {
       const receipts = getAvailableReceipts()
-      // Corpus may be empty in test environment, so allow graceful handling
-      if (receipts.size > 0) {
-        const stores = Array.from(receipts.keys())
-        expect(stores.length).toBeGreaterThan(0)
-      } else {
-        console.warn('⚠️ No receipts found in corpus; skipping image load test')
-        expect(true).toBe(true) // Pass anyway
-      }
+      expect(receipts.size).toBeGreaterThan(0)
+      const stores = Array.from(receipts.keys())
+      expect(stores.length).toBeGreaterThan(0)
     })
 
-    test('should load receipt label from corpus', () => {
+    corpusTest('should load a labeled receipt from the corpus', () => {
       const receipts = getAvailableReceipts()
       const stores = Array.from(receipts.keys())
-
-      if (stores.length > 0) {
-        const store = stores[0]
-        const indices = receipts.get(store)
-        if (indices && indices.length > 0) {
-          const label = loadReceiptLabel(store, indices[0])
-          expect(label).toBeDefined()
-          expect(label.storeName || label.store).toBeDefined()
-        }
-      }
+      const store = stores[0]
+      const indices = receipts.get(store)!
+      const label = loadReceiptLabel(store, indices[0])
+      expect(label).toBeDefined()
+      expect(label.storeName || label.store).toBeDefined()
     })
 
     test('should parse receipt through Groq LLM', async () => {
@@ -196,19 +191,8 @@ describe('Receipt Processing Pipeline - Integration Tests', () => {
       expect(metrics.f1).toBe(0)
     })
 
-    test('should benchmark multiple receipts from corpus', () => {
+    corpusTest('should benchmark multiple receipts from corpus', () => {
       const receipts = getAvailableReceipts()
-      
-      // Handle empty corpus gracefully
-      if (receipts.size === 0) {
-        console.warn('⚠️ No receipts in corpus; creating mock benchmark')
-        const mockAccuracy = {
-          'walmart': { accuracy: 0.95, receiptsProcessed: 3 },
-        }
-        expect(Object.keys(mockAccuracy).length).toBeGreaterThan(0)
-        return
-      }
-
       const accuracyResults: Record<string, any> = {}
 
       for (const [store, indices] of receipts.entries()) {

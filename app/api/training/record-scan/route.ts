@@ -42,6 +42,15 @@ export async function POST(req: NextRequest) {
       userCorrected,
       storeId,
       barcode,
+      // Full structured label (ShelfLabelData) — the real training target
+      label,
+      correctedLabel,
+      correctedFields,
+      scanType,
+      provider,
+      latencyMs,
+      imageWidth,
+      imageHeight,
     } = body;
 
     // Validate required fields
@@ -100,6 +109,15 @@ export async function POST(req: NextRequest) {
       driveUrl,
       driveViewLink,
       imageCategory,
+      // Structured label — serialized here so Convex stores a stable string
+      labelJson: label ? JSON.stringify(label) : undefined,
+      correctedLabelJson: correctedLabel ? JSON.stringify(correctedLabel) : undefined,
+      correctedFields: Array.isArray(correctedFields) ? correctedFields : undefined,
+      scanType: typeof scanType === "string" ? scanType : undefined,
+      provider: typeof provider === "string" ? provider : undefined,
+      latencyMs: typeof latencyMs === "number" ? latencyMs : undefined,
+      imageWidth: typeof imageWidth === "number" ? imageWidth : undefined,
+      imageHeight: typeof imageHeight === "number" ? imageHeight : undefined,
     });
 
     if (IS_DEV) console.log("[record-scan API] Convex result:", result);

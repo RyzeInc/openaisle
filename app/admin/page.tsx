@@ -1943,7 +1943,7 @@ function LocationsTab({
 
   // Filter and sort locations
   const filteredLocations = useMemo(() => {
-    let result = storeLocations.filter(loc => {
+    const result = storeLocations.filter(loc => {
       // Apply search
       if (!matchesSearch(loc)) return false;
       // Apply chain filter

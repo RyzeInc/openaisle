@@ -4,14 +4,14 @@
 
 import React, { useCallback, useEffect, useMemo, useReducer, useRef, useState } from "react";
 import Image from "next/image";
-import { useMutation, useQuery } from "convex/react";
+import { useMutation, useQuery, useConvex } from "convex/react";
 import { api } from "@/convex/_generated/api";
 import type { Id } from "@/convex/_generated/dataModel";
 
 import { useTabs } from "@/components/tabs/TabShell";
 
 import { createScannerEngine } from "../../lib/scanner";
-import type { ScanResult, ScannerEngine } from "../../lib/scanner";
+import type { ScanResult, ScannerEngine, ShelfLabelData } from "../../lib/scanner";
 
 import { useOwnerKey } from "@/lib/useOwnerKey";
 import { useLocalStoreIds } from "@/lib/useLocalStoreIds";
@@ -25,8 +25,10 @@ import {
   type StoreInfo,
 } from "@/components/scan/UpdatePriceSheet";
 
-import { 
-  inferPriceBasis, 
+import {
+  inferPriceBasis,
+  shelfLabelToInferred,
+  inferredToShelfLabel,
   parsePriceToCents,
   type PriceBasis,
   type InferredPriceData,
@@ -46,6 +48,8 @@ import {
   processReceipt,
   searchProductsForItem,
   extractTrainingData,
+  createConvexMemoryProvider,
+  learnFromConfirmation,
   type ParsedReceipt,
   type ReceiptItem,
   type ProcessingStep,
@@ -80,6 +84,7 @@ import {
   createTrainingScanRecord,
   createDeferredTrainingScanRecord,
   finalizeTrainingScanRecord,
+  diffShelfLabels,
 } from "@/lib/training/recordTrainingData";
 import { cropVideoFrameToPrice, calculatePriceTagROI } from "@/lib/training/cropImageToROI";
 
@@ -283,11 +288,12 @@ const PRICE_STABILITY_MS = 100;
 
 export default function ScanTab() {
   const { activeTab, setActiveTab } = useTabs();
-  const ownerKey = useOwnerKey();
+  const { ownerKey } = useOwnerKey();
   const { currentStoreId, setCurrent } = useLocalStoreIds();
   const { addToast } = useToast();
 
   // Convex calls
+  const convexClient = useConvex();
   const ensureSeeded = useMutation(api.stores.ensureSeeded);
   const confirmShelfScan = useMutation(api.scans.confirmShelfScan);
   const confirmReceiptScan = useMutation(api.scans.confirmReceiptScan);
@@ -451,6 +457,10 @@ export default function ScanTab() {
   const lastPriceValueRef = useRef<string | null>(null);
   const lastPriceSeenAtRef = useRef<number | null>(null);
 
+  // The model's raw prediction for the current tag, retained so that when the
+  // user confirms/edits we can store BOTH the prediction and the gold label.
+  const lastPredictedLabelRef = useRef<ShelfLabelData | null>(null);
+
   // ---------- Result handlers ----------
   const handleBarcodeResult = useCallback((result: ScanResult) => {
     if (result.kind !== "barcode") return;
@@ -529,9 +539,27 @@ export default function ScanTab() {
         barcode: lastBarcodeValueRef.current || undefined,
         storeId: selectedStoreId ?? undefined,
         scanType: result.kind, // "price", "failed-price-extraction", "empty-ocr", or "error"
+        // Full structured label — this is what makes the scan trainable.
+        // Captured for failures too: a hard tag the model couldn't read is
+        // exactly the example our own model most needs to learn from.
+        label: result.label ?? null,
+        provider: "groq-qwen-vision",
+        latencyMs: result.latencyMs,
       }).catch(err => {
         if (IS_DEV) console.error("[Training Data] Failed to record:", err);
       });
+    }
+
+    // Surface any failure to the user — no more silent failures.
+    if (result.error) {
+      if (phaseRef.current === "scanningPrice") {
+        addToast({
+          type: result.kind === "error" ? "error" : "info",
+          title: result.kind === "error" ? "Couldn't scan the tag" : "No price found",
+          message: result.error,
+        });
+      }
+      return;
     }
 
     // Only process successful price results
@@ -540,48 +568,50 @@ export default function ScanTab() {
 
     const now = Date.now();
     const rawText = result.value;
-    
+
     // Update OCR debug display (only in dev mode)
     if (IS_DEV) {
-      const rawOcrText = typeof result.raw === 'string' ? result.raw : rawText;
+      const rawOcrText = result.label ? JSON.stringify(result.label) : (typeof result.raw === 'string' ? result.raw : rawText);
       setOcrDebugText(rawOcrText);
       setOcrDebugConfidence(result.confidence ?? null);
       setLastOcrTime(now);
-      console.log(`[OCR Debug] Raw: "${rawOcrText}" | Parsed: "${rawText}" | Confidence: ${result.confidence ?? 'N/A'}`);
+      console.log(`[OCR Debug] label:`, result.label ?? rawText, `| confidence: ${result.confidence ?? 'N/A'}`);
     }
 
-    // Parse and infer price data
-    const priceCents = parsePriceToCents(rawText);
-    if (priceCents === null) return;
+    // Retain the model's raw prediction — paired with the user's confirmed
+    // values on save, this becomes a supervised training example.
+    lastPredictedLabelRef.current = result.label ?? null;
 
-    // Lock immediately on first valid price read to save LLM tokens
-    // Previously required stabilization (same price for 100ms) but this wasted scans
-    
-    // Infer price basis from the OCR text
-    const inferred = inferPriceBasis(rawText, priceCents);
-    
-    // Enhance inferred data with OCR-extracted unit price if available
-    if (result.priceData) {
-      // If OCR extracted a unit price directly, use it (more accurate)
-      if (result.priceData.unitPrice) {
-        const unitPriceCents = Math.round(parseFloat(result.priceData.unitPrice) * 100);
-        if (!isNaN(unitPriceCents)) {
-          inferred.unitPriceCents = unitPriceCents;
-          inferred.unitBasis = result.priceData.unitBasis || undefined;
+    // Prefer the vision model's structured label (all price forms understood);
+    // fall back to regex inference only if no structured label is present.
+    let inferred: InferredPriceData | null = result.label ? shelfLabelToInferred(result.label) : null;
+
+    if (!inferred) {
+      const priceCents = parsePriceToCents(rawText);
+      if (priceCents === null) return;
+      inferred = inferPriceBasis(rawText, priceCents);
+
+      // Enhance inferred data with any flat price data from the engine.
+      if (result.priceData) {
+        if (result.priceData.unitPrice) {
+          const unitPriceCents = Math.round(parseFloat(result.priceData.unitPrice) * 100);
+          if (!isNaN(unitPriceCents)) {
+            inferred.unitPriceCents = unitPriceCents;
+            inferred.unitBasis = result.priceData.unitBasis || undefined;
+          }
+        }
+        if (result.priceData.promoText && !inferred.promotionText) {
+          inferred.promotionText = result.priceData.promoText;
         }
       }
-      // If OCR detected promotion text, include it
-      if (result.priceData.promoText && !inferred.promotionText) {
-        inferred.promotionText = result.priceData.promoText;
-      }
     }
-    
+
     // Play price lock confirmation sound and haptic
     playPriceLockSound();
     triggerHaptic("light");
-    
-    dispatch({ 
-      type: "PRICE_LOCKED", 
+
+    dispatch({
+      type: "PRICE_LOCKED",
       rawText,
       inferred,
     });
@@ -890,7 +920,11 @@ export default function ScanTab() {
         },
         (step: ProcessingStep, progress: number) => {
           dispatch({ type: "RECEIPT_PROCESSING_UPDATE", step, progress });
-        }
+        },
+        // Learned memory: lines this chain has confirmed before resolve
+        // instantly, so a regular shopper's receipt matches almost entirely
+        // from our own data.
+        shorthandMemory
       );
 
       if (result.items.length === 0) {
@@ -1058,8 +1092,8 @@ export default function ScanTab() {
 
     if (shouldRunPrice && videoRef.current) {
       if (!priceEngineRef.current) {
-        // Use PaddleOCR ONNX engine for faster, more accurate OCR
-        const engine = createScannerEngine("paddleocr");
+        // Vision-LLM shelf-label reader (all devices, capture-button)
+        const engine = createScannerEngine("vision-price");
         priceEngineRef.current = engine;
         engine.onResult(handlePriceResult);
 
@@ -1236,6 +1270,18 @@ export default function ScanTab() {
     return availableStores.find(s => s.id === selectedStoreId) ?? null;
   }, [availableStores, selectedStoreId]);
 
+  /**
+   * Learned shorthand memory, scoped to the current chain.
+   *
+   * Receipt shorthand is chain-specific ("GV ..." only means Great Value at
+   * Walmart), so knowledge is keyed by chain with a global fallback. Every
+   * confirmation the user makes writes here, and every later receipt at this
+   * chain reads it instantly — no LLM, no OFF round trip.
+   */
+  const shorthandMemory = useMemo(() => {
+    return createConvexMemoryProvider(convexClient, currentStore?.chainName || undefined);
+  }, [convexClient, currentStore?.chainName]);
+
   // ---------- Price data for the sheet ----------
   const priceData: PriceData = useMemo(() => {
     const inferred = state.inferredPrice;
@@ -1367,14 +1413,22 @@ export default function ScanTab() {
     const deferredRecord = createDeferredTrainingScanRecord({
       capturedImage: capturedCanvas,
       detectedPrice,
-      detectedConfidence: state.inferredPrice?.confidence === "high" ? 0.9 
-        : state.inferredPrice?.confidence === "medium" ? 0.7 
+      detectedConfidence: state.inferredPrice?.confidence === "high" ? 0.9
+        : state.inferredPrice?.confidence === "medium" ? 0.7
         : 0.5,
       correctedPrice: confirmedPrice,
       storeId: selectedStoreId || undefined,
       barcode,
       inferredPrice: state.inferredPrice,
     });
+
+    // GOLD LABEL: what the user actually confirmed, in the same schema the
+    // model predicts. Paired with the model's original prediction
+    // (lastPredictedLabelRef) this yields a supervised training example.
+    const predictedLabel = lastPredictedLabelRef.current;
+    const correctedLabel = state.inferredPrice
+      ? inferredToShelfLabel(state.inferredPrice, predictedLabel ?? undefined)
+      : null;
 
     if (!deferredRecord) {
       if (IS_DEV) console.warn("[ScanTab Training] Failed to create deferred training record");
@@ -1385,15 +1439,27 @@ export default function ScanTab() {
     // Encoding to base64 happens here, not on UI thread
     setTimeout(() => {
       // Now encode to base64 (expensive operation, but in background)
-      const finalizedRecord = finalizeTrainingScanRecord(deferredRecord);
+      const baseRecord = finalizeTrainingScanRecord(deferredRecord);
+
+      // Attach the full predicted + corrected labels so this row is a real
+      // (image → structured label) training pair, not just a scalar price.
+      const finalizedRecord = {
+        ...baseRecord,
+        label: predictedLabel ?? undefined,
+        correctedLabel: correctedLabel ?? undefined,
+        correctedFields: diffShelfLabels(predictedLabel, correctedLabel),
+        scanType: "price",
+        provider: "groq-qwen-vision",
+      };
 
       if (IS_DEV) {
         console.log("[ScanTab Training] Sending to API...", {
           imageSize: finalizedRecord.imageBase64.length,
           userCorrected: finalizedRecord.userCorrected,
+          correctedFields: finalizedRecord.correctedFields,
         });
       }
-      
+
       recordTrainingData(finalizedRecord).then((success) => {
         if (IS_DEV) {
           if (success) {
@@ -1425,7 +1491,7 @@ export default function ScanTab() {
       // OPTIMIZATION: Fire Convex mutation without awaiting
       // This saves ~300-500ms by not blocking on network latency
       confirmShelfScan({
-        ownerKey: ownerKey || "anon",
+        ownerKey,
         upc: state.normalizedBarcode || state.barcode!,
         storeId: selectedStoreId as Id<"stores">,
         priceCents: priceData.priceCents,
@@ -1501,7 +1567,7 @@ export default function ScanTab() {
 
       // OPTIMIZATION: Fire Convex mutation without awaiting
       confirmShelfScan({
-        ownerKey: ownerKey || "anon",
+        ownerKey,
         upc: state.normalizedBarcode || state.barcode!,
         storeId: selectedStoreId as Id<"stores">,
         priceCents: priceData.priceCents,
@@ -1660,7 +1726,7 @@ export default function ScanTab() {
           barcode={state.barcode}
           onSubmit={handleManualProductSubmit}
           onCancel={backToBarcode}
-          ownerKey={ownerKey || "anon"}
+          ownerKey={ownerKey}
         />
       )}
 
@@ -1784,6 +1850,16 @@ export default function ScanTab() {
                 reviewedItems={state.reviewedReceiptItems || new Set()}
                 onSelectItem={(index: number) => dispatch({ type: "RECEIPT_ITEM_SELECT", index })}
                 onConfirmItem={(id: string) => {
+                  // Accepting a suggestion is also a confirmation — reinforce
+                  // the mapping so its confidence rises with each agreement.
+                  const confirmed = state.parsedReceipt?.items.find((i) => i.id === id);
+                  if (confirmed?.matchedProduct?.upc) {
+                    void learnFromConfirmation(shorthandMemory, {
+                      rawText: confirmed.rawText || confirmed.productName,
+                      upc: confirmed.matchedProduct.upc,
+                      displayName: confirmed.matchedProduct.name,
+                    });
+                  }
                   dispatch({ type: "RECEIPT_ITEM_REVIEWED", itemId: id });
                 }}
                 onSkipItem={(id: string) => {
@@ -1804,6 +1880,13 @@ export default function ScanTab() {
                 item={state.parsedReceipt.items[state.currentReceiptItemIndex]}
                 onConfirm={() => {
                   const item = state.parsedReceipt!.items[state.currentReceiptItemIndex!];
+                  if (item.matchedProduct?.upc) {
+                    void learnFromConfirmation(shorthandMemory, {
+                      rawText: item.rawText || item.productName,
+                      upc: item.matchedProduct.upc,
+                      displayName: item.matchedProduct.name,
+                    });
+                  }
                   dispatch({ type: "RECEIPT_ITEM_REVIEWED", itemId: item.id });
                 }}
                 onEdit={(data) => {
@@ -1819,6 +1902,18 @@ export default function ScanTab() {
                 isSearching={isReceiptSearching}
                 onSelectProduct={(product) => {
                   const item = state.parsedReceipt!.items[state.currentReceiptItemIndex!];
+
+                  // TEACH THE SYSTEM. The user just told us what this
+                  // shorthand really means — persist it so this line (and the
+                  // same line on every future receipt at this chain) resolves
+                  // instantly, for every user.
+                  void learnFromConfirmation(shorthandMemory, {
+                    rawText: item.rawText || item.productName,
+                    upc: product.upc,
+                    displayName: product.name,
+                    replacedUpc: item.matchedProduct?.upc,
+                  });
+
                   dispatch({
                     type: "RECEIPT_ITEM_UPDATE",
                     itemId: item.id,
