@@ -314,7 +314,7 @@ export function AddLocationForm({ onAdd, isLoading = false }: AddLocationFormPro
           </div>
         ) : (
           <p className="text-xs text-zinc-500">
-            Fill in the address above and click "Look up from address", or enter coordinates manually.
+            Fill in the address above and click “Look up from address”, or enter coordinates manually.
           </p>
         )}
       </div>

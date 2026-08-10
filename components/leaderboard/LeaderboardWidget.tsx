@@ -3,6 +3,7 @@
 import * as React from "react";
 import { cn } from "@/lib/utils";
 import { Flame, Award, Camera } from "lucide-react";
+import { Avatar } from "@/components/gamification/Avatar";
 
 /**
  * Leaderboard Widget Props
@@ -26,6 +27,7 @@ interface LeaderboardEntry {
   userId: string;
   screenName: string;
   avatarId: string;
+  equippedCosmetics?: string[];
   totalObservations: number;
   totalPoints: number;
   photoVerified: number;
@@ -118,51 +120,6 @@ function RankBadge({ rank }: { rank: number }) {
 }
 
 /**
- * User Avatar - Simple initials circle
- */
-function UserAvatar({
-  screenName,
-  avatarId,
-}: {
-  screenName: string;
-  avatarId: string;
-}) {
-  const initials = screenName
-    .split(/\s+/)
-    .map((word) => word[0])
-    .join("")
-    .toUpperCase()
-    .slice(0, 2);
-
-  // Deterministic color based on avatarId
-  const colors = [
-    "bg-red-400",
-    "bg-orange-400",
-    "bg-yellow-400",
-    "bg-green-400",
-    "bg-blue-400",
-    "bg-indigo-400",
-    "bg-purple-400",
-    "bg-pink-400",
-  ];
-  const colorIndex =
-    avatarId.charCodeAt(0) + avatarId.charCodeAt(avatarId.length - 1);
-  const bgColor = colors[colorIndex % colors.length];
-
-  return (
-    <div
-      className={cn(
-        "w-8 h-8 rounded-full flex items-center justify-center text-xs font-bold text-white flex-shrink-0",
-        bgColor
-      )}
-      title={screenName}
-    >
-      {initials}
-    </div>
-  );
-}
-
-/**
  * Streak Badge - Days indicator with flame icon
  */
 function StreakBadge({ streak }: { streak: number }) {
@@ -200,7 +157,7 @@ function LeaderboardRowSkeleton() {
       <div className="w-10 h-10 rounded-full bg-zinc-200 flex-shrink-0" />
 
       {/* Avatar */}
-      <div className="w-8 h-8 rounded-full bg-zinc-200 flex-shrink-0" />
+      <div className="w-9 h-9 rounded-full bg-zinc-200 flex-shrink-0" />
 
       {/* User info */}
       <div className="flex-1 min-w-0 space-y-1">
@@ -228,7 +185,12 @@ function LeaderboardRow({ entry }: { entry: LeaderboardEntry }) {
       <RankBadge rank={entry.rank} />
 
       {/* User Avatar */}
-      <UserAvatar screenName={entry.screenName} avatarId={entry.avatarId} />
+      <Avatar
+        screenName={entry.screenName}
+        avatarId={entry.avatarId}
+        equippedCosmetics={entry.equippedCosmetics}
+        size={36}
+      />
 
       {/* User Info */}
       <div className="flex-1 min-w-0">
@@ -300,7 +262,7 @@ function ErrorState() {
  *
  * Displays:
  * - Rank badge (1-10 with colors, >10 as number)
- * - User avatar with initials
+ * - Layered Aisle Scout avatar with equipped cosmetics
  * - Screen name and observation count
  * - Weekly streak (with flame icon)
  * - Photo-verified count (with camera icon)
@@ -311,7 +273,7 @@ function ErrorState() {
  * - Error handling with retry message
  * - Empty state when no data
  * - Responsive: full-width on mobile, compact stats on desktop
- * - No external dependencies beyond lucide-react
+ * - Shared code-native avatar art
  */
 export function LeaderboardWidget({
   period = "week",

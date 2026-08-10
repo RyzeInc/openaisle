@@ -39,7 +39,7 @@ import { Trash2 } from "lucide-react";
  */
 
 function BasketContent() {
-  const ownerKey = useOwnerKey();
+  const { ownerKey, ready } = useOwnerKey();
   const { currentStoreId, setCurrent } = useLocalStoreIds();
   const { addToast } = useToast();
   const { setActiveTab } = useTabs();
@@ -68,9 +68,12 @@ function BasketContent() {
   const stores = useQuery(api.stores.listVisibleStoreLocations, {});
   
   // Fetch detailed basket data with full price info
+  // Gate on `ready`, not on `ownerKey`: when signed in `ownerKey` is undefined
+  // by design (the server derives identity), so keying the guard off it would
+  // skip these queries forever.
   const basketData = useQuery(
     api.baskets.getDetailedBasketView,
-    ownerKey
+    ready
       ? {
           ownerKey,
           currentStoreId: (currentStoreId ?? undefined) as Id<"stores"> | undefined,
@@ -82,7 +85,7 @@ function BasketContent() {
   // Fetch real store totals for comparison chips
   const basketStoreTotals = useQuery(
     api.baskets.getBasketStoreTotals,
-    ownerKey ? { ownerKey } : "skip"
+    ready ? { ownerKey } : "skip"
   );
 
   // Convert stores to Store type - filter to only visible locations
@@ -239,6 +242,7 @@ function BasketContent() {
       await updateQuantity({
         itemId: itemId as Id<"basketItems">,
         quantity,
+        ownerKey,
       });
     } catch (error) {
       console.error("Failed to update quantity:", error);
@@ -248,12 +252,13 @@ function BasketContent() {
         message: "Please try again",
       });
     }
-  }, [updateQuantity, addToast]);
+  }, [updateQuantity, ownerKey, addToast]);
 
   const handleRemove = useCallback(async (itemId: string) => {
     try {
       await removeItem({
         itemId: itemId as Id<"basketItems">,
+        ownerKey,
       });
       addToast({
         type: "success",
@@ -267,10 +272,10 @@ function BasketContent() {
         message: "Please try again",
       });
     }
-  }, [removeItem, addToast]);
+  }, [removeItem, ownerKey, addToast]);
 
   const handleClearBasket = useCallback(async () => {
-    if (!ownerKey) return;
+    if (!ready) return;
     if (!confirm("Clear all items from your basket?")) return;
     try {
       await clearBasket({ ownerKey });
@@ -286,7 +291,7 @@ function BasketContent() {
         message: "Please try again",
       });
     }
-  }, [ownerKey, clearBasket, addToast]);
+  }, [ready, ownerKey, clearBasket, addToast]);
 
   // Handle item tap - open product detail sheet (no navigation!)
   const handleItemTap = useCallback((itemId: string) => {
@@ -319,7 +324,7 @@ function BasketContent() {
     
     try {
       for (const itemId of selectedItems) {
-        await removeItem({ itemId: itemId as Id<"basketItems"> });
+        await removeItem({ itemId: itemId as Id<"basketItems">, ownerKey });
       }
       addToast({
         type: "success",
@@ -335,7 +340,7 @@ function BasketContent() {
         message: "Please try again",
       });
     }
-  }, [selectedItems, removeItem, addToast]);
+  }, [selectedItems, removeItem, ownerKey, addToast]);
 
   const toggleSelectionMode = useCallback(() => {
     setSelectionMode(prev => !prev);
@@ -371,7 +376,7 @@ function BasketContent() {
     });
   }, [addToast]);
 
-  const isLoading = stores === undefined || (ownerKey && basketData === undefined);
+  const isLoading = stores === undefined || (ready && basketData === undefined);
   const isEmpty = !isLoading && basketItems.length === 0;
 
   return (

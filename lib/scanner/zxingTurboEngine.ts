@@ -101,11 +101,16 @@ export class ZXingTurboBarcodeEngine implements ScannerEngine {
     // Configure format hints for faster decode
     const hints = new Map();
     hints.set(lib.DecodeHintType.POSSIBLE_FORMATS, [
+      // Product barcodes
       lib.BarcodeFormat.UPC_A,
       lib.BarcodeFormat.UPC_E,
       lib.BarcodeFormat.EAN_13,
       lib.BarcodeFormat.EAN_8,
       lib.BarcodeFormat.CODE_128,
+      // Electronic shelf labels print a QR/DataMatrix that decodes reliably
+      // at sizes/angles where the printed text is unreadable.
+      lib.BarcodeFormat.QR_CODE,
+      lib.BarcodeFormat.DATA_MATRIX,
     ]);
     // TRY_HARDER = false for speed; ROI tracking compensates for accuracy
     hints.set(lib.DecodeHintType.TRY_HARDER, false);

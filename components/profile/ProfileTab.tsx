@@ -1,33 +1,29 @@
 "use client";
 
-import { useMemo, useState, useEffect } from "react";
+import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { SignedIn, SignedOut, SignInButton, useClerk, useAuth } from "@clerk/nextjs";
 import { useQuery, useMutation } from "convex/react";
+import type { Id } from "@/convex/_generated/dataModel";
 import { api } from "@/convex/_generated/api";
+import { Avatar, CosmeticPreview, isCosmeticSlug } from "@/components/gamification/Avatar";
+import { BadgeArt, type BadgeTier } from "@/components/gamification/BadgeArt";
+import { RewardCelebration } from "@/components/gamification/RewardCelebration";
 import ScreenNamePicker from "@/components/profile/ScreenNamePicker";
 import { 
   ChevronRight, 
   LogOut, 
   Shield, 
-  Sparkles, 
-  Flame,
+  Sparkles,
   Trophy,
   Target,
   Users,
-  Star,
   Zap,
-  Award,
   Crown,
   Palette,
-  Frame
+  Frame,
+  Check,
+  LockKeyhole,
 } from "lucide-react";
-
-function initials(name: string): string {
-  const parts = name.trim().split(/\s+/).filter(Boolean);
-  const a = parts[0]?.[0] ?? "?";
-  const b = parts[1]?.[0] ?? "";
-  return (a + b).toUpperCase();
-}
 
 function fmtInt(n: number) {
   return Intl.NumberFormat().format(n);
@@ -38,57 +34,132 @@ function daysSince(ts: number) {
   return Math.max(0, d);
 }
 
-// Badge icon mapping
-function getBadgeIcon(iconId: string, unlocked: boolean) {
-  const className = `h-6 w-6 ${unlocked ? "text-amber-500" : "text-black/30"}`;
-  switch (iconId) {
-    case "scan_badge":
-      return <Target className={className} />;
-    case "pioneer_badge":
-      return <Zap className={className} />;
-    case "hunter_badge":
-      return <Trophy className={className} />;
-    case "master_badge":
-      return <Crown className={className} />;
-    case "streak_3":
-    case "streak_7":
-    case "streak_30":
-      return <Flame className={className} />;
-    case "community_badge":
-      return <Users className={className} />;
-    case "helpful_badge":
-      return <Star className={className} />;
-    case "early_badge":
-      return <Award className={className} />;
-    case "stores_badge":
-      return <Target className={className} />;
-    default:
-      return <Sparkles className={className} />;
-  }
+type AchievementTab = "badges" | "streaks" | "cosmetics";
+type CosmeticType = "frame" | "background" | "accessory" | "effect";
+
+interface ProfileCosmetic {
+  _id: Id<"avatarCosmetics">;
+  slug: string;
+  name: string;
+  description: string;
+  type: CosmeticType;
+  tier: "common" | "rare" | "epic" | "legendary";
+  unlockMethod: "badge" | "streak" | "points" | "default";
+  unlockRequirement?: string;
+  unlocked: boolean;
+  equipped: boolean;
 }
 
-// Tier colors
-function getTierColor(tier: string) {
-  switch (tier) {
-    case "bronze":
-      return "border-amber-600/40 bg-amber-50";
-    case "silver":
-      return "border-gray-400 bg-gray-50";
-    case "gold":
-      return "border-yellow-400 bg-yellow-50";
-    case "platinum":
-      return "border-purple-400 bg-purple-50";
-    case "common":
-      return "border-gray-300 bg-gray-50";
-    case "rare":
-      return "border-blue-400 bg-blue-50";
-    case "epic":
-      return "border-purple-400 bg-purple-50";
-    case "legendary":
-      return "border-amber-400 bg-amber-50";
-    default:
-      return "border-black/10 bg-white/60";
+interface ProfileBadge {
+  slug: string;
+  name: string;
+  description: string;
+  category: "contribution" | "streak" | "community" | "milestone";
+  tier: BadgeTier;
+  pointsAwarded: number;
+  unlockThreshold?: number;
+  unlocked: boolean;
+  unlockedAt?: number;
+}
+
+const STREAK_MILESTONES = [
+  { slug: "streak_starter", days: 3, tier: "bronze" },
+  { slug: "week_warrior", days: 7, tier: "silver" },
+  { slug: "streak_champion", days: 30, tier: "gold" },
+] as const;
+
+const EMPTY_BADGE_SLUGS = [
+  "first_scan",
+  "price_pioneer",
+  "price_hunter",
+  "price_master",
+  "helpful_neighbor",
+] as const;
+
+function cosmeticRequirement(cosmetic: ProfileCosmetic) {
+  if (cosmetic.unlockMethod === "default") return "Available from the start";
+  if (cosmetic.unlockMethod === "points") {
+    return `${cosmetic.unlockRequirement ?? "0"} points`;
   }
+  if (cosmetic.unlockMethod === "streak") {
+    return `${cosmetic.unlockRequirement ?? "0"}-day streak`;
+  }
+  return `Earn ${cosmetic.unlockRequirement?.replaceAll("_", " ") ?? "its badge"}`;
+}
+
+function CosmeticShelf({
+  label,
+  icon,
+  cosmetics,
+  pendingSlug,
+  onSelect,
+}: {
+  label: string;
+  icon: ReactNode;
+  cosmetics: ProfileCosmetic[];
+  pendingSlug: string | null;
+  onSelect: (cosmetic: ProfileCosmetic) => void;
+}) {
+  return (
+    <section>
+      <div className="mb-2 flex items-center gap-2">
+        {icon}
+        <span className="text-xs font-semibold text-black/70">{label}</span>
+      </div>
+      <div className="flex gap-2 overflow-x-auto pb-1">
+        {cosmetics.map((cosmetic) => {
+          const cosmeticSlug = isCosmeticSlug(cosmetic.slug) ? cosmetic.slug : null;
+          const requirement = cosmeticRequirement(cosmetic);
+          const isPending = pendingSlug === cosmetic.slug;
+          const title = cosmetic.equipped
+            ? `${cosmetic.name}, equipped. Activate to remove.`
+            : cosmetic.unlocked
+              ? `${cosmetic.name}. Activate to equip.`
+              : `${cosmetic.name}, locked: ${requirement}`;
+
+          return (
+            <button
+              key={cosmetic._id}
+              type="button"
+              onClick={() => onSelect(cosmetic)}
+              disabled={pendingSlug !== null}
+              aria-label={title}
+              aria-pressed={cosmetic.equipped}
+              title={title}
+              className={`relative grid h-14 w-14 shrink-0 place-items-center rounded-2xl border bg-white/80 transition ${
+                cosmetic.equipped
+                  ? "border-emerald-600 ring-2 ring-emerald-500/25"
+                  : cosmetic.unlocked
+                    ? "border-black/15 hover:-translate-y-0.5 hover:border-black/30"
+                    : "border-black/10 opacity-60"
+              } ${isPending ? "animate-pulse" : ""}`}
+            >
+              {cosmeticSlug ? (
+                <CosmeticPreview
+                  slug={cosmeticSlug}
+                  size={48}
+                  locked={!cosmetic.unlocked}
+                  selected={cosmetic.equipped}
+                />
+              ) : (
+                <Sparkles className="h-5 w-5 text-black/30" />
+              )}
+              {cosmetic.equipped && (
+                <span className="absolute -right-1 -top-1 grid h-5 w-5 place-items-center rounded-full bg-emerald-700 text-white shadow-sm">
+                  <Check className="h-3 w-3" strokeWidth={3} />
+                </span>
+              )}
+              {!cosmetic.unlocked && (
+                <span className="absolute bottom-0.5 right-0.5 grid h-5 w-5 place-items-center rounded-full border border-black/10 bg-white text-black/60">
+                  <LockKeyhole className="h-3 w-3" />
+                </span>
+              )}
+            </button>
+          );
+        })}
+      </div>
+    </section>
+  );
 }
 
 export default function ProfileTab() {
@@ -119,9 +190,16 @@ export default function ProfileTab() {
   
   // Achievements seed mutation (for initial setup only)
   const seedAchievements = useMutation(api.achievements.seedAllAchievements);
+  const equipCosmetic = useMutation(api.achievements.equipCosmetic);
+  const unequipCosmeticType = useMutation(api.achievements.unequipCosmeticType);
+  const purchaseCosmetic = useMutation(api.achievements.purchaseCosmetic);
   
   // Achievements tab state
-  const [achievementsTab, setAchievementsTab] = useState<"badges" | "streaks" | "cosmetics">("badges");
+  const [achievementsTab, setAchievementsTab] = useState<AchievementTab>("badges");
+  const [selectedBadgeSlug, setSelectedBadgeSlug] = useState<string | null>(null);
+  const [celebrationBadge, setCelebrationBadge] = useState<ProfileBadge | null>(null);
+  const [pendingCosmeticSlug, setPendingCosmeticSlug] = useState<string | null>(null);
+  const [cosmeticNotice, setCosmeticNotice] = useState<string | null>(null);
 
   const profile = me?.profile;
   const stats = me?.stats;
@@ -149,14 +227,95 @@ export default function ProfileTab() {
   const dailyScanStreak = streaksData?.find(s => s.streakType === "daily_scan");
   
   // Get unlocked badges (up to 5 for display)
-  const unlockedBadges = badgesData?.badges?.filter(b => b.unlocked) ?? [];
-  const lockedBadges = badgesData?.badges?.filter(b => !b.unlocked) ?? [];
+  const allBadges = (badgesData?.badges ?? []) as ProfileBadge[];
+  const unlockedBadges = allBadges.filter((badge) => badge.unlocked);
+  const lockedBadges = allBadges.filter((badge) => !badge.unlocked);
+  const newestUnlockedBadge = [...unlockedBadges].sort(
+    (a, b) => (b.unlockedAt ?? 0) - (a.unlockedAt ?? 0),
+  )[0];
+  const selectedBadge =
+    allBadges.find((badge) => badge.slug === selectedBadgeSlug) ??
+    newestUnlockedBadge ??
+    lockedBadges[0];
   
   // Get cosmetics by type
-  const frameCosmetics = cosmeticsData?.cosmetics?.filter(c => c.type === "frame") ?? [];
-  const backgroundCosmetics = cosmeticsData?.cosmetics?.filter(c => c.type === "background") ?? [];
-  const accessoryCosmetics = cosmeticsData?.cosmetics?.filter(c => c.type === "accessory") ?? [];
-  const effectCosmetics = cosmeticsData?.cosmetics?.filter(c => c.type === "effect") ?? [];
+  const allCosmetics = (cosmeticsData?.cosmetics ?? []) as ProfileCosmetic[];
+  const frameCosmetics = allCosmetics.filter((cosmetic) => cosmetic.type === "frame");
+  const backgroundCosmetics = allCosmetics.filter((cosmetic) => cosmetic.type === "background");
+  const accessoryCosmetics = allCosmetics.filter((cosmetic) => cosmetic.type === "accessory");
+  const effectCosmetics = allCosmetics.filter((cosmetic) => cosmetic.type === "effect");
+  const equippedCosmeticSlugs = allCosmetics
+    .filter((cosmetic) => cosmetic.equipped)
+    .map((cosmetic) => cosmetic.slug);
+
+  useEffect(() => {
+    if (!selectedBadgeSlug && newestUnlockedBadge) {
+      setSelectedBadgeSlug(newestUnlockedBadge.slug);
+    }
+  }, [newestUnlockedBadge, selectedBadgeSlug]);
+
+  useEffect(() => {
+    if (!profile?._id || unlockedBadges.length === 0) return;
+
+    const storageKey = `openaisle:seen-badges:${profile._id}`;
+    const currentSlugs = unlockedBadges.map((badge) => badge.slug);
+    const stored = window.localStorage.getItem(storageKey);
+    const seen = new Set<string>(stored ? JSON.parse(stored) as string[] : []);
+    const newlyUnlocked = unlockedBadges
+      .filter((badge) => !seen.has(badge.slug))
+      .sort((a, b) => (b.unlockedAt ?? 0) - (a.unlockedAt ?? 0));
+
+    const mostRecent = newlyUnlocked[0];
+    const recentlyEarned =
+      mostRecent?.unlockedAt &&
+      Date.now() - mostRecent.unlockedAt < 10 * 60 * 1000;
+
+    if ((stored || recentlyEarned) && mostRecent) {
+      setCelebrationBadge(mostRecent);
+    }
+
+    window.localStorage.setItem(storageKey, JSON.stringify(currentSlugs));
+  }, [profile?._id, unlockedBadges]);
+
+  const handleCosmeticSelection = async (cosmetic: ProfileCosmetic) => {
+    if (pendingCosmeticSlug) return;
+
+    setPendingCosmeticSlug(cosmetic.slug);
+    setCosmeticNotice(null);
+
+    try {
+      if (cosmetic.equipped) {
+        await unequipCosmeticType({ type: cosmetic.type });
+        setCosmeticNotice(`${cosmetic.name} removed.`);
+        return;
+      }
+
+      if (cosmetic.unlocked) {
+        await equipCosmetic({ cosmeticId: cosmetic._id });
+        setCosmeticNotice(`${cosmetic.name} equipped.`);
+        return;
+      }
+
+      if (cosmetic.unlockMethod !== "points") {
+        setCosmeticNotice(`Locked: ${cosmeticRequirement(cosmetic)}.`);
+        return;
+      }
+
+      const cost = Number.parseInt(cosmetic.unlockRequirement ?? "0", 10);
+      if ((stats?.communityPoints ?? 0) < cost) {
+        setCosmeticNotice(`You need ${fmtInt(cost)} points to unlock ${cosmetic.name}.`);
+        return;
+      }
+
+      await purchaseCosmetic({ cosmeticId: cosmetic._id });
+      await equipCosmetic({ cosmeticId: cosmetic._id });
+      setCosmeticNotice(`${cosmetic.name} unlocked and equipped.`);
+    } catch (error) {
+      setCosmeticNotice(error instanceof Error ? error.message : "Could not update that cosmetic.");
+    } finally {
+      setPendingCosmeticSlug(null);
+    }
+  };
 
   return (
     <div className="min-h-dvh px-4 py-6 bg-[#F4EFE6]">
@@ -187,12 +346,15 @@ export default function ProfileTab() {
         <SignedIn>
           <div className="mt-4 rounded-3xl border border-black/10 bg-white/70 p-5">
             <div className="flex items-center gap-4">
-              <div className="h-16 w-16 shrink-0 rounded-2xl bg-black/10 flex items-center justify-center">
-                <div className="text-lg font-bold text-black/70">{initials(screenName)}</div>
-              </div>
+              <Avatar
+                screenName={screenName}
+                avatarId={profile?.avatarId ?? "default"}
+                equippedCosmetics={equippedCosmeticSlugs}
+                size={72}
+              />
               <div className="min-w-0 flex-1">
                 <div className="truncate text-base font-semibold text-black">{screenName}</div>
-                <div className="mt-0.5 text-xs text-black/60">Community identity</div>
+                <div className="mt-0.5 text-xs text-black/60">Aisle Scout identity</div>
               </div>
               <button
                 type="button"
@@ -226,15 +388,8 @@ export default function ProfileTab() {
           <div className="mt-4 rounded-3xl border border-black/10 bg-white/70 p-5">
             <div className="flex items-center justify-between">
               <div className="text-sm font-semibold text-black">Achievements</div>
-              <button
-                type="button"
-                className="inline-flex items-center gap-1 text-xs font-semibold text-black/70 hover:text-black"
-                onClick={() => alert("Full achievements page coming soon!")}
-              >
-                View all <ChevronRight className="h-4 w-4" />
-              </button>
             </div>
-            
+
             {/* Achievements tabs */}
             <div className="mt-3 flex gap-2">
               {(["badges", "streaks", "cosmetics"] as const).map((tab) => (
@@ -255,47 +410,76 @@ export default function ProfileTab() {
             {/* Badges section */}
             {achievementsTab === "badges" && (
               <div className="mt-4">
-                {/* Unlocked badges */}
-                <div className="flex gap-3 overflow-x-auto pb-2">
-                  {unlockedBadges.length > 0 ? (
-                    unlockedBadges.slice(0, 5).map((badge) => (
-                      <div
-                        key={badge._id}
-                        className={`h-14 w-14 shrink-0 rounded-full border-2 ${getTierColor(badge.tier)} flex items-center justify-center`}
-                        title={`${badge.name}: ${badge.description}`}
-                      >
-                        {getBadgeIcon(badge.iconId, true)}
-                      </div>
-                    ))
-                  ) : (
-                    // Show locked placeholder badges
-                    Array.from({ length: 5 }).map((_, i) => (
-                      <div
-                        key={i}
-                        className="h-14 w-14 shrink-0 rounded-full border border-black/10 bg-white/60 flex items-center justify-center"
-                        title="Locked - Start scanning to earn badges!"
-                      >
-                        <Sparkles className="h-6 w-6 text-black/30" />
-                      </div>
-                    ))
-                  )}
-                  {/* Show next locked badge as preview */}
-                  {unlockedBadges.length > 0 && unlockedBadges.length < 5 && lockedBadges.slice(0, 5 - unlockedBadges.length).map((badge) => (
-                    <div
-                      key={badge._id}
-                      className="h-14 w-14 shrink-0 rounded-full border border-dashed border-black/20 bg-white/40 flex items-center justify-center opacity-50"
-                      title={`Locked: ${badge.name}`}
-                    >
-                      {getBadgeIcon(badge.iconId, false)}
-                    </div>
-                  ))}
+                <div className="flex gap-2.5 overflow-x-auto px-0.5 pb-2 pt-1">
+                  {allBadges.length > 0
+                    ? allBadges.map((badge) => {
+                        const selected = selectedBadge?.slug === badge.slug;
+                        const state = badge.unlocked
+                          ? selected
+                            ? "featured"
+                            : "unlocked"
+                          : "locked";
+
+                        return (
+                          <button
+                            key={badge.slug}
+                            type="button"
+                            onClick={() => setSelectedBadgeSlug(badge.slug)}
+                            aria-pressed={selected}
+                            aria-label={`${badge.name}, ${badge.unlocked ? "earned" : "locked"}`}
+                            className={`grid h-16 w-16 shrink-0 place-items-center rounded-2xl transition ${
+                              selected ? "bg-amber-50 ring-2 ring-amber-400/35" : "hover:bg-black/[0.03]"
+                            }`}
+                          >
+                            <BadgeArt
+                              slug={badge.slug}
+                              tier={badge.tier}
+                              category={badge.category}
+                              state={state}
+                              size={58}
+                              title=""
+                            />
+                          </button>
+                        );
+                      })
+                    : EMPTY_BADGE_SLUGS.map((slug) => (
+                        <div
+                          key={slug}
+                          className="grid h-16 w-16 shrink-0 place-items-center rounded-2xl bg-black/[0.025]"
+                        >
+                          <BadgeArt slug={slug} state="locked" size={56} title="" />
+                        </div>
+                      ))}
                 </div>
-                
+
+                {selectedBadge && (
+                  <div className="mt-3 rounded-2xl border border-black/10 bg-[#FCFAF5] p-3">
+                    <div className="flex items-start justify-between gap-3">
+                      <div>
+                        <div className="text-sm font-bold text-black">{selectedBadge.name}</div>
+                        <p className="mt-1 text-xs leading-relaxed text-black/60">
+                          {selectedBadge.description}
+                        </p>
+                      </div>
+                      <span className="shrink-0 rounded-full bg-black/[0.06] px-2 py-1 text-[9px] font-bold uppercase tracking-wider text-black/55">
+                        {selectedBadge.tier}
+                      </span>
+                    </div>
+                    <div className="mt-2 flex items-center justify-between text-[11px]">
+                      <span className={selectedBadge.unlocked ? "font-semibold text-emerald-700" : "text-black/45"}>
+                        {selectedBadge.unlocked ? "Earned" : "Locked"}
+                      </span>
+                      <span className="font-semibold text-amber-700">
+                        +{fmtInt(selectedBadge.pointsAwarded)} points
+                      </span>
+                    </div>
+                  </div>
+                )}
+
                 <div className="mt-3 text-xs text-black/55">
-                  {unlockedBadges.length > 0 
-                    ? `${unlockedBadges.length} badge${unlockedBadges.length !== 1 ? "s" : ""} earned • ${lockedBadges.length} more to unlock`
-                    : "Scan prices to earn your first badge!"
-                  }
+                  {unlockedBadges.length > 0
+                    ? `${unlockedBadges.length} earned · ${lockedBadges.length} left to discover`
+                    : "Scan prices to earn your first badge!"}
                 </div>
               </div>
             )}
@@ -303,10 +487,19 @@ export default function ProfileTab() {
             {/* Streaks section */}
             {achievementsTab === "streaks" && (
               <div className="mt-4">
-                <div className="flex items-center gap-4 p-4 rounded-2xl bg-gradient-to-r from-orange-50 to-amber-50 border border-orange-200">
-                  <div className="h-12 w-12 rounded-full bg-gradient-to-br from-orange-400 to-amber-500 flex items-center justify-center">
-                    <Flame className="h-6 w-6 text-white" />
-                  </div>
+                <div className="flex items-center gap-4 rounded-2xl border border-orange-200 bg-gradient-to-r from-orange-50 to-amber-50 p-4">
+                  <BadgeArt
+                    slug={
+                      (dailyScanStreak?.currentStreak ?? 0) >= 30
+                        ? "streak_champion"
+                        : (dailyScanStreak?.currentStreak ?? 0) >= 7
+                          ? "week_warrior"
+                          : "streak_starter"
+                    }
+                    state={(dailyScanStreak?.currentStreak ?? 0) > 0 ? "featured" : "locked"}
+                    size={58}
+                    title="Current daily scanning streak"
+                  />
                   <div className="flex-1">
                     <div className="text-2xl font-bold text-orange-600">
                       {dailyScanStreak?.currentStreak ?? 0}
@@ -322,18 +515,29 @@ export default function ProfileTab() {
                 </div>
                 
                 <div className="mt-3 grid grid-cols-3 gap-2">
-                  <div className={`p-2 rounded-xl text-center ${(dailyScanStreak?.currentStreak ?? 0) >= 3 ? "bg-amber-100 border border-amber-300" : "bg-black/5"}`}>
-                    <div className="text-xs font-medium">3 days</div>
-                    <div className="text-[10px] text-black/50">{(dailyScanStreak?.currentStreak ?? 0) >= 3 ? "✓" : "🔒"}</div>
-                  </div>
-                  <div className={`p-2 rounded-xl text-center ${(dailyScanStreak?.currentStreak ?? 0) >= 7 ? "bg-amber-100 border border-amber-300" : "bg-black/5"}`}>
-                    <div className="text-xs font-medium">7 days</div>
-                    <div className="text-[10px] text-black/50">{(dailyScanStreak?.currentStreak ?? 0) >= 7 ? "✓" : "🔒"}</div>
-                  </div>
-                  <div className={`p-2 rounded-xl text-center ${(dailyScanStreak?.currentStreak ?? 0) >= 30 ? "bg-amber-100 border border-amber-300" : "bg-black/5"}`}>
-                    <div className="text-xs font-medium">30 days</div>
-                    <div className="text-[10px] text-black/50">{(dailyScanStreak?.currentStreak ?? 0) >= 30 ? "✓" : "🔒"}</div>
-                  </div>
+                  {STREAK_MILESTONES.map((milestone) => {
+                    const earned = (dailyScanStreak?.currentStreak ?? 0) >= milestone.days;
+                    return (
+                      <div
+                        key={milestone.slug}
+                        className={`flex flex-col items-center rounded-xl border p-2 text-center ${
+                          earned
+                            ? "border-amber-300 bg-amber-100"
+                            : "border-transparent bg-black/5"
+                        }`}
+                      >
+                        <BadgeArt
+                          slug={milestone.slug}
+                          tier={milestone.tier}
+                          state={earned ? "miniature" : "locked"}
+                          size={42}
+                          title=""
+                        />
+                        <div className="mt-1 text-[11px] font-semibold">{milestone.days} days</div>
+                        <div className="text-[9px] text-black/50">{earned ? "Earned" : "Locked"}</div>
+                      </div>
+                    );
+                  })}
                 </div>
                 
                 <div className="mt-3 text-xs text-black/55">
@@ -344,81 +548,65 @@ export default function ProfileTab() {
             
             {/* Cosmetics section */}
             {achievementsTab === "cosmetics" && (
-              <div className="mt-4 space-y-3">
-                {/* Frames */}
-                <div>
-                  <div className="flex items-center gap-2 mb-2">
-                    <Frame className="h-4 w-4 text-black/60" />
-                    <span className="text-xs font-medium text-black/70">Frames</span>
-                  </div>
-                  <div className="flex gap-2 overflow-x-auto pb-1">
-                    {frameCosmetics.map((cosmetic) => (
-                      <div
-                        key={cosmetic._id}
-                        className={`h-10 w-10 shrink-0 rounded-lg border ${
-                          cosmetic.unlocked 
-                            ? getTierColor(cosmetic.tier) 
-                            : "border-black/10 bg-black/5 opacity-40"
-                        } flex items-center justify-center`}
-                        title={cosmetic.unlocked ? cosmetic.name : `Locked: ${cosmetic.name}`}
-                      >
-                        <Frame className={`h-4 w-4 ${cosmetic.unlocked ? "text-black/70" : "text-black/30"}`} />
-                      </div>
-                    ))}
+              <div className="mt-4">
+                <div className="mb-4 flex items-center gap-4 rounded-2xl border border-black/10 bg-[#FCFAF5] p-3">
+                  <Avatar
+                    screenName={screenName}
+                    avatarId={profile?.avatarId ?? "default"}
+                    equippedCosmetics={equippedCosmeticSlugs}
+                    size={80}
+                    state="featured"
+                  />
+                  <div>
+                    <div className="text-sm font-bold text-black">Your Aisle Scout</div>
+                    <p className="mt-1 text-xs leading-relaxed text-black/55">
+                      Choose a background, frame, accessory, and effect. Tap an equipped item to remove it.
+                    </p>
                   </div>
                 </div>
-                
-                {/* Backgrounds */}
-                <div>
-                  <div className="flex items-center gap-2 mb-2">
-                    <Palette className="h-4 w-4 text-black/60" />
-                    <span className="text-xs font-medium text-black/70">Backgrounds</span>
-                  </div>
-                  <div className="flex gap-2 overflow-x-auto pb-1">
-                    {backgroundCosmetics.map((cosmetic) => (
-                      <div
-                        key={cosmetic._id}
-                        className={`h-10 w-10 shrink-0 rounded-lg border ${
-                          cosmetic.unlocked 
-                            ? getTierColor(cosmetic.tier) 
-                            : "border-black/10 bg-black/5 opacity-40"
-                        } flex items-center justify-center`}
-                        title={cosmetic.unlocked ? cosmetic.name : `Locked: ${cosmetic.name}`}
-                      >
-                        <Palette className={`h-4 w-4 ${cosmetic.unlocked ? "text-black/70" : "text-black/30"}`} />
-                      </div>
-                    ))}
-                  </div>
+
+                <div className="space-y-4">
+                  <CosmeticShelf
+                    label="Frames"
+                    icon={<Frame className="h-4 w-4 text-black/55" />}
+                    cosmetics={frameCosmetics}
+                    pendingSlug={pendingCosmeticSlug}
+                    onSelect={(cosmetic) => void handleCosmeticSelection(cosmetic)}
+                  />
+                  <CosmeticShelf
+                    label="Backgrounds"
+                    icon={<Palette className="h-4 w-4 text-black/55" />}
+                    cosmetics={backgroundCosmetics}
+                    pendingSlug={pendingCosmeticSlug}
+                    onSelect={(cosmetic) => void handleCosmeticSelection(cosmetic)}
+                  />
+                  <CosmeticShelf
+                    label="Accessories"
+                    icon={<Crown className="h-4 w-4 text-black/55" />}
+                    cosmetics={accessoryCosmetics}
+                    pendingSlug={pendingCosmeticSlug}
+                    onSelect={(cosmetic) => void handleCosmeticSelection(cosmetic)}
+                  />
+                  <CosmeticShelf
+                    label="Effects"
+                    icon={<Sparkles className="h-4 w-4 text-black/55" />}
+                    cosmetics={effectCosmetics}
+                    pendingSlug={pendingCosmeticSlug}
+                    onSelect={(cosmetic) => void handleCosmeticSelection(cosmetic)}
+                  />
                 </div>
-                
-                {/* Effects & Accessories */}
-                <div>
-                  <div className="flex items-center gap-2 mb-2">
-                    <Sparkles className="h-4 w-4 text-black/60" />
-                    <span className="text-xs font-medium text-black/70">Effects & Accessories</span>
+
+                {cosmeticNotice && (
+                  <div
+                    role="status"
+                    className="mt-4 rounded-xl border border-black/10 bg-white/75 px-3 py-2 text-xs text-black/65"
+                  >
+                    {cosmeticNotice}
                   </div>
-                  <div className="flex gap-2 overflow-x-auto pb-1">
-                    {[...accessoryCosmetics, ...effectCosmetics].map((cosmetic) => (
-                      <div
-                        key={cosmetic._id}
-                        className={`h-10 w-10 shrink-0 rounded-lg border ${
-                          cosmetic.unlocked 
-                            ? getTierColor(cosmetic.tier) 
-                            : "border-black/10 bg-black/5 opacity-40"
-                        } flex items-center justify-center`}
-                        title={cosmetic.unlocked ? cosmetic.name : `Locked: ${cosmetic.name}`}
-                      >
-                        {cosmetic.type === "accessory" 
-                          ? <Crown className={`h-4 w-4 ${cosmetic.unlocked ? "text-black/70" : "text-black/30"}`} />
-                          : <Sparkles className={`h-4 w-4 ${cosmetic.unlocked ? "text-black/70" : "text-black/30"}`} />
-                        }
-                      </div>
-                    ))}
-                  </div>
-                </div>
-                
-                <div className="mt-2 text-xs text-black/55">
-                  Earn badges and build streaks to unlock cosmetics for your avatar!
+                )}
+
+                <div className="mt-4 text-xs text-black/55">
+                  Earn badges and streaks—or spend contribution points—to unlock more.
                 </div>
               </div>
             )}
@@ -505,6 +693,20 @@ export default function ProfileTab() {
           onClose={() => setPickerOpen(false)}
         />
       </SignedIn>
+
+      {celebrationBadge && (
+        <RewardCelebration
+          open
+          onClose={() => setCelebrationBadge(null)}
+          badge={{
+            slug: celebrationBadge.slug,
+            name: celebrationBadge.name,
+            description: celebrationBadge.description,
+            tier: celebrationBadge.tier,
+            points: celebrationBadge.pointsAwarded,
+          }}
+        />
+      )}
     </div>
   );
 }

@@ -33,6 +33,8 @@ yarn-error.log*
 
 # env files (can opt-in for committing if needed)
 .env*
+!.env.example
+.env.local.bak
 
 # vercel
 .vercel
@@ -43,3 +45,8 @@ next-env.d.ts
 
 # clerk configuration (can include secrets)
 /.clerk/
+
+# large data / model artifacts (regenerable dev inputs, not needed at runtime —
+# the app loads ONNX models from public/models/)
+*.pt
+filtered-en.openfoodfacts.org.products.csv

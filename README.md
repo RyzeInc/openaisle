@@ -8,7 +8,9 @@ This workspace contains the OpenAisle Next.js app and a landing page designed to
 
 | Name | Role | Contribution |
 |------|------|--------------|
+| **Teir** | Architecture Lead | Technical foundation, system design, pattern establishment, architectural governance, scaling strategy |
 | **Durina** | Full-Stack Core Features | Payments integration (Plaid), core product workflows, feature shipping |
+| **Telamos** | Full-Stack Parallel Build | Backend architecture, database schema, Convex setup, multi-income aggregation, systems reliability |
 | **Ren** | QA/Release Engineer | Quality assurance, release readiness, regression prevention, test infrastructure, production stability |
 
 ## 🍎 iOS Development (NEW!)

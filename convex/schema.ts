@@ -122,6 +122,8 @@ const schema = defineSchema({
     kind: v.union(v.literal("chain_default"), v.literal("location")),
     address: v.optional(v.string()),
     city: v.optional(v.string()),                // Discrete city for region auto-assignment
+    county: v.optional(v.string()),              // County name ("Leon", "Marion") — geo rollup tier
+    metroArea: v.optional(v.string()),           // CBSA/metro ("Tallahassee, FL") — geo rollup tier
     state: v.optional(v.string()),               // State code ("FL", "TX")
     zipCode: v.optional(v.string()),             // ZIP code — matches marketRegions.zipCodes
     lat: v.optional(v.number()),
@@ -130,6 +132,14 @@ const schema = defineSchema({
     createdAt: v.number(),
   })
     .index("by_chain", ["chainId"])
+    // Geographic rollup tiers. Price comparison is dimensional: the same
+    // observation is sliced by nation → state → county → city → store, and
+    // independently by chain / brand / product. These indexes keep each
+    // rollup an indexed read instead of a full scan.
+    .index("by_state", ["state"])
+    .index("by_state_county", ["state", "county"])
+    .index("by_state_city", ["state", "city"])
+    .index("by_chain_state", ["chainId", "state"])
     .index("by_kind", ["kind"])
     .index("by_zipCode", ["zipCode"]),            // C2: region auto-assignment lookups
 
@@ -1174,6 +1184,24 @@ const schema = defineSchema({
     driveViewLink: v.optional(v.string()),      // Browser view link
     imageCategory: v.optional(v.string()),      // "price-tag" or "receipt"
 
+    // ---- FULL STRUCTURED LABEL (the actual training target) ----
+    // Without these, a scan is only worth a single scalar price and can never
+    // train a model that understands unit price / basis / promo / size.
+    // JSON-serialized ShelfLabelData as predicted by the model:
+    labelJson: v.optional(v.string()),
+    // JSON-serialized ShelfLabelData after user correction — this is the
+    // GOLD label. When present it supersedes labelJson for training.
+    correctedLabelJson: v.optional(v.string()),
+    // Which fields the user actually changed, e.g. ["displayPrice","unitBasis"]
+    correctedFields: v.optional(v.array(v.string())),
+
+    // Provenance — lets us weight/filter the dataset and measure model drift
+    scanType: v.optional(v.string()),       // price | failed-price-extraction | empty-ocr | error | receipt
+    provider: v.optional(v.string()),       // groq-qwen | local-onnx | manual | seed-corpus
+    latencyMs: v.optional(v.number()),
+    imageWidth: v.optional(v.number()),
+    imageHeight: v.optional(v.number()),
+
     // Status
     timestamp: v.number(),
     usedForTraining: v.boolean(),  // has this been used in a training run yet?
@@ -1182,7 +1210,92 @@ const schema = defineSchema({
     .index("by_userCorrected", ["userCorrected"])
     .index("by_usedForTraining", ["usedForTraining"])
     .index("by_timestamp", ["timestamp"])
-    .index("by_imageHash", ["imageHash"]),
+    .index("by_imageHash", ["imageHash"])
+    .index("by_imageCategory", ["imageCategory"])
+    .index("by_scanType", ["scanType"]),
+
+  // ════════════════════════════════════════════════════════════════════════
+  // LEARNING LAYER — the system gets smarter with use, no model training
+  // ════════════════════════════════════════════════════════════════════════
+
+  /**
+   * Receipt shorthand → product memory.
+   *
+   * THE core learning table for receipts. Receipts are extremely repetitive
+   * per chain: "GRN BELL PEPR" at a given chain is the same product every
+   * time. The first time we see a shorthand we pay for an LLM + OFF search;
+   * every time after, this table answers instantly and for free — and it
+   * gets MORE accurate as users confirm matches.
+   *
+   * Scope: a memory is keyed by (chainKey, normalized). chainKey is the store
+   * chain id when known, or "__global__" for cross-chain knowledge. Chain
+   * scoped entries always win over global ones.
+   */
+  shorthandMemory: defineTable({
+    // Lookup key
+    chainKey: v.string(),        // storeChains id, or "__global__"
+    normalized: v.string(),      // output of normalizeShorthand() — the join key
+
+    // What it resolves to
+    upc: v.string(),             // normalized 13-digit UPC
+    productId: v.optional(v.id("products")),
+    displayName: v.optional(v.string()),   // human name at time of confirm
+
+    // Examples of the raw text that mapped here (bounded, for debugging/training)
+    rawExamples: v.array(v.string()),
+
+    // Learning signal
+    confirmCount: v.number(),    // times a user accepted this mapping
+    rejectCount: v.number(),     // times a user replaced it with something else
+    source: v.string(),          // user_confirmed | llm_match | barcode_receipt | seed
+
+    firstSeenAt: v.number(),
+    lastSeenAt: v.number(),
+    lastConfirmedAt: v.optional(v.number()),
+  })
+    .index("by_chain_normalized", ["chainKey", "normalized"])
+    .index("by_normalized", ["normalized"])
+    .index("by_upc", ["upc"])
+    .index("by_lastSeenAt", ["lastSeenAt"]),
+
+  /**
+   * Per-line receipt training examples.
+   *
+   * One row per receipt line item, capturing the raw shorthand, what the
+   * model guessed, and what the user confirmed. This is the supervised
+   * dataset for training our own shorthand→product matcher (and for
+   * evaluating the normalizer's abbreviation dictionary).
+   */
+  receiptLineTraining: defineTable({
+    receiptScanId: v.optional(v.id("trainingScans")),  // parent receipt image
+    chainKey: v.string(),
+
+    rawText: v.string(),         // exactly as printed on the receipt
+    normalized: v.string(),      // normalizeShorthand(rawText)
+
+    // Model prediction
+    predictedName: v.optional(v.string()),
+    predictedUpc: v.optional(v.string()),
+    predictedConfidence: v.optional(v.number()),
+    matchMethod: v.optional(v.string()),
+
+    // Ground truth (present once the user confirms/corrects)
+    confirmedUpc: v.optional(v.string()),
+    confirmedName: v.optional(v.string()),
+    userCorrected: v.boolean(),
+
+    // Line economics — useful features for the matcher
+    quantity: v.optional(v.number()),
+    unitPrice: v.optional(v.number()),
+    totalPrice: v.optional(v.number()),
+
+    timestamp: v.number(),
+    usedForTraining: v.boolean(),
+  })
+    .index("by_chain_normalized", ["chainKey", "normalized"])
+    .index("by_usedForTraining", ["usedForTraining"])
+    .index("by_userCorrected", ["userCorrected"])
+    .index("by_timestamp", ["timestamp"]),
 });
 
 export default schema;

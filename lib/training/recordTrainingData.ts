@@ -8,6 +8,41 @@
  */
 
 import { InferredPriceData } from "@/lib/priceBasisInference";
+import type { ShelfLabelData } from "@/lib/scanner/types";
+
+/**
+ * Compare the model's label against the user-corrected label and return the
+ * list of fields that actually changed.
+ *
+ * These corrections are the single most valuable training signal we collect —
+ * they mark exactly where the current model is wrong, so a fine-tune can
+ * weight them heavily.
+ */
+export function diffShelfLabels(
+  predicted: ShelfLabelData | null | undefined,
+  corrected: ShelfLabelData | null | undefined
+): string[] {
+  if (!predicted || !corrected) return [];
+  const fields: string[] = [];
+
+  const cmp = (key: keyof ShelfLabelData) => {
+    if (predicted[key] !== corrected[key]) fields.push(key as string);
+  };
+
+  cmp("displayPrice");
+  cmp("displayBasis");
+  cmp("unitPrice");
+  cmp("unitBasis");
+  cmp("isVariableWeight");
+  cmp("sizeText");
+  cmp("productName");
+
+  const pPromo = predicted.promo?.text ?? null;
+  const cPromo = corrected.promo?.text ?? null;
+  if (pPromo !== cPromo) fields.push("promo");
+
+  return fields;
+}
 
 /**
  * Get the API base URL for training endpoints
@@ -42,6 +77,17 @@ interface TrainingScanRecord {
   storeId?: string;
   barcode?: string;
   modelVersion: string;
+  /** Full structured label the model predicted — the real training target. */
+  label?: ShelfLabelData | null;
+  /** Gold label after user correction. Supersedes `label` for training. */
+  correctedLabel?: ShelfLabelData | null;
+  /** Which fields the user changed (see diffShelfLabels). */
+  correctedFields?: string[];
+  scanType?: string;
+  provider?: string;
+  latencyMs?: number;
+  imageWidth?: number;
+  imageHeight?: number;
 }
 
 /**
@@ -246,9 +292,15 @@ export async function recordTrainingDataAsync(params: {
   barcode?: string;
   storeId?: string;
   scanType?: string;
+  /** Full structured label from the vision model — the training target. */
+  label?: ShelfLabelData | null;
+  /** Gold label after the user edited it. */
+  correctedLabel?: ShelfLabelData | null;
+  provider?: string;
+  latencyMs?: number;
 }): Promise<boolean> {
   const imageBase64 = imageDataToBase64(params.imageData);
-  
+
   if (!imageBase64) {
     if (process.env.NODE_ENV === "development") {
       console.warn("[Training] Failed to convert imageData to base64");
@@ -265,6 +317,14 @@ export async function recordTrainingDataAsync(params: {
     storeId: params.storeId,
     barcode: params.barcode,
     modelVersion: "v1.0",
+    label: params.label ?? undefined,
+    correctedLabel: params.correctedLabel ?? undefined,
+    correctedFields: diffShelfLabels(params.label, params.correctedLabel),
+    scanType: params.scanType,
+    provider: params.provider,
+    latencyMs: params.latencyMs,
+    imageWidth: params.imageData.width,
+    imageHeight: params.imageData.height,
   });
 }
 

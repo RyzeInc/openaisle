@@ -99,21 +99,6 @@ function EmptyState() {
       <p className="text-xs text-zinc-500 max-w-[200px] mx-auto">
         Price observations will appear here as the community scans products
       </p>
-
-      {/* Aspirational shimmer items */}
-      <div className="mt-6 space-y-2 opacity-30">
-        {Array.from({ length: 3 }).map((_, i) => (
-          <div
-            key={i}
-            className="flex items-center gap-3 px-4 py-2 bg-zinc-100 rounded-lg"
-            style={{ animationDelay: `${i * 0.2}s` }}
-          >
-            <div className="w-6 h-6 rounded-full bg-zinc-200 animate-pulse" />
-            <div className="flex-1 h-3 bg-zinc-200 rounded animate-pulse" />
-            <div className="w-10 h-3 bg-zinc-200 rounded animate-pulse" />
-          </div>
-        ))}
-      </div>
     </div>
   );
 }

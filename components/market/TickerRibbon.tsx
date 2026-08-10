@@ -93,11 +93,9 @@ export function TickerRibbon() {
             <TickerPlaceholder key={i} />
           ))
         ) : items.length === 0 ? (
-          // Empty state — aspirational placeholders
+          // Empty state — no indices computed yet
           <div className="flex items-center px-6 py-2 text-zinc-500 text-sm">
-            <span className="animate-pulse">
-              Price indices loading... Track prices to see market data
-            </span>
+            <span>Scan prices to start building category indices</span>
           </div>
         ) : (
           // Real data — doubled for infinite scroll

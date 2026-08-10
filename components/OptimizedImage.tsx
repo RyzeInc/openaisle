@@ -85,9 +85,7 @@ export function OptimizedImage({
   );
 }
 
-interface ImageWithFallbackProps extends OptimizedImageProps {
-  // Additional props specific to fallback handling
-}
+type ImageWithFallbackProps = OptimizedImageProps;
 
 /**
  * Simpler image component for cases where only fallback is needed

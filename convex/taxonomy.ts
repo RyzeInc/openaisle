@@ -446,7 +446,7 @@ export const findMatchingCategory = query({
     }
 
     // Get all categories with offTag (optionally filtered by productType)
-    let categoriesQuery = ctx.db.query("productCategories");
+    const categoriesQuery = ctx.db.query("productCategories");
     
     const allCategories = await categoriesQuery.collect();
     const categoriesWithTags = allCategories.filter(c => c.offTag);

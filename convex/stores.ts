@@ -185,7 +185,7 @@ export const importOverpassLocations = mutation({
         let chainSlug = (brandName || storeName).toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "");
         if (!chainSlug) chainSlug = "unknown";
         
-        let chain = await ctx.db.query("storeChains")
+        const chain = await ctx.db.query("storeChains")
           .withIndex("by_slug", (q) => q.eq("slug", chainSlug))
           .unique();
         
@@ -269,7 +269,7 @@ export const addManualLocation = mutation({
       let chainSlug = chainName.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "");
       if (!chainSlug) chainSlug = "unknown";
       
-      let chain = await ctx.db.query("storeChains")
+      const chain = await ctx.db.query("storeChains")
         .withIndex("by_slug", (q) => q.eq("slug", chainSlug))
         .unique();
       

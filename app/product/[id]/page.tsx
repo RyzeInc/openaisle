@@ -17,7 +17,7 @@ import { useMemo, useState, useCallback } from "react";
 export default function ProductDetailPage() {
   const params = useParams();
   const router = useRouter();
-  const ownerKey = useOwnerKey();
+  const { ownerKey, ready } = useOwnerKey();
   const { addToast } = useToast();
   
   const productId = params.id as string;
@@ -99,8 +99,8 @@ export default function ProductDetailPage() {
   };
   
   const handleAddToBasket = useCallback(async () => {
-    if (!ownerKey || !product) return;
-    
+    if (!ready || !product) return;
+
     try {
       await addItem({
         ownerKey,
@@ -121,7 +121,7 @@ export default function ProductDetailPage() {
         message: "Please try again",
       });
     }
-  }, [ownerKey, product, productId, quantity, addItem, addToast]);
+  }, [ready, ownerKey, product, productId, quantity, addItem, addToast]);
   
   const handleShare = async () => {
     if (!product) return;
@@ -379,7 +379,7 @@ export default function ProductDetailPage() {
           <button
             type="button"
             onClick={handleAddToBasket}
-            disabled={!ownerKey}
+            disabled={!ready}
             className="flex-1 py-3.5 px-6 rounded-2xl bg-gradient-to-r from-emerald-500 to-emerald-600 text-white font-semibold hover:from-emerald-600 hover:to-emerald-700 active:scale-[0.98] transition-all disabled:opacity-50"
           >
             Add to Basket · {formatPrice((selectedPrice ?? 0) * quantity)}

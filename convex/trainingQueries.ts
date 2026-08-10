@@ -45,6 +45,15 @@ export const insertTrainingScan = mutation({
     driveUrl: v.optional(v.string()),
     driveViewLink: v.optional(v.string()),
     imageCategory: v.optional(v.string()),
+    // Full structured label — the actual training target
+    labelJson: v.optional(v.string()),
+    correctedLabelJson: v.optional(v.string()),
+    correctedFields: v.optional(v.array(v.string())),
+    scanType: v.optional(v.string()),
+    provider: v.optional(v.string()),
+    latencyMs: v.optional(v.number()),
+    imageWidth: v.optional(v.number()),
+    imageHeight: v.optional(v.number()),
   },
   handler: async (ctx, args) => {
     // If image was uploaded to Drive, store a placeholder instead of full base64
@@ -174,7 +183,9 @@ export const markScansAsUsed = mutation({
  */
 export const addReceiptTrainingData = mutation({
   args: {
-    ownerKey: v.string(),
+    // Accepted for backward compatibility but unused: this table records no
+    // attribution. Signed-in identity is derived server-side elsewhere.
+    ownerKey: v.optional(v.string()),
     ocrText: v.string(),
     lineText: v.string(),
     storeChain: v.optional(v.string()),

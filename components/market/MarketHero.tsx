@@ -4,38 +4,6 @@ import { useQuery } from "convex/react";
 import { api } from "@/convex/_generated/api";
 import { TrendingUp, TrendingDown, Activity, BarChart3, Store, Package, Eye } from "lucide-react";
 import { cn } from "@/lib/utils";
-import { Area, AreaChart, ResponsiveContainer } from "recharts";
-
-// Fake sparkline data for aspirational display
-const fakeSparkline = [
-  { v: 320 }, { v: 332 }, { v: 341 }, { v: 334 }, { v: 350 },
-  { v: 362 }, { v: 358 }, { v: 370 }, { v: 385 }, { v: 378 },
-  { v: 390 }, { v: 398 }, { v: 405 }, { v: 395 }, { v: 410 },
-  { v: 420 }, { v: 415 }, { v: 428 }, { v: 440 }, { v: 447 },
-];
-
-function MiniSparkline({ data, color = "#10b981" }: { data: { v: number }[]; color?: string }) {
-  return (
-    <ResponsiveContainer width="100%" height="100%">
-      <AreaChart data={data} margin={{ top: 0, right: 0, bottom: 0, left: 0 }}>
-        <defs>
-          <linearGradient id={`sparkGrad-${color}`} x1="0" y1="0" x2="0" y2="1">
-            <stop offset="0%" stopColor={color} stopOpacity={0.3} />
-            <stop offset="100%" stopColor={color} stopOpacity={0} />
-          </linearGradient>
-        </defs>
-        <Area
-          type="monotone"
-          dataKey="v"
-          stroke={color}
-          strokeWidth={1.5}
-          fill={`url(#sparkGrad-${color})`}
-          isAnimationActive={false}
-        />
-      </AreaChart>
-    </ResponsiveContainer>
-  );
-}
 
 function StatCardLarge({
   label,
@@ -44,7 +12,6 @@ function StatCardLarge({
   delta,
   deltaLabel,
   icon: Icon,
-  sparklineColor,
   isLoading,
 }: {
   label: string;
@@ -53,7 +20,6 @@ function StatCardLarge({
   delta?: number;
   deltaLabel?: string;
   icon: React.ElementType;
-  sparklineColor: string;
   isLoading?: boolean;
 }) {
   const isUp = delta !== undefined && delta > 0;
@@ -76,11 +42,6 @@ function StatCardLarge({
 
   return (
     <div className="relative bg-white rounded-xl border border-zinc-200 p-6 overflow-hidden group hover:border-zinc-300 transition-colors">
-      {/* Background sparkline */}
-      <div className="absolute inset-0 opacity-30">
-        <MiniSparkline data={fakeSparkline} color={sparklineColor} />
-      </div>
-
       {/* Content */}
       <div className="relative z-10">
         {/* Header with icon */}
@@ -169,13 +130,10 @@ export function MarketHero() {
       {/* Main headline row */}
       <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4">
         <StatCardLarge
-          label="Average Basket Price"
+          label="Average Tracked Price"
           value={avgPrice}
           subValue={`Range: ${minPrice} – ${maxPrice}`}
-          delta={stats?.obsDelta}
-          deltaLabel="vs yesterday"
           icon={BarChart3}
-          sparklineColor="#10b981"
           isLoading={isLoading}
         />
 
@@ -184,7 +142,6 @@ export function MarketHero() {
           value={stats?.totalProducts.toLocaleString() ?? "0"}
           subValue={`${stats?.totalStoreProducts.toLocaleString() ?? 0} store listings`}
           icon={Package}
-          sparklineColor="#3b82f6"
           isLoading={isLoading}
         />
 
@@ -195,7 +152,6 @@ export function MarketHero() {
           delta={stats?.obsDelta}
           deltaLabel="vs prior 24h"
           icon={Eye}
-          sparklineColor="#8b5cf6"
           isLoading={isLoading}
         />
 
@@ -204,7 +160,6 @@ export function MarketHero() {
           value={stats?.changes24h.toLocaleString() ?? "0"}
           subValue={`${stats?.changes7d.toLocaleString() ?? 0} this week`}
           icon={Activity}
-          sparklineColor="#f59e0b"
           isLoading={isLoading}
         />
       </div>

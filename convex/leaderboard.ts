@@ -10,6 +10,7 @@ export interface LeaderboardEntry {
   userId: Id<"users">;
   screenName: string;
   avatarId: string;
+  equippedCosmetics: string[];
   totalObservations: number;
   totalPoints: number;
   photoVerified: number;
@@ -53,7 +54,7 @@ export const getTopPriceContributors = query({
       .query("contributionLog")
       .collect();
     
-    const contributions = allContributions.filter((c: any) => c.type === "price_scan");
+    const contributions = allContributions.filter((contribution) => contribution.type === "price_scan");
 
     // Filter by period and group by userId
     const userAggregates = new Map<
@@ -91,12 +92,17 @@ export const getTopPriceContributors = query({
 
     // Step 3: For each user, get photo verified and corroborated counts
     // We need to query priceObservations to check dataQualityFlags and corroboration
-    for (const [userIdStr, agg] of userAggregates) {
-      // Get all price observations from this user in the period
+    for (const [, agg] of userAggregates) {
+      // priceObservations.ownerKey holds the *Clerk* user id (see
+      // convex/lib/auth.ts resolveOwner), not the users table id. Joining on
+      // `userId.toString()` never matched, so these counts were always 0.
       const userId = agg.userId;
+      const user = await ctx.db.get(userId);
+      if (!user) continue;
+
       const observations = await ctx.db
         .query("priceObservations")
-        .withIndex("by_owner", (q) => q.eq("ownerKey", userId.toString()))
+        .withIndex("by_owner", (q) => q.eq("ownerKey", user.clerkUserId))
         .collect();
 
       let photoVerifiedCount = 0;
@@ -128,7 +134,7 @@ export const getTopPriceContributors = query({
     // Step 4: Fetch user profiles and stats, build leaderboard entries
     const entries: LeaderboardEntry[] = [];
 
-    for (const [_, agg] of userAggregates) {
+    for (const [, agg] of userAggregates) {
       const userId = agg.userId;
 
       // Get profile for screenName and avatarId
@@ -148,11 +154,24 @@ export const getTopPriceContributors = query({
         .withIndex("by_userId", (q) => q.eq("userId", userId))
         .unique();
 
+      const equippedCosmeticRows = (
+        await ctx.db
+          .query("userCosmetics")
+          .withIndex("by_user", (q) => q.eq("userId", userId))
+          .collect()
+      ).filter((cosmetic) => cosmetic.equipped);
+      const equippedCosmetics = (
+        await Promise.all(
+          equippedCosmeticRows.map((row) => ctx.db.get(row.cosmeticId)),
+        )
+      ).flatMap((cosmetic) => (cosmetic ? [cosmetic.slug] : []));
+
       entries.push({
         rank: 0, // Will be set after sorting
         userId,
         screenName: profile.screenName,
         avatarId: profile.avatarId,
+        equippedCosmetics,
         totalObservations: agg.totalObservations,
         totalPoints: agg.totalPoints,
         photoVerified: agg.photoVerifiedCount,

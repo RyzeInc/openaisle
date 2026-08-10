@@ -5,7 +5,6 @@ import { useQuery } from "convex/react";
 import { api } from "@/convex/_generated/api";
 import { TrendingUp, TrendingDown, Minus, ChevronRight } from "lucide-react";
 import { cn } from "@/lib/utils";
-import { Area, AreaChart, ResponsiveContainer } from "recharts";
 
 // Emoji map for category display
 const categoryEmojis: Record<string, string> = {
@@ -28,14 +27,6 @@ const categoryEmojis: Record<string, string> = {
   "electronics": "🔋",
 };
 
-// Fake sparkline patterns for each category
-function generateSparkline(seed: number): { v: number }[] {
-  const base = 100 + (seed * 17) % 50;
-  return Array.from({ length: 20 }, (_, i) => ({
-    v: base + Math.sin(i * 0.5 + seed) * 15 + Math.random() * 5,
-  }));
-}
-
 interface SectorCardProps {
   name: string;
   slug: string;
@@ -44,7 +35,6 @@ interface SectorCardProps {
   direction: "up" | "down" | "flat";
   products: number;
   observations: number;
-  index: number;
 }
 
 function SectorCard({
@@ -55,13 +45,10 @@ function SectorCard({
   direction,
   products,
   observations,
-  index,
 }: SectorCardProps) {
   const emoji = categoryEmojis[slug] || "📦";
   const isUp = direction === "up";
   const isDown = direction === "down";
-  const sparklineData = generateSparkline(index);
-  const sparklineColor = isUp ? "#10b981" : isDown ? "#ef4444" : "#6b7280";
 
   const hasData = value > 0 || products > 0;
 
@@ -73,28 +60,6 @@ function SectorCard({
         hasData ? "bg-white border-zinc-200" : "bg-zinc-50 border-zinc-200/50"
       )}
     >
-      {/* Background sparkline */}
-      <div className="absolute inset-0 opacity-20">
-        <ResponsiveContainer width="100%" height="100%">
-          <AreaChart data={sparklineData} margin={{ top: 0, right: 0, bottom: 0, left: 0 }}>
-            <defs>
-              <linearGradient id={`sectorGrad-${slug}`} x1="0" y1="0" x2="0" y2="1">
-                <stop offset="0%" stopColor={sparklineColor} stopOpacity={0.4} />
-                <stop offset="100%" stopColor={sparklineColor} stopOpacity={0} />
-              </linearGradient>
-            </defs>
-            <Area
-              type="monotone"
-              dataKey="v"
-              stroke={sparklineColor}
-              strokeWidth={1}
-              fill={`url(#sectorGrad-${slug})`}
-              isAnimationActive={false}
-            />
-          </AreaChart>
-        </ResponsiveContainer>
-      </div>
-
       {/* Content */}
       <div className="relative z-10">
         {/* Header: emoji + name */}
@@ -191,7 +156,7 @@ export function CategorySectors() {
       <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-4 xl:grid-cols-6 gap-3">
         {isLoading
           ? Array.from({ length: DEFAULT_VISIBLE_SECTORS }).map((_, i) => <SectorCardSkeleton key={i} />)
-          : visibleSectors?.map((sector, i) => (
+          : visibleSectors?.map((sector) => (
               <SectorCard
                 key={sector.id}
                 name={sector.name}
@@ -201,7 +166,6 @@ export function CategorySectors() {
                 direction={sector.direction}
                 products={sector.products}
                 observations={sector.observations}
-                index={i}
               />
             ))}
       </div>

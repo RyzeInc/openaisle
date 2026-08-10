@@ -37,6 +37,16 @@ export const recordScan = action({
     driveUrl: v.optional(v.string()),
     driveViewLink: v.optional(v.string()),
     imageCategory: v.optional(v.string()),
+    // Full structured label — without this a scan can only ever train a
+    // price regressor, not a shelf-tag understander.
+    labelJson: v.optional(v.string()),
+    correctedLabelJson: v.optional(v.string()),
+    correctedFields: v.optional(v.array(v.string())),
+    scanType: v.optional(v.string()),
+    provider: v.optional(v.string()),
+    latencyMs: v.optional(v.number()),
+    imageWidth: v.optional(v.number()),
+    imageHeight: v.optional(v.number()),
   },
   handler: async (ctx, args): Promise<{ id: string; cached: boolean; message: string }> => {
     // Hash the image to avoid storing exact duplicates
@@ -76,6 +86,15 @@ export const recordScan = action({
         driveUrl: args.driveUrl,
         driveViewLink: args.driveViewLink,
         imageCategory: args.imageCategory,
+        // Structured label
+        labelJson: args.labelJson,
+        correctedLabelJson: args.correctedLabelJson,
+        correctedFields: args.correctedFields,
+        scanType: args.scanType,
+        provider: args.provider,
+        latencyMs: args.latencyMs,
+        imageWidth: args.imageWidth,
+        imageHeight: args.imageHeight,
       }
     );
 
@@ -132,12 +151,14 @@ export const recordReceipt = action({
         timestamp: Date.now(),
         usedForTraining: false,
         imageCategory: "receipt", // Mark as receipt training data
-        // Store extracted data in Google Drive URL field temporarily (will be moved to dedicated table)
-        driveViewLink: JSON.stringify({
-          extractedData: args.extractedData,
-          correctedData: args.correctedData,
-          userId: args.userId,
-        }),
+        scanType: "receipt",
+        provider: "groq-vision",
+        // Structured receipt data now lives in dedicated label fields rather
+        // than being smuggled through driveViewLink.
+        labelJson: JSON.stringify(args.extractedData ?? null),
+        correctedLabelJson: args.correctedData
+          ? JSON.stringify(args.correctedData)
+          : undefined,
       }
     );
 

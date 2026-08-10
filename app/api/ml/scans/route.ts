@@ -2,9 +2,12 @@
 //
 // Endpoint to collect scan data for training
 // Receives: detected prices + user corrections + images
-// Stores in database for later model fine-tuning
+// Persists to Convex (trainingScans) for later model fine-tuning.
 
 import { NextRequest, NextResponse } from "next/server";
+import { ConvexHttpClient } from "convex/browser";
+import { api } from "@/convex/_generated/api";
+import { parsePriceToCents } from "@/lib/priceBasisInference";
 
 interface ScanSubmission {
   id: string;
@@ -30,9 +33,17 @@ interface ScanSubmission {
   createdAt: number;
 }
 
+const convexUrl = process.env.NEXT_PUBLIC_CONVEX_URL;
+
+/** Parse a display price string (e.g. "$3.99") to a dollar amount, or undefined. */
+function priceToDollars(raw: string | undefined): number | undefined {
+  const cents = parsePriceToCents(raw);
+  return cents == null ? undefined : cents / 100;
+}
+
 /**
  * POST /api/ml/scans
- * Collect scan data for training
+ * Collect scan data for training and persist it to Convex.
  */
 export async function POST(request: NextRequest) {
   try {
@@ -46,38 +57,56 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    // TODO: Integrate with Convex for persistent storage
-    // For now, just log and return success
-    console.log(`[ML API] Received ${records.length} scan records`);
+    if (records.length === 0) {
+      return NextResponse.json({ success: true, recorded: 0, cached: 0, failed: 0 });
+    }
 
-    // Example structure for future Convex integration:
-    // const mutation = await convex.mutation(api.ml.recordScans, {
-    //   records: records.map(r => ({
-    //     ...r,
-    //     imageBase64: r.imageBase64, // Store securely
-    //   }))
-    // });
+    if (!convexUrl) {
+      // Fail loudly rather than silently dropping training data.
+      return NextResponse.json(
+        { error: "Convex is not configured (NEXT_PUBLIC_CONVEX_URL missing)" },
+        { status: 503 }
+      );
+    }
 
-    // Record metrics
-    const totalLatency = records.reduce((sum, r) => sum + r.metrics.totalLatency, 0) / records.length;
-    const avgConfidence = records.reduce((sum, r) => sum + r.confidence, 0) / records.length;
-    const correctedCount = records.filter((r) => r.correctedPrice).length;
+    const convex = new ConvexHttpClient(convexUrl);
 
-    console.log("[ML API] Metrics:", {
-      recordCount: records.length,
-      avgLatency: Math.round(totalLatency),
-      avgConfidence: Math.round(avgConfidence * 100),
-      correctedCount,
-      needsReview: records.filter((r) => r.needsReview).length,
-    });
+    // Persist each record via the existing training action (dedupes by image hash).
+    const results = await Promise.allSettled(
+      records.map((r) =>
+        convex.action(api.training.recordScan, {
+          imageBase64: r.imageBase64,
+          detectedPrice: priceToDollars(r.detectedPrice),
+          detectedConfidence: r.confidence,
+          correctedPrice: priceToDollars(r.correctedPrice),
+          userCorrected: Boolean(r.correctedPrice),
+          storeId: r.storeId || undefined,
+          modelVersion: r.modelVersion,
+        })
+      )
+    );
 
-    // Store for batch processing later
-    // In production: save to database for periodic training runs
+    let recorded = 0;
+    let cached = 0;
+    let failed = 0;
+    for (const res of results) {
+      if (res.status === "fulfilled") {
+        if (res.value.cached) cached++;
+        else recorded++;
+      } else {
+        failed++;
+        console.error("[ML API] Failed to record scan:", res.reason);
+      }
+    }
+
+    console.log("[ML API] Persisted scan batch:", { recorded, cached, failed });
 
     return NextResponse.json({
-      success: true,
-      recorded: records.length,
-      message: "Scans recorded successfully",
+      success: failed === 0,
+      recorded,
+      cached,
+      failed,
+      message: `Recorded ${recorded} scan(s)${cached ? `, ${cached} duplicate(s) skipped` : ""}`,
     });
   } catch (err) {
     console.error("[ML API] Error:", err);
@@ -87,15 +116,32 @@ export async function POST(request: NextRequest) {
 
 /**
  * GET /api/ml/scans
- * Get statistics about collected scans
+ * Real statistics about collected training scans.
  */
-export async function GET(request: NextRequest) {
-  // TODO: Query from database
-  return NextResponse.json({
-    total: 0,
-    today: 0,
-    needsReview: 0,
-    modelVersion: "1.0.0",
-    lastUpdate: new Date().toISOString(),
-  });
+export async function GET() {
+  try {
+    if (!convexUrl) {
+      return NextResponse.json(
+        { error: "Convex is not configured (NEXT_PUBLIC_CONVEX_URL missing)" },
+        { status: 503 }
+      );
+    }
+
+    const convex = new ConvexHttpClient(convexUrl);
+    const stats = await convex.query(api.trainingQueries.getStats, {});
+
+    return NextResponse.json({
+      total: stats.totalScans,
+      corrections: stats.totalCorrections,
+      pending: stats.pendingScans,
+      needsReview: stats.pendingCorrections,
+      readyForTraining: stats.readyForTraining,
+      lastUpdate: stats.lastScanTime
+        ? new Date(stats.lastScanTime).toISOString()
+        : null,
+    });
+  } catch (err) {
+    console.error("[ML API] Stats error:", err);
+    return NextResponse.json({ error: "Internal server error" }, { status: 500 });
+  }
 }

@@ -11,6 +11,7 @@
 import { useState, useCallback } from "react";
 import { useMutation, useConvex, useAction, useQuery } from "convex/react";
 import { api } from "@/convex/_generated/api";
+import { normalizeBarcode } from "@/lib/barcodeUtils";
 
 // ============================================
 // TYPES
@@ -123,12 +124,23 @@ export function useProductLookup() {
         error: null,
       });
 
+      // Normalize to the 13-digit form used as the canonical DB key. Price
+      // observations already save under this key — looking products up by the
+      // raw scanned value meant a UPC-A product cached from OFF (13-digit)
+      // was never found again, so every rescan re-hit the network AND price
+      // rows could key to a different UPC than the product row.
+      const normalized = normalizeBarcode(barcode);
+
       try {
-        // Step 1: Check our database first
-        console.log(`[ProductLookup] Looking up barcode: ${barcode}`);
-        const dbResult = await convex.query(api.products.lookupByUpc, { upc: barcode });
+        // Step 1: Check our database first (normalized key, then raw for
+        // backward compatibility with rows written before this fix).
+        console.log(`[ProductLookup] Looking up barcode: ${barcode} (normalized: ${normalized})`);
+        let dbResult = await convex.query(api.products.lookupByUpc, { upc: normalized });
+        if (!dbResult.found && normalized !== barcode) {
+          dbResult = await convex.query(api.products.lookupByUpc, { upc: barcode });
+        }
         console.log(`[ProductLookup] DB result:`, dbResult);
-        
+
         if (dbResult.found && dbResult.product) {
           // Product exists in our DB - use it directly, skip OFF API
           const product = dbResult.product;
@@ -191,7 +203,9 @@ export function useProductLookup() {
         const offProduct = offData.product;
         
         const cacheResult = await upsertFromOFF({
-          upc: offProduct.upc,
+          // Store under the canonical normalized key so the next scan of this
+          // product is a local cache hit instead of another OFF round trip.
+          upc: normalizeBarcode(offProduct.upc) || offProduct.upc,
           name: offProduct.name,
           brand: offProduct.brand,
           sizeText: offProduct.sizeText,
@@ -221,7 +235,7 @@ export function useProductLookup() {
           status: "found",
           product: {
             id: cacheResult.productId,
-            upc: offProduct.upc,
+            upc: normalizeBarcode(offProduct.upc) || offProduct.upc,
             name: offProduct.name,
             brand: offProduct.brand,
             sizeText: offProduct.sizeText,

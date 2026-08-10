@@ -1,921 +1,456 @@
 "use client";
 
-import Image from "next/image";
 import Link from "next/link";
-import { useEffect, useState } from "react";
+import { useQuery } from "convex/react";
+import { api } from "@/convex/_generated/api";
+import { ArrowRight, Camera, Scan } from "lucide-react";
+import { SiteNav, SiteFooter, APP_URL } from "@/components/landing/SiteChrome";
 import {
-  SignedIn,
-  SignedOut,
-  SignInButton,
-  SignUpButton,
-  UserButton,
-} from "@clerk/nextjs";
-import {
-  ShieldCheck,
-  Lock,
-  MapPin,
-  ListChecks,
-  Scan,
-  Users,
-  ChevronRight,
-  Apple,
-  Play,
-  ExternalLink,
-  Heart,
-  Award,
-  TrendingUp,
-  Store,
-  ArrowRight,
-} from "lucide-react";
+  HeroShelfTag,
+  IllustrationNoBrandMoney,
+  IllustrationNoAds,
+  IllustrationPrivate,
+  IllustrationScan,
+  IllustrationRecord,
+  IllustrationCompare,
+  BarcodeRule,
+} from "@/components/landing/illustrations";
 
-// Simulated live ticker data
-const tickerMessages = [
-  { user: "SarahK", action: "saved $4.12 on infant formula", location: "Chicago" },
-  { user: "MikeT", action: "verified eggs at $3.25", location: "4th St. Market" },
-  { user: "JennaM", action: "saved $2.89 on cereal", location: "Brooklyn" },
-  { user: "CarlosR", action: "found $1.50 cheaper milk", location: "Austin" },
-  { user: "EmmaL", action: "verified bread at $2.99", location: "Pike Place" },
-  { user: "DavidW", action: "saved $5.23 on baby food", location: "Seattle" },
-];
+// Real page destinations only — no same-page anchor scrolling.
+const NAV_LINKS: [string, string][] = [["About", "/about"]];
 
-// Counter component for animated numbers
-function AnimatedCounter({ end, duration = 2000, prefix = "", suffix = "" }: { 
-  end: number; 
-  duration?: number; 
-  prefix?: string; 
-  suffix?: string;
-}) {
-  const [count, setCount] = useState(0);
-  const [hasStarted, setHasStarted] = useState(false);
+/* ─────────────────────────────────────────────────────────────────────────
+   Shared bits
+   ───────────────────────────────────────────────────────────────────────── */
 
-  useEffect(() => {
-    const observer = new IntersectionObserver(
-      ([entry]) => {
-        if (entry.isIntersecting && !hasStarted) {
-          setHasStarted(true);
-        }
-      },
-      { threshold: 0.1 }
-    );
-
-    const element = document.getElementById(`counter-${end}`);
-    if (element) observer.observe(element);
-
-    return () => observer.disconnect();
-  }, [end, hasStarted]);
-
-  useEffect(() => {
-    if (!hasStarted) return;
-
-    let startTime: number | null = null;
-    const animate = (currentTime: number) => {
-      if (!startTime) startTime = currentTime;
-      const progress = Math.min((currentTime - startTime) / duration, 1);
-      setCount(Math.floor(progress * end));
-      if (progress < 1) requestAnimationFrame(animate);
-    };
-    requestAnimationFrame(animate);
-  }, [hasStarted, end, duration]);
-
+function Eyebrow({ children }: { children: React.ReactNode }) {
   return (
-    <span id={`counter-${end}`}>
-      {prefix}{count.toLocaleString()}{suffix}
+    <span className="tag-label inline-flex items-center gap-2 text-[#4f6cff]">
+      <span className="h-px w-6 bg-[#4f6cff]/40" />
+      {children}
     </span>
   );
 }
 
-// Live Ticker Component
-function LiveTicker() {
-  const [currentIndex, setCurrentIndex] = useState(0);
+const CTA_BASE =
+  "inline-flex items-center justify-center gap-2 rounded-full bg-[#12141a] px-6 py-3.5 text-base font-semibold text-white transition-all hover:bg-[#4f6cff] hover:shadow-lg hover:shadow-[#4f6cff]/25 dark:bg-white dark:text-[#12141a] dark:hover:bg-[#4f6cff] dark:hover:text-white";
 
-  useEffect(() => {
-    const interval = setInterval(() => {
-      setCurrentIndex((prev) => (prev + 1) % tickerMessages.length);
-    }, 4000);
-    return () => clearInterval(interval);
-  }, []);
+/**
+ * Primary CTA.
+ *
+ * Deliberately a plain link rather than Clerk's <SignedIn>/<SignedOut> pair:
+ * those render nothing until auth resolves on the client, which left the main
+ * call to action absent from the server HTML (invisible to crawlers and to
+ * anyone before hydration). One link covers both states — the proxy protects
+ * the app host and bounces signed-out visitors to sign-in.
+ */
+function PrimaryCta({
+  children = "Start scanning",
+  className = "",
+}: {
+  children?: React.ReactNode;
+  className?: string;
+}) {
+  return (
+    <Link href={APP_URL} className={`${CTA_BASE} ${className}`}>
+      {children}
+      <ArrowRight className="h-4 w-4" />
+    </Link>
+  );
+}
+
+/* ─────────────────────────────────────────────────────────────────────────
+   Hero
+   ───────────────────────────────────────────────────────────────────────── */
+
+function Hero() {
+  return (
+    <section className="relative overflow-hidden pt-28 pb-16 lg:pt-36 lg:pb-24">
+      {/* warm paper wash */}
+      <div
+        aria-hidden
+        className="pointer-events-none absolute inset-x-0 top-0 h-[560px] bg-[radial-gradient(120%_80%_at_15%_0%,#eef2ff_0%,transparent_55%),radial-gradient(90%_70%_at_95%_10%,#fef6e7_0%,transparent_60%)] dark:opacity-[0.16]"
+      />
+
+      <div className="relative mx-auto grid max-w-6xl items-center gap-14 px-5 sm:px-8 lg:grid-cols-[1.05fr_0.95fr] lg:gap-8">
+        <div>
+          <Eyebrow>Community price data</Eyebrow>
+
+          <h1 className="mt-6 text-[2.6rem] leading-[1.04] font-bold tracking-[-0.03em] sm:text-6xl lg:text-[4.1rem]">
+            Every price tag
+            <br />
+            should be{" "}
+            <span className="relative inline-block">
+              <span className="accent-script text-[1.22em] text-[#4f6cff]">public.</span>
+              <svg
+                aria-hidden
+                viewBox="0 0 200 12"
+                className="absolute -bottom-1 left-0 w-full text-[#f5a524]"
+                preserveAspectRatio="none"
+              >
+                <path
+                  d="M3 8 C 50 2, 108 2, 197 6"
+                  fill="none"
+                  stroke="currentColor"
+                  strokeWidth="4"
+                  strokeLinecap="round"
+                />
+              </svg>
+            </span>
+          </h1>
+
+          <p className="mt-7 max-w-xl text-lg leading-relaxed text-zinc-600 dark:text-zinc-300">
+            The price of milk changes street to street and week to week — and
+            nobody keeps the receipt. OpenAisle turns the shelf tags in your
+            grocery store into an open record: scanned by shoppers, checked by
+            the community, free for everyone.
+          </p>
+
+          <div className="mt-9 flex flex-col gap-3 sm:flex-row">
+            <PrimaryCta>Start scanning</PrimaryCta>
+            <Link
+              href="/about"
+              className="inline-flex items-center justify-center gap-2 rounded-full border-2 border-black/10 px-6 py-3.5 text-base font-semibold transition-colors hover:border-[#4f6cff] hover:text-[#4f6cff] dark:border-white/15"
+            >
+              See how it works
+            </Link>
+          </div>
+
+          {/* honest, verifiable capability claims */}
+          <ul className="mt-10 flex flex-wrap gap-x-7 gap-y-3 text-sm text-zinc-500 dark:text-zinc-400">
+            {[
+              [<Camera key="c" className="h-4 w-4 text-[#10b981]" />, "Scanning runs on your device"],
+              [<Scan key="s" className="h-4 w-4 text-[#10b981]" />, "Barcodes and shelf tags"],
+            ].map(([icon, label], i) => (
+              <li key={i} className="flex items-center gap-2">
+                {icon}
+                {label}
+              </li>
+            ))}
+            <li className="flex items-center gap-2">
+              <span className="h-1.5 w-1.5 rounded-full bg-[#10b981]" />
+              No ads, no data sales
+            </li>
+          </ul>
+        </div>
+
+        <div className="relative mx-auto w-full max-w-[420px] lg:max-w-none">
+          <HeroShelfTag className="w-full drop-shadow-[0_24px_48px_rgba(18,20,26,0.10)]" />
+        </div>
+      </div>
+    </section>
+  );
+}
+
+/* ─────────────────────────────────────────────────────────────────────────
+   Public ledger rail — real Convex numbers, honestly framed
+   ───────────────────────────────────────────────────────────────────────── */
+
+function LedgerRail() {
+  const stats = useQuery(api.market.getHeadlineStats, {});
+
+  // Labels always render; values fall back to an em-dash until Convex responds.
+  const rows: [string, number | null][] = [
+    ["Prices recorded", stats?.totalObservations ?? null],
+    ["Products tracked", stats?.totalProducts ?? null],
+    ["Store locations", stats?.totalLocations ?? null],
+    ["Recorded today", stats?.obs24h ?? null],
+  ];
 
   return (
-    <div className="relative overflow-hidden bg-gradient-to-r from-emerald-500/10 via-emerald-500/5 to-emerald-500/10 py-3 border-y border-emerald-500/20">
-      <div className="max-w-7xl mx-auto px-4 flex items-center justify-center gap-2">
-        <span className="relative flex h-2 w-2 mr-1">
-          <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-emerald-400 opacity-75"></span>
-          <span className="relative inline-flex rounded-full h-2 w-2 bg-emerald-500 shadow-lg shadow-emerald-500/50"></span>
-        </span>
-        <p className="text-sm text-gray-700 dark:text-gray-300 animate-fade-in">
-          <span className="font-semibold text-emerald-600">@{tickerMessages[currentIndex].user}</span>
-          {" "}{tickerMessages[currentIndex].action} in{" "}
-          <span className="font-medium">{tickerMessages[currentIndex].location}</span>
+    <section className="border-y border-black/5 bg-[var(--oa-paper-deep)] py-7 dark:border-white/10">
+      <div className="mx-auto max-w-6xl px-5 sm:px-8">
+        <div className="flex flex-col gap-5 sm:flex-row sm:items-center sm:justify-between">
+          <p className="tag-label text-zinc-400 dark:text-zinc-500">The public ledger</p>
+
+          <dl className="grid grid-cols-2 gap-x-8 gap-y-4 sm:flex sm:gap-10">
+            {rows.map(([label, value]) => (
+              <div key={label} className="min-w-[104px]">
+                <dd className="price-figure text-2xl">
+                  {value === null ? (
+                    <span className="text-zinc-300 dark:text-zinc-700">&mdash;</span>
+                  ) : (
+                    value.toLocaleString()
+                  )}
+                </dd>
+                <dt className="mt-0.5 text-xs text-zinc-500 dark:text-zinc-400">{label}</dt>
+              </div>
+            ))}
+          </dl>
+        </div>
+      </div>
+    </section>
+  );
+}
+
+/* ─────────────────────────────────────────────────────────────────────────
+   Independence
+   ───────────────────────────────────────────────────────────────────────── */
+
+function Independence() {
+  const pillars = [
+    {
+      art: IllustrationNoBrandMoney,
+      title: "No money from brands",
+      body: "No grocery chain or manufacturer can pay to change a price, rank higher, or be featured. There is no advertiser to answer to.",
+    },
+    {
+      art: IllustrationNoAds,
+      title: "No ads, anywhere",
+      body: "The app has no ad slots and no sponsored placements. What you see is the price data and nothing wrapped around it.",
+    },
+    {
+      art: IllustrationPrivate,
+      title: "Your basket stays yours",
+      body: "We don't sell shopping data or hand it to brokers. Scans exist to build the shared price record — that's it.",
+    },
+  ];
+
+  return (
+    <section id="independence" className="py-20 lg:py-28">
+      <div className="mx-auto max-w-6xl px-5 sm:px-8">
+        <div className="mx-auto max-w-2xl text-center">
+          <div className="flex justify-center">
+            <Eyebrow>An independent project</Eyebrow>
+          </div>
+          <h2 className="mt-5 text-3xl font-bold tracking-[-0.02em] sm:text-4xl lg:text-[2.9rem]">
+            Nobody pays to be on OpenAisle
+          </h2>
+          <p className="mt-4 text-lg text-zinc-600 dark:text-zinc-300">
+            Price apps usually make money from the people selling you groceries.
+            That&rsquo;s the conflict we refuse to have.
+          </p>
+        </div>
+
+        <div className="mt-16 grid gap-10 sm:grid-cols-3 sm:gap-8">
+          {pillars.map(({ art: Art, title, body }) => (
+            <div key={title} className="text-center">
+              <Art className="mx-auto h-24 w-24" />
+              <h3 className="mt-5 text-lg font-bold">{title}</h3>
+              <p className="mx-auto mt-2.5 max-w-xs text-sm leading-relaxed text-zinc-600 dark:text-zinc-400">
+                {body}
+              </p>
+            </div>
+          ))}
+        </div>
+
+        <p className="mt-12 text-center text-sm text-zinc-500 dark:text-zinc-400">
+          <Link href="/about" className="font-medium text-[#4f6cff] hover:underline">
+            Read more about what OpenAisle is &rarr;
+          </Link>
         </p>
       </div>
-    </div>
+    </section>
   );
 }
 
-// Navigation Component
-function Navigation() {
-  const [scrolled, setScrolled] = useState(false);
+/* ─────────────────────────────────────────────────────────────────────────
+   How it works — alternating asymmetric steps
+   ───────────────────────────────────────────────────────────────────────── */
 
-  useEffect(() => {
-    const handleScroll = () => setScrolled(window.scrollY > 20);
-    window.addEventListener("scroll", handleScroll);
-    return () => window.removeEventListener("scroll", handleScroll);
-  }, []);
+function HowItWorks() {
+  const steps = [
+    {
+      n: "01",
+      art: IllustrationScan,
+      title: "Point your camera at the tag",
+      body: "OpenAisle reads the barcode and the printed price straight off the shelf label. The recognition runs on your phone — the image doesn't need to leave your device to get a reading.",
+      note: "Works on shelf tags and receipts.",
+    },
+    {
+      n: "02",
+      art: IllustrationRecord,
+      title: "It becomes a record anyone can check",
+      body: "Each scan is filed against a specific product at a specific store, with a timestamp. As other shoppers scan the same shelf, agreeing observations raise the confidence on that price.",
+      note: "Disagree with a price? You can dispute it.",
+    },
+    {
+      n: "03",
+      art: IllustrationCompare,
+      title: "Compare your whole basket",
+      body: "Add the things you actually buy, and OpenAisle totals that basket at each nearby store using prices real shoppers recorded — so you can see where the trip is genuinely cheaper.",
+      note: "Not an estimate — the prices people logged.",
+    },
+  ];
 
   return (
-    <header
-      className={`fixed top-0 left-0 right-0 z-50 transition-all duration-300 ${
-        scrolled
-          ? "glass-nav shadow-sm border-b border-gray-200/50 dark:border-gray-700/50"
-          : "bg-transparent"
-      }`}
-    >
-      <nav className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
-        <div className="flex items-center justify-between h-16">
-          {/* Logo */}
-          <Link href="/" className="flex items-center gap-2.5 group">
-            <div className="relative">
-              <Image
-                src="/icons/icon-192.png"
-                alt="OpenAisle"
-                width={36}
-                height={36}
-                className="rounded-xl transition-transform group-hover:scale-105"
-              />
-            </div>
-            <span className="text-xl font-bold tracking-tight">
-              <span className="text-[#4f6cff]">Open</span>
-              <span className="text-gray-900 dark:text-white">Aisle</span>
-            </span>
-          </Link>
-
-          {/* Desktop Navigation */}
-          <div className="hidden md:flex items-center gap-8">
-            <Link href="#mission" className="text-sm font-medium text-gray-600 dark:text-gray-300 hover:text-[#4f6cff] transition-colors">
-              The PBC Charter
-            </Link>
-            <Link href="#features" className="text-sm font-medium text-gray-600 dark:text-gray-300 hover:text-[#4f6cff] transition-colors">
-              Live Price Map
-            </Link>
-            <Link href="#impact" className="text-sm font-medium text-gray-600 dark:text-gray-300 hover:text-[#4f6cff] transition-colors">
-              Community Impact
-            </Link>
-            <Link href="#families" className="text-sm font-medium text-gray-600 dark:text-gray-300 hover:text-[#4f6cff] transition-colors">
-              For Families
-            </Link>
+    <section id="how" className="bg-[var(--oa-paper-deep)] py-20 lg:py-28">
+      <div className="mx-auto max-w-6xl px-5 sm:px-8">
+        <div className="mx-auto max-w-2xl text-center">
+          <div className="flex justify-center">
+            <Eyebrow>How it works</Eyebrow>
           </div>
-
-          {/* Auth & CTA */}
-          <div className="flex items-center gap-3">
-            <SignedOut>
-              <SignInButton mode="modal">
-                <button className="hidden sm:inline-flex text-sm font-medium text-gray-600 dark:text-gray-300 hover:text-[#4f6cff] transition-colors">
-                  Sign in
-                </button>
-              </SignInButton>
-              <SignUpButton mode="modal">
-                <button className="inline-flex items-center gap-2 bg-[#10b981] hover:bg-[#059669] text-white px-4 py-2 rounded-full text-sm font-semibold transition-all hover:shadow-lg hover:shadow-emerald-500/25">
-                  Start Saving Today
-                  <ArrowRight className="w-4 h-4" />
-                </button>
-              </SignUpButton>
-            </SignedOut>
-            <SignedIn>
-              <Link
-                href="https://scan.openaisle.app"
-                className="inline-flex items-center gap-2 bg-[#10b981] hover:bg-[#059669] text-white px-4 py-2 rounded-full text-sm font-semibold transition-all hover:shadow-lg hover:shadow-emerald-500/25"
-              >
-                Open App
-                <ArrowRight className="w-4 h-4" />
-              </Link>
-              <UserButton />
-            </SignedIn>
-          </div>
+          <h2 className="mt-5 text-3xl font-bold tracking-[-0.02em] sm:text-4xl lg:text-[2.9rem]">
+            From shelf tag to{" "}
+            <span className="accent-script text-[1.2em] text-[#10b981]">shared knowledge</span>
+          </h2>
         </div>
-      </nav>
-    </header>
-  );
-}
 
-// Hero Section
-function HeroSection() {
-  return (
-    <section className="relative pt-24 pb-16 lg:pt-32 lg:pb-24 overflow-hidden">
-      {/* Background gradient */}
-      <div className="absolute inset-0 bg-gradient-to-br from-blue-50 via-white to-emerald-50 dark:from-gray-900 dark:via-gray-900 dark:to-gray-800" />
-      <div className="absolute inset-0 bg-[url('/grid.svg')] bg-center opacity-30 dark:opacity-10" />
-      
-      {/* Floating elements */}
-      <div className="absolute top-20 left-10 w-72 h-72 bg-blue-400/20 rounded-full blur-3xl animate-float" />
-      <div className="absolute bottom-20 right-10 w-96 h-96 bg-emerald-400/20 rounded-full blur-3xl animate-float-delayed" />
-
-      <div className="relative max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
-        <div className="grid lg:grid-cols-2 gap-12 lg:gap-16 items-center">
-          {/* Left: Copy */}
-          <div className="text-center lg:text-left">
-            <div className="inline-flex items-center gap-2 bg-blue-100 dark:bg-blue-900/30 text-[#4f6cff] px-4 py-1.5 rounded-full text-sm font-medium mb-6">
-              <ShieldCheck className="w-4 h-4" />
-              Public Benefit Corporation
-            </div>
-            
-            <h1 className="text-4xl sm:text-5xl lg:text-6xl font-bold tracking-tight text-gray-900 dark:text-white leading-tight">
-              Price Transparency{" "}
-              <span className="text-[#4f6cff]">for the Public Good.</span>
-            </h1>
-            
-            <p className="mt-6 text-lg sm:text-xl text-gray-600 dark:text-gray-300 leading-relaxed max-w-2xl">
-              OpenAisle is a Public Benefit Corporation. We don't answer to shareholders; we answer to{" "}
-              <span className="font-semibold text-gray-900 dark:text-white">shoppers</span>. 
-              Access real-time, community-verified grocery prices so no family ever overpays for essentials again.
-            </p>
-
-            <div className="mt-8 flex flex-col sm:flex-row gap-4 justify-center lg:justify-start">
-              <SignedOut>
-                <SignUpButton mode="modal">
-                  <button className="inline-flex items-center justify-center gap-2 bg-[#4f6cff] hover:bg-[#3d5ae8] text-white px-6 py-3.5 rounded-2xl text-base font-semibold transition-all hover:shadow-xl hover:shadow-blue-500/25 hover:-translate-y-0.5">
-                    <Apple className="w-5 h-5" />
-                    Download for iOS
-                  </button>
-                </SignUpButton>
-              </SignedOut>
-              <SignedIn>
-                <Link
-                  href="https://scan.openaisle.app"
-                  className="inline-flex items-center justify-center gap-2 bg-[#4f6cff] hover:bg-[#3d5ae8] text-white px-6 py-3.5 rounded-2xl text-base font-semibold transition-all hover:shadow-xl hover:shadow-blue-500/25 hover:-translate-y-0.5"
-                >
-                  <Scan className="w-5 h-5" />
-                  Open Scanner
-                </Link>
-              </SignedIn>
-              <Link
-                href="#impact"
-                className="inline-flex items-center justify-center gap-2 border-2 border-gray-200 dark:border-gray-700 hover:border-[#4f6cff] text-gray-700 dark:text-gray-200 px-6 py-3.5 rounded-2xl text-base font-semibold transition-all hover:bg-blue-50 dark:hover:bg-blue-900/20"
-              >
-                View Local Impact Report
-                <ExternalLink className="w-4 h-4" />
-              </Link>
-            </div>
-
-            {/* Trust badges */}
-            <div className="mt-10 flex items-center gap-6 justify-center lg:justify-start text-sm text-gray-500 dark:text-gray-400">
-              <div className="flex items-center gap-2">
-                <Users className="w-4 h-4 text-[#10b981]" />
-                <span>80M+ Users</span>
-              </div>
-              <div className="flex items-center gap-2">
-                <TrendingUp className="w-4 h-4 text-[#10b981]" />
-                <span>$14M Saved</span>
-              </div>
-              <div className="flex items-center gap-2">
-                <Store className="w-4 h-4 text-[#10b981]" />
-                <span>50K+ Stores</span>
-              </div>
-            </div>
-          </div>
-
-          {/* Right: Phone mockup */}
-          <div className="relative flex justify-center lg:justify-end">
-            <div className="relative">
-              {/* Phone frame */}
-              <div className="relative w-[280px] sm:w-[320px] h-[580px] sm:h-[640px] bg-gray-900 rounded-[3rem] p-3 shadow-2xl shadow-gray-900/30">
-                <div className="absolute top-8 left-1/2 -translate-x-1/2 w-24 h-6 bg-gray-900 rounded-full z-10" />
-                <div className="w-full h-full bg-white rounded-[2.5rem] overflow-hidden relative">
-                  {/* App UI mockup */}
-                  <div className="absolute inset-0 bg-gradient-to-b from-blue-50 to-white p-4">
-                    <div className="flex items-center justify-between mb-4 mt-6">
-                      <span className="text-xs font-semibold text-gray-400">PRICE CHECK</span>
-                      <span className="text-xs text-[#10b981] font-medium">✓ Verified</span>
-                    </div>
-                    
-                    {/* Product card */}
-                    <div className="bg-white rounded-2xl shadow-lg p-4 border border-gray-100">
-                      <div className="flex items-start gap-3">
-                        <div className="w-16 h-16 bg-blue-100 rounded-xl flex items-center justify-center text-2xl">
-                          🥛
-                        </div>
-                        <div className="flex-1">
-                          <h3 className="font-semibold text-gray-900 text-sm">Organic Whole Milk</h3>
-                          <p className="text-xs text-gray-500">1 Gallon • Horizon</p>
-                          <div className="mt-2 flex items-baseline gap-2">
-                            <span className="text-2xl font-bold text-gray-900 price-verified cursor-pointer">$4.99</span>
-                            <span className="text-sm text-gray-400 line-through">$5.49</span>
-                          </div>
-                        </div>
-                      </div>
-                      
-                      <div className="mt-4 flex items-center justify-between bg-emerald-50 rounded-xl p-3">
-                        <div className="flex items-center gap-2">
-                          <div className="w-6 h-6 bg-[#10b981] rounded-full flex items-center justify-center">
-                            <TrendingUp className="w-3 h-3 text-white" />
-                          </div>
-                          <span className="text-sm font-medium text-[#10b981]">Save $0.50</span>
-                        </div>
-                        <span className="text-xs text-gray-500">vs. avg price</span>
-                      </div>
-                    </div>
-
-                    {/* Store comparison */}
-                    <div className="mt-4 space-y-2">
-                      <p className="text-xs font-semibold text-gray-400 uppercase tracking-wide">Nearby Prices</p>
-                      {[
-                        { store: "Trader Joe's", price: "$4.99", distance: "0.2 mi", best: true, verified: true },
-                        { store: "Whole Foods", price: "$5.49", distance: "0.4 mi", best: false, verified: true },
-                        { store: "Safeway", price: "$5.29", distance: "0.8 mi", best: false, verified: false },
-                      ].map((item, i) => (
-                        <div key={i} className={`flex items-center justify-between p-3 rounded-xl transition-all hover:scale-[1.02] cursor-pointer ${item.best ? "bg-emerald-50 border border-emerald-200" : "bg-gray-50"}`}>
-                          <div className="flex items-center gap-2">
-                            {item.best && <span className="text-emerald-500 text-xs">★</span>}
-                            <span className={`text-sm ${item.best ? "font-semibold text-gray-900" : "text-gray-600"}`}>{item.store}</span>
-                            {item.verified && <span className="text-[10px] text-emerald-600">✓</span>}
-                          </div>
-                          <div className="text-right">
-                            <span className={`text-sm font-semibold price-verified ${item.best ? "text-[#10b981]" : "text-gray-700"}`}>{item.price}</span>
-                            <p className="text-xs text-gray-400">{item.distance}</p>
-                          </div>
-                        </div>
-                      ))}
-                    </div>
-                  </div>
+        <div className="mt-16 space-y-16 lg:mt-20 lg:space-y-24">
+          {steps.map(({ n, art: Art, title, body, note }, i) => {
+            const flipped = i % 2 === 1;
+            return (
+              <div key={n} className="grid items-center gap-8 lg:grid-cols-2 lg:gap-16">
+                <div className={flipped ? "lg:order-2" : ""}>
+                  <span className="price-figure text-5xl text-[#4f6cff]/25 dark:text-[#4f6cff]/35">
+                    {n}
+                  </span>
+                  <h3 className="mt-3 text-2xl font-bold tracking-[-0.02em] sm:text-3xl">
+                    {title}
+                  </h3>
+                  <p className="mt-4 max-w-lg text-base leading-relaxed text-zinc-600 dark:text-zinc-300">
+                    {body}
+                  </p>
+                  <p className="tag-label mt-5 text-zinc-400 dark:text-zinc-500">{note}</p>
+                </div>
+                <div className={flipped ? "lg:order-1" : ""}>
+                  <Art className="w-full" />
                 </div>
               </div>
-
-              {/* Floating notification */}
-              <div className="absolute -left-4 sm:-left-16 top-1/3 bg-white dark:bg-gray-800 rounded-2xl shadow-xl p-4 max-w-[200px] animate-float border border-gray-100 dark:border-gray-700">
-                <div className="flex items-center gap-2 mb-2">
-                  <div className="w-8 h-8 bg-[#10b981] rounded-full flex items-center justify-center">
-                    <TrendingUp className="w-4 h-4 text-white" />
-                  </div>
-                  <span className="text-xs font-semibold text-[#10b981]">Better Deal Found!</span>
-                </div>
-                <p className="text-xs text-gray-600 dark:text-gray-300">
-                  This is <span className="font-bold">$1.50 cheaper</span> at the store 0.4 miles away.
-                </p>
-              </div>
-            </div>
-          </div>
+            );
+          })}
         </div>
       </div>
     </section>
   );
 }
 
-// PBC Advantage Section
-function PBCAdvantageSection() {
-  const cards = [
-    {
-      icon: <ShieldCheck className="w-8 h-8" />,
-      title: "No Corporate Bias",
-      description: "We don't take kickbacks from grocery chains. Our data is powered by people, for people.",
-      color: "blue",
-    },
-    {
-      icon: <Lock className="w-8 h-8" />,
-      title: "Data Privacy First",
-      description: "Your shopping habits aren't for sale. As a PBC, your privacy is baked into our legal charter.",
-      color: "emerald",
-    },
-    {
-      icon: <MapPin className="w-8 h-8" />,
-      title: "Aisle-Level Precision",
-      description: "We don't give you 'estimated' averages. We give you the exact price on the exact shelf at your exact store.",
-      color: "violet",
-    },
+/* ─────────────────────────────────────────────────────────────────────────
+   Provenance — the real differentiator
+   ───────────────────────────────────────────────────────────────────────── */
+
+function Provenance() {
+  const rows: [string, string][] = [
+    ["Recorded", "2 minutes ago"],
+    ["Method", "Shelf tag scan"],
+    ["Corroborations", "3 shoppers"],
+    ["Store", "Corner Market"],
   ];
 
   return (
-    <section id="mission" className="py-20 lg:py-28 bg-white dark:bg-gray-900">
-      <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
-        <div className="text-center mb-16">
-          <span className="inline-flex items-center gap-2 bg-blue-100 dark:bg-blue-900/30 text-[#4f6cff] px-4 py-1.5 rounded-full text-sm font-medium mb-4">
-            A 100% Independent Project
-          </span>
-          <h2 className="text-3xl sm:text-4xl lg:text-5xl font-bold text-gray-900 dark:text-white">
-            Why We're Different
+    <section id="provenance" className="py-20 lg:py-28">
+      <div className="mx-auto grid max-w-6xl items-center gap-14 px-5 sm:px-8 lg:grid-cols-2 lg:gap-16">
+        <div>
+          <Eyebrow>Show your work</Eyebrow>
+          <h2 className="mt-5 text-3xl font-bold tracking-[-0.02em] sm:text-4xl lg:text-[2.9rem]">
+            Every price carries its receipt
           </h2>
-          <p className="mt-4 text-lg text-gray-600 dark:text-gray-300 max-w-2xl mx-auto">
-            As a Public Benefit Corporation, our legal structure ensures your interests come first—always.
+          <p className="mt-5 text-lg leading-relaxed text-zinc-600 dark:text-zinc-300">
+            A number with no story behind it is just a rumour. Every price in
+            OpenAisle shows where it came from, when it was seen, and how much
+            corroboration it has — so you can decide whether to trust it.
           </p>
-        </div>
 
-        <div className="grid md:grid-cols-3 gap-6 lg:gap-8">
-          {cards.map((card, index) => (
-            <div
-              key={index}
-              className="group relative bg-white dark:bg-gray-800 rounded-3xl p-8 border-2 border-gray-100 dark:border-gray-700 shadow-sm hover:shadow-xl hover:border-[#4f6cff]/50 transition-all duration-300 hover:-translate-y-1 animate-slide-up"
-              style={{ animationDelay: `${index * 100}ms` }}
-            >
-              <div className={`inline-flex items-center justify-center w-16 h-16 rounded-2xl mb-6 ${
-                card.color === "blue" ? "bg-blue-100 text-[#4f6cff]" :
-                card.color === "emerald" ? "bg-emerald-100 text-[#10b981]" :
-                "bg-violet-100 text-violet-600"
-              }`}>
-                {card.icon}
-              </div>
-              <h3 className="text-xl font-bold text-gray-900 dark:text-white mb-3">
-                {card.title}
-              </h3>
-              <p className="text-gray-600 dark:text-gray-300 leading-relaxed">
-                {card.description}
-              </p>
-            </div>
-          ))}
-        </div>
-      </div>
-    </section>
-  );
-}
-
-// Feature Suite Section
-function FeatureSuiteSection() {
-  const features = [
-    {
-      icon: <ListChecks className="w-6 h-6" />,
-      title: "Smart List Builder",
-      description: "Your shopping list automatically re-orders itself based on the layout of your chosen store to save you time wandering the aisles.",
-      visual: (
-        <div className="bg-gray-50 dark:bg-gray-800 rounded-2xl p-4 space-y-2">
-          {["Produce", "Dairy", "Bakery", "Frozen"].map((aisle, i) => (
-            <div key={i} className="flex items-center gap-3 bg-white dark:bg-gray-700 rounded-xl p-3 shadow-sm">
-              <div className="w-8 h-8 bg-blue-100 dark:bg-blue-900/30 rounded-lg flex items-center justify-center text-sm font-bold text-[#4f6cff]">
-                {i + 1}
-              </div>
-              <span className="text-sm font-medium text-gray-700 dark:text-gray-200">{aisle}</span>
-              <span className="ml-auto text-xs text-gray-400">{3 - i} items</span>
-            </div>
-          ))}
-        </div>
-      ),
-    },
-    {
-      icon: <Scan className="w-6 h-6" />,
-      title: "Better Deal Scanner",
-      description: "Scan any barcode and instantly see if there's a better price nearby. Never miss a deal again.",
-      visual: (
-        <div className="bg-gray-50 dark:bg-gray-800 rounded-2xl p-4">
-          <div className="relative">
-            <div className="w-full h-32 bg-gradient-to-br from-gray-200 to-gray-300 dark:from-gray-700 dark:to-gray-600 rounded-xl flex items-center justify-center">
-              <div className="w-20 h-20 border-4 border-[#4f6cff] rounded-xl animate-pulse" />
-            </div>
-            <div className="absolute -bottom-3 left-1/2 -translate-x-1/2 bg-[#10b981] text-white px-4 py-2 rounded-xl text-sm font-semibold shadow-lg animate-bounce-subtle">
-              💰 $1.50 cheaper 0.4mi away!
-            </div>
-          </div>
-        </div>
-      ),
-    },
-    {
-      icon: <Users className="w-6 h-6" />,
-      title: "Community Ledger",
-      description: "See how much money OpenAisle has returned to the pockets of families in your specific zip code.",
-      visual: (
-        <div className="bg-gray-50 dark:bg-gray-800 rounded-2xl p-4">
-          <div className="text-center mb-4">
-            <span className="text-xs text-gray-500 uppercase tracking-wide">Your Zip Code: 98101</span>
-          </div>
-          <div className="bg-gradient-to-br from-emerald-500 to-emerald-600 rounded-xl p-4 text-white text-center">
-            <p className="text-xs opacity-80 mb-1">Community Savings</p>
-            <p className="text-3xl font-bold">$127,482</p>
-            <p className="text-xs opacity-80 mt-2">↑ $2,341 this week</p>
-          </div>
-          <div className="mt-4 flex items-center justify-between text-xs text-gray-500">
-            <span>1,247 contributors</span>
-            <span>Top: @LocalHero</span>
-          </div>
-        </div>
-      ),
-    },
-  ];
-
-  return (
-    <section id="features" className="py-20 lg:py-28 bg-gray-50 dark:bg-gray-800/50">
-      <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
-        <div className="text-center mb-16">
-          <span className="inline-flex items-center gap-2 bg-emerald-100 dark:bg-emerald-900/30 text-[#10b981] px-4 py-1.5 rounded-full text-sm font-medium mb-4">
-            Your Grocery Store in Your Pocket
-          </span>
-          <h2 className="text-3xl sm:text-4xl lg:text-5xl font-bold text-gray-900 dark:text-white">
-            Features That Actually Help
-          </h2>
-          <p className="mt-4 text-lg text-gray-600 dark:text-gray-300 max-w-2xl mx-auto">
-            Built by shoppers, for shoppers. Every feature is designed to save you time and money.
-          </p>
-        </div>
-
-        <div className="grid lg:grid-cols-3 gap-8">
-          {features.map((feature, index) => (
-            <div
-              key={index}
-              className="bg-white dark:bg-gray-900 rounded-3xl overflow-hidden shadow-sm hover:shadow-xl transition-all duration-300 border border-gray-100 dark:border-gray-700 hover:-translate-y-1 hover:border-[#4f6cff]/30"
-            >
-              <div className="p-6 pb-0">
-                <div className="inline-flex items-center justify-center w-12 h-12 rounded-xl bg-[#4f6cff]/10 text-[#4f6cff] mb-4">
-                  {feature.icon}
-                </div>
-                <h3 className="text-xl font-bold text-gray-900 dark:text-white mb-2">
-                  {feature.title}
-                </h3>
-                <p className="text-gray-600 dark:text-gray-300 text-sm leading-relaxed">
-                  {feature.description}
-                </p>
-              </div>
-              <div className="p-6 pt-4">
-                {feature.visual}
-              </div>
-            </div>
-          ))}
-        </div>
-      </div>
-    </section>
-  );
-}
-
-// Social Proof / Human Impact Section
-function SocialProofSection() {
-  const testimonials = [
-    {
-      quote: "As a single mom, every dollar counts. OpenAisle helped me stay under budget last month and I actually had money left over for treats.",
-      author: "Maria G.",
-      role: "Parent of 3, Chicago",
-      avatar: "👩",
-    },
-    {
-      quote: "I've tried every shopping app. OpenAisle is the only one that gives me actual prices, not estimates. Game changer.",
-      author: "David T.",
-      role: "Budget-conscious shopper",
-      avatar: "👨",
-    },
-    {
-      quote: "The community aspect is what sold me. Knowing my price checks help other families in my neighborhood—that's powerful.",
-      author: "Sarah L.",
-      role: "Aisle Captain, Brooklyn",
-      avatar: "👩‍🦱",
-    },
-  ];
-
-  const aisleCaptains = [
-    { name: "LocalHero", verifications: 1247 },
-    { name: "PriceHunter", verifications: 982 },
-    { name: "SaverMom", verifications: 876 },
-  ];
-
-  return (
-    <section id="impact" className="py-20 lg:py-28 bg-white dark:bg-gray-900">
-      <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
-        <div className="text-center mb-16">
-          <span className="inline-flex items-center gap-2 bg-pink-100 dark:bg-pink-900/30 text-pink-600 px-4 py-1.5 rounded-full text-sm font-medium mb-4">
-            <Heart className="w-4 h-4" />
-            Real People, Real Savings
-          </span>
-          <h2 className="text-3xl sm:text-4xl lg:text-5xl font-bold text-gray-900 dark:text-white">
-            Human Impact
-          </h2>
-        </div>
-
-        {/* Bento grid */}
-        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
-          {/* Main stat card */}
-          <div className="lg:col-span-1 bg-gradient-to-br from-[#4f6cff] to-blue-600 rounded-3xl p-8 text-white relative overflow-hidden">
-            <div className="absolute top-0 right-0 w-32 h-32 bg-white/10 rounded-full -translate-y-1/2 translate-x-1/2" />
-            <div className="relative">
-              <p className="text-sm opacity-80 mb-2">Total Community Savings</p>
-              <p className="text-4xl sm:text-5xl font-bold">
-                <AnimatedCounter end={14234582} prefix="$" />
-              </p>
-              <p className="text-sm opacity-80 mt-4">and counting...</p>
-              <div className="mt-6 flex items-center gap-2 text-sm">
-                <TrendingUp className="w-4 h-4" />
-                <span>+$12,341 today</span>
-              </div>
-            </div>
-          </div>
-
-          {/* Testimonials */}
-          {testimonials.map((testimonial, i) => (
-            <div key={i} className="bg-gray-50 dark:bg-gray-800 rounded-3xl p-6 border border-gray-100 dark:border-gray-700">
-              <div className="flex items-center gap-3 mb-4">
-                <div className="w-12 h-12 bg-blue-100 dark:bg-blue-900/30 rounded-full flex items-center justify-center text-2xl">
-                  {testimonial.avatar}
-                </div>
+          <ul className="mt-8 space-y-4">
+            {[
+              ["When it was seen", "Prices age. A tag scanned an hour ago and one from last month are not the same claim."],
+              ["How many agree", "Independent scans of the same shelf raise confidence. One lonely observation stays marked as thin."],
+              ["Who can push back", "Anything that looks wrong can be disputed, so bad data gets challenged instead of quietly repeated."],
+            ].map(([t, d]) => (
+              <li key={t} className="flex gap-4">
+                <span className="mt-2 h-1.5 w-1.5 shrink-0 rounded-full bg-[#10b981]" />
                 <div>
-                  <p className="font-semibold text-gray-900 dark:text-white">{testimonial.author}</p>
-                  <p className="text-xs text-gray-500">{testimonial.role}</p>
+                  <p className="font-semibold">{t}</p>
+                  <p className="mt-0.5 text-sm leading-relaxed text-zinc-600 dark:text-zinc-400">
+                    {d}
+                  </p>
                 </div>
-              </div>
-              <p className="text-gray-600 dark:text-gray-300 text-sm leading-relaxed italic">
-                "{testimonial.quote}"
-              </p>
-            </div>
-          ))}
+              </li>
+            ))}
+          </ul>
+        </div>
 
-          {/* Aisle Captains */}
-          <div className="bg-gradient-to-br from-amber-50 to-orange-50 dark:from-amber-900/20 dark:to-orange-900/20 rounded-3xl p-6 border border-amber-200/50 dark:border-amber-700/50">
-            <div className="flex items-center gap-2 mb-4">
-              <Award className="w-5 h-5 text-amber-600" />
-              <h3 className="font-bold text-gray-900 dark:text-white">Top Aisle Captains</h3>
-            </div>
-            <div className="space-y-3">
-              {aisleCaptains.map((captain, i) => (
-                <div key={i} className="flex items-center gap-3">
-                  <div className={`w-8 h-8 rounded-full flex items-center justify-center text-white text-sm font-bold ${
-                    i === 0 ? "bg-amber-500" : i === 1 ? "bg-gray-400" : "bg-amber-700"
-                  }`}>
-                    {i + 1}
-                  </div>
-                  <span className="font-medium text-gray-700 dark:text-gray-200">@{captain.name}</span>
-                  <span className="ml-auto text-sm text-gray-500">{captain.verifications} verifications</span>
-                </div>
-              ))}
-            </div>
-            <p className="mt-4 text-xs text-gray-500">
-              Aisle Captains verify prices and keep our data fresh.
-            </p>
+        {/* receipt-styled card */}
+        <div className="shelf-tag mx-auto w-full max-w-md p-7 pt-9">
+          <div className="flex items-baseline justify-between">
+            <p className="tag-label text-zinc-400">Price record</p>
+            <span className="tag-label text-[#10b981]">Verified</span>
           </div>
+
+          <p className="mt-5 text-lg font-semibold">Organic Whole Milk</p>
+          <p className="text-sm text-zinc-500 dark:text-zinc-400">1 gallon</p>
+
+          <p className="price-figure mt-4 text-5xl">$4.99</p>
+
+          <div className="mt-7 space-y-3 text-sm">
+            {rows.map(([k, v]) => (
+              <div key={k} className="receipt-row text-zinc-500 dark:text-zinc-400">
+                <span>{k}</span>
+                <span className="price-figure order-last text-[0.9rem] font-semibold text-zinc-800 dark:text-zinc-100">
+                  {v}
+                </span>
+              </div>
+            ))}
+          </div>
+
+          <BarcodeRule className="mt-7 h-4 w-full text-zinc-800 dark:text-zinc-300" />
+          <p className="tag-label mt-3 text-center text-zinc-400">Illustrative example</p>
         </div>
       </div>
     </section>
   );
 }
 
-// Mission Statement Section
-function MissionStatementSection() {
-  return (
-    <section className="py-20 lg:py-28 bg-[#4f6cff] relative overflow-hidden">
-      {/* Background pattern */}
-      <div className="absolute inset-0 opacity-10">
-        <div className="absolute inset-0 bg-[url('/grid.svg')] bg-center" />
-      </div>
-      
-      <div className="relative max-w-4xl mx-auto px-4 sm:px-6 lg:px-8 text-center">
-        <div className="inline-flex items-center justify-center w-20 h-20 bg-white/20 rounded-full mb-8">
-          <ShieldCheck className="w-10 h-10 text-white" />
-        </div>
-        
-        <h2 className="text-3xl sm:text-4xl lg:text-5xl font-bold text-white mb-8">
-          Our Commitment to You
-        </h2>
-        
-        <div className="bg-white/10 backdrop-blur-sm rounded-3xl p-8 lg:p-12 border border-white/20">
-          <p className="text-xl lg:text-2xl text-white leading-relaxed mb-8 font-light">
-            "OpenAisle was founded on a simple belief: <span className="font-semibold">Food pricing should be a public record, not a corporate secret.</span> We are legally bound to prioritize your savings over our profits."
-          </p>
-          
-          <div className="flex items-center justify-center gap-4">
-            <div className="w-12 h-12 bg-white/20 rounded-full" />
-            <div className="text-left">
-              <p className="font-semibold text-white">The OpenAisle Team</p>
-              <p className="text-sm text-white/70">Public Benefit Corporation, Est. 2024</p>
-            </div>
-          </div>
-        </div>
+/* ─────────────────────────────────────────────────────────────────────────
+   Join / early community
+   ───────────────────────────────────────────────────────────────────────── */
 
-        {/* PBC Badge */}
-        <div className="mt-12 inline-flex items-center gap-3 bg-white/10 backdrop-blur-sm rounded-full px-6 py-3 border border-white/20">
-          <div className="w-10 h-10 bg-white rounded-full flex items-center justify-center">
-            <ShieldCheck className="w-5 h-5 text-[#4f6cff]" />
+function JoinEarly() {
+  return (
+    <section className="px-5 pb-20 sm:px-8 lg:pb-28">
+      <div className="relative mx-auto max-w-6xl overflow-hidden rounded-[2rem] bg-[#12141a] px-6 py-16 text-center sm:px-12 lg:py-20 dark:bg-[#171a21]">
+        <div
+          aria-hidden
+          className="pointer-events-none absolute inset-0 bg-[radial-gradient(70%_60%_at_50%_0%,rgba(79,108,255,0.35)_0%,transparent_70%)]"
+        />
+        <div className="relative mx-auto max-w-2xl">
+          <p className="tag-label text-[#f5a524]">Early days, on purpose</p>
+          <h2 className="mt-5 text-3xl font-bold tracking-[-0.02em] text-white sm:text-4xl lg:text-[2.9rem]">
+            The map gets better every time
+            <br className="hidden sm:block" /> someone{" "}
+            <span className="accent-script text-[1.2em] text-[#f5a524]">scans</span>
+          </h2>
+          <p className="mt-5 text-lg leading-relaxed text-zinc-300">
+            OpenAisle is new, and the price record starts close to empty. That
+            isn&rsquo;t a caveat — it&rsquo;s the invitation. Prices at the store
+            you already shop at are worth the most right now, because nobody has
+            logged them yet.
+          </p>
+
+          <div className="mt-9 flex flex-col items-center justify-center gap-3 sm:flex-row">
+            <Link
+              href={APP_URL}
+              className="inline-flex items-center justify-center gap-2 rounded-full bg-white px-7 py-3.5 text-base font-semibold text-[#12141a] transition-all hover:bg-[#f5a524]"
+            >
+              Join and start scanning
+              <ArrowRight className="h-4 w-4" />
+            </Link>
           </div>
-          <div className="text-left">
-            <p className="text-xs text-white/70 uppercase tracking-wide">Certified</p>
-            <p className="text-sm font-semibold text-white">Public Benefit Corporation</p>
-          </div>
+
+          <p className="mt-6 text-sm text-zinc-500">
+            Free to use. Works in your browser — no download required.
+          </p>
         </div>
       </div>
     </section>
   );
 }
 
-// For Families Section
-function ForFamiliesSection() {
-  return (
-    <section id="families" className="py-20 lg:py-28 bg-gray-50 dark:bg-gray-800/50">
-      <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
-        <div className="grid lg:grid-cols-2 gap-12 lg:gap-16 items-center">
-          <div>
-            <span className="inline-flex items-center gap-2 bg-pink-100 dark:bg-pink-900/30 text-pink-600 px-4 py-1.5 rounded-full text-sm font-medium mb-6">
-              <Heart className="w-4 h-4" />
-              Built for Families
-            </span>
-            <h2 className="text-3xl sm:text-4xl font-bold text-gray-900 dark:text-white mb-6">
-              Because Every Penny Matters When You're Feeding a Family
-            </h2>
-            <p className="text-lg text-gray-600 dark:text-gray-300 mb-8 leading-relaxed">
-              We built OpenAisle because we've been there—standing in the aisle, calculator in hand, wondering if we're getting the best deal. Now, the answer is always in your pocket.
-            </p>
-            
-            <div className="space-y-4">
-              {[
-                "Set weekly budgets and get alerts when you're close",
-                "Find the cheapest place to buy baby essentials",
-                "Track price drops on your favorite items",
-                "Share lists with family members",
-              ].map((feature, i) => (
-                <div key={i} className="flex items-center gap-3">
-                  <div className="w-6 h-6 bg-[#10b981] rounded-full flex items-center justify-center flex-shrink-0">
-                    <ChevronRight className="w-4 h-4 text-white" />
-                  </div>
-                  <span className="text-gray-700 dark:text-gray-300">{feature}</span>
-                </div>
-              ))}
-            </div>
+/* ───────────────────────────────────────────────────────────────────────── */
 
-            <div className="mt-10">
-              <SignedOut>
-                <SignUpButton mode="modal">
-                  <button className="inline-flex items-center gap-2 bg-[#10b981] hover:bg-[#059669] text-white px-6 py-3.5 rounded-2xl text-base font-semibold transition-all hover:shadow-xl hover:shadow-emerald-500/25">
-                    Start Saving for Your Family
-                    <ArrowRight className="w-5 h-5" />
-                  </button>
-                </SignUpButton>
-              </SignedOut>
-              <SignedIn>
-                <Link
-                  href="https://scan.openaisle.app"
-                  className="inline-flex items-center gap-2 bg-[#10b981] hover:bg-[#059669] text-white px-6 py-3.5 rounded-2xl text-base font-semibold transition-all hover:shadow-xl hover:shadow-emerald-500/25"
-                >
-                  Open the App
-                  <ArrowRight className="w-5 h-5" />
-                </Link>
-              </SignedIn>
-            </div>
-          </div>
-
-          <div className="relative">
-            <div className="bg-white dark:bg-gray-900 rounded-3xl p-6 shadow-xl border border-gray-100 dark:border-gray-700">
-              <div className="flex items-center justify-between mb-6">
-                <h3 className="font-bold text-gray-900 dark:text-white">Weekly Budget Tracker</h3>
-                <span className="text-sm text-[#10b981] font-medium">On track! ✓</span>
-              </div>
-              
-              <div className="mb-6">
-                <div className="flex justify-between text-sm mb-2">
-                  <span className="text-gray-600 dark:text-gray-300">$142.50 of $200</span>
-                  <span className="font-semibold text-[#10b981]">$57.50 left</span>
-                </div>
-                <div className="h-4 bg-gray-100 dark:bg-gray-800 rounded-full overflow-hidden">
-                  <div className="h-full bg-gradient-to-r from-[#10b981] to-emerald-400 rounded-full" style={{ width: "71%" }} />
-                </div>
-              </div>
-
-              <div className="space-y-3">
-                <p className="text-xs font-semibold text-gray-400 uppercase tracking-wide">Recent Activity</p>
-                {[
-                  { item: "Baby Formula", price: "$24.99", saved: "$3.50" },
-                  { item: "Bread (2 loaves)", price: "$5.98", saved: "$1.00" },
-                  { item: "Organic Apples", price: "$4.99", saved: "$0.75" },
-                ].map((item, i) => (
-                  <div key={i} className="flex items-center justify-between p-3 bg-gray-50 dark:bg-gray-800 rounded-xl">
-                    <span className="text-sm text-gray-700 dark:text-gray-200">{item.item}</span>
-                    <div className="text-right">
-                      <span className="text-sm font-semibold text-gray-900 dark:text-white">{item.price}</span>
-                      <span className="text-xs text-[#10b981] ml-2">Saved {item.saved}</span>
-                    </div>
-                  </div>
-                ))}
-              </div>
-            </div>
-          </div>
-        </div>
-      </div>
-    </section>
-  );
-}
-
-// Footer Component
-function Footer() {
-  return (
-    <footer className="bg-gray-900 text-white">
-      <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-16">
-        <div className="grid grid-cols-2 md:grid-cols-4 gap-8 mb-12">
-          {/* Mission */}
-          <div>
-            <h4 className="font-bold text-white mb-4">Mission</h4>
-            <ul className="space-y-3">
-              <li>
-                <Link href="#" className="text-gray-400 hover:text-white transition-colors text-sm">
-                  PBC Annual Report
-                </Link>
-              </li>
-              <li>
-                <Link href="#" className="text-gray-400 hover:text-white transition-colors text-sm">
-                  Transparency Manifesto
-                </Link>
-              </li>
-              <li>
-                <Link href="#" className="text-gray-400 hover:text-white transition-colors text-sm">
-                  Our Charter
-                </Link>
-              </li>
-            </ul>
-          </div>
-
-          {/* Product */}
-          <div>
-            <h4 className="font-bold text-white mb-4">Product</h4>
-            <ul className="space-y-3">
-              <li>
-                <Link href="https://scan.openaisle.app" className="text-gray-400 hover:text-white transition-colors text-sm">
-                  Download App
-                </Link>
-              </li>
-              <li>
-                <Link href="#" className="text-gray-400 hover:text-white transition-colors text-sm">
-                  Help Center
-                </Link>
-              </li>
-              <li>
-                <Link href="#" className="text-gray-400 hover:text-white transition-colors text-sm">
-                  API for Researchers
-                </Link>
-              </li>
-            </ul>
-          </div>
-
-          {/* Community */}
-          <div>
-            <h4 className="font-bold text-white mb-4">Community</h4>
-            <ul className="space-y-3">
-              <li>
-                <Link href="#" className="text-gray-400 hover:text-white transition-colors text-sm">
-                  Community Forum
-                </Link>
-              </li>
-              <li>
-                <Link href="#" className="text-gray-400 hover:text-white transition-colors text-sm">
-                  Volunteer Program
-                </Link>
-              </li>
-              <li>
-                <Link href="#" className="text-gray-400 hover:text-white transition-colors text-sm">
-                  Report a Price Error
-                </Link>
-              </li>
-            </ul>
-          </div>
-
-          {/* Download */}
-          <div>
-            <h4 className="font-bold text-white mb-4">Get the App</h4>
-            <div className="space-y-3">
-              <button className="w-full flex items-center gap-2 bg-white/10 hover:bg-white/20 transition-colors rounded-xl px-4 py-3">
-                <Apple className="w-5 h-5" />
-                <div className="text-left">
-                  <p className="text-[10px] text-gray-400">Download on the</p>
-                  <p className="text-sm font-semibold">App Store</p>
-                </div>
-              </button>
-              <button className="w-full flex items-center gap-2 bg-white/10 hover:bg-white/20 transition-colors rounded-xl px-4 py-3">
-                <Play className="w-5 h-5" />
-                <div className="text-left">
-                  <p className="text-[10px] text-gray-400">Get it on</p>
-                  <p className="text-sm font-semibold">Google Play</p>
-                </div>
-              </button>
-            </div>
-          </div>
-        </div>
-
-        {/* Logo and social */}
-        <div className="border-t border-gray-800 pt-8 flex flex-col md:flex-row items-center justify-between gap-4">
-          <div className="flex items-center gap-3">
-            <Image
-              src="/icons/icon-192.png"
-              alt="OpenAisle"
-              width={32}
-              height={32}
-              className="rounded-lg"
-            />
-            <span className="font-bold">
-              <span className="text-[#4f6cff]">Open</span>Aisle
-            </span>
-          </div>
-          
-          <p className="text-sm text-gray-400">
-            Made for the community, by the community.
-          </p>
-          
-          <p className="text-xs text-gray-500">
-            © 2024 OpenAisle PBC. All rights reserved.
-          </p>
-        </div>
-      </div>
-    </footer>
-  );
-}
-
-// Main Page Component
 export default function Home() {
   return (
-    <div className="min-h-screen bg-white dark:bg-gray-900">
-      <Navigation />
+    <div className="landing min-h-screen">
+      <SiteNav links={NAV_LINKS} />
       <main>
-        <HeroSection />
-        <LiveTicker />
-        <PBCAdvantageSection />
-        <FeatureSuiteSection />
-        <SocialProofSection />
-        <MissionStatementSection />
-        <ForFamiliesSection />
+        <Hero />
+        <LedgerRail />
+        <Independence />
+        <HowItWorks />
+        <Provenance />
+        <JoinEarly />
       </main>
-      <Footer />
+      <SiteFooter />
     </div>
   );
 }
