@@ -23,6 +23,7 @@ import { getHistoricalMatches, learnFromConfirmation } from '@/lib/receipt/produ
 import { shelfLabelToInferred, inferredToShelfLabel, repairUnitPriceMagnitude } from '@/lib/priceBasisInference'
 import { diffShelfLabels } from '@/lib/training/recordTrainingData'
 import { hammingDistance } from '@/lib/scanner/labelCache'
+import { checkAdminWriteAllowed } from '@/lib/adminWriteGuard'
 import type { ShelfLabelData } from '@/lib/scanner/types'
 
 describe('shorthandNormalizer — abbreviation expertise', () => {
@@ -419,6 +420,50 @@ describe('unit-price magnitude repair (real vision-model failure)', () => {
     expect(repairUnitPriceMagnitude(null, 5, 'oz').unitPrice).toBe(5)
     expect(repairUnitPriceMagnitude(5, null, 'oz').unitPrice).toBeNull()
     expect(repairUnitPriceMagnitude(5, 9, null).corrected).toBe(false)
+  })
+})
+
+describe('admin write guard — prevents dev writes hitting production', () => {
+  const OLD = { ...process.env }
+  afterEach(() => { process.env = { ...OLD } })
+
+  const setEnv = (admin?: string, app?: string, nodeEnv = 'development', override?: string) => {
+    process.env.ADMIN_CONVEX_URL = admin
+    process.env.NEXT_PUBLIC_CONVEX_URL = app
+    // NODE_ENV is readonly in the type defs but writable at runtime
+    ;(process.env as Record<string, string>).NODE_ENV = nodeEnv
+    process.env.ALLOW_CROSS_DEPLOYMENT_WRITES = override
+  }
+
+  test('BLOCKS the real misconfiguration: admin→production, app→dev', () => {
+    // This exact pairing existed in .env.local and would have written ~100
+    // receipts of training data into the production deployment.
+    setEnv('https://combative-coyote-767.convex.cloud', 'https://curious-mockingbird-545.convex.cloud')
+    const r = checkAdminWriteAllowed()
+    expect(r.allowed).toBe(false)
+    expect(r.reason).toMatch(/combative-coyote-767/)
+    expect(r.reason).toMatch(/curious-mockingbird-545/)
+  })
+
+  test('allows when both point at the same deployment', () => {
+    const url = 'https://curious-mockingbird-545.convex.cloud'
+    setEnv(url, url)
+    expect(checkAdminWriteAllowed().allowed).toBe(true)
+  })
+
+  test('allows when no admin override is configured', () => {
+    setEnv(undefined, 'https://curious-mockingbird-545.convex.cloud')
+    expect(checkAdminWriteAllowed().allowed).toBe(true)
+  })
+
+  test('explicit opt-in unblocks an intentional cross-deployment write', () => {
+    setEnv('https://combative-coyote-767.convex.cloud', 'https://curious-mockingbird-545.convex.cloud', 'development', 'true')
+    expect(checkAdminWriteAllowed().allowed).toBe(true)
+  })
+
+  test('does not interfere in production, where the split is deliberate', () => {
+    setEnv('https://combative-coyote-767.convex.cloud', 'https://curious-mockingbird-545.convex.cloud', 'production')
+    expect(checkAdminWriteAllowed().allowed).toBe(true)
   })
 })
 

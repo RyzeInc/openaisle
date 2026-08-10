@@ -37,13 +37,17 @@ export async function GET(req: NextRequest) {
 
     // Readiness report — "can we train our own model yet?"
     if (format === "stats") {
-      const [shelf, receipt, memory] = await Promise.all([
+      const [shelf, receipt, memory, independence] = await Promise.all([
         convex.query(api.datasetExport.corpusStats, {}),
         convex.query(api.receiptTraining.stats, {}),
         convex.query(api.shorthandMemory.stats, {}),
+        convex.query(api.selfSufficiency.report, {}),
       ]);
 
       return NextResponse.json({
+        // How independent are we of outside services right now?
+        // See docs/EXTERNAL_DEPENDENCIES.md for the standing principle.
+        selfSufficiency: independence,
         shelfTagCorpus: shelf,
         receiptMatcherCorpus: receipt,
         learnedMemory: memory,
@@ -52,6 +56,8 @@ export async function GET(req: NextRequest) {
           canTrainMatcher: receipt.readyToTrain,
           // Every learned mapping is a lookup we never pay for again
           lookupsSavedByMemory: memory.estimatedLookupsSaved,
+          independentCapabilities: `${independence.summary.independentCapabilities}/${independence.summary.totalCapabilities}`,
+          biggestRemainingDependency: independence.summary.biggestRemainingDependency,
         },
       });
     }

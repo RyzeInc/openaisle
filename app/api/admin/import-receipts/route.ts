@@ -22,6 +22,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { ConvexHttpClient } from "convex/browser";
 import { api } from "@/convex/_generated/api";
 import { normalizeShorthand, isLikelyProductLine } from "@/lib/receipt/shorthandNormalizer";
+import { checkAdminWriteAllowed } from "@/lib/adminWriteGuard";
 
 const convex = new ConvexHttpClient(
   process.env.ADMIN_CONVEX_URL || process.env.NEXT_PUBLIC_CONVEX_URL!
@@ -101,6 +102,20 @@ export async function POST(req: NextRequest) {
 
     if (!Array.isArray(images) || images.length === 0) {
       return NextResponse.json({ error: "images[] required" }, { status: 400 });
+    }
+
+    // Bulk import WRITES training data and learned mappings. Refuse if the
+    // admin deployment differs from the app's — that combination previously
+    // pointed local imports at production.
+    if (!dryRun) {
+      const guard = checkAdminWriteAllowed();
+      if (!guard.allowed) {
+        console.error("[import-receipts] blocked:", guard.reason);
+        return NextResponse.json(
+          { error: "Cross-deployment write blocked", details: guard.reason },
+          { status: 409 },
+        );
+      }
     }
 
     const origin = req.nextUrl.origin;

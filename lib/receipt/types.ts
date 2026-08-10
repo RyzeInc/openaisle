@@ -109,6 +109,46 @@ export interface ReceiptMetadata {
   
   paymentMethod: string | null;
   changeGiven: number | null;
+
+  // ── Store identity beyond the printed name ──────────────────────────────
+  /** Store number printed on the receipt ("Store #1234"). Distinguishes
+   *  Publix Ocala from Publix Lake Ella without relying on the address. */
+  storeNumber?: string | null;
+  city?: string | null;
+  state?: string | null;
+  zipCode?: string | null;
+  /** Our own store record, resolved after parsing. */
+  storeId?: string | null;
+
+  // ── Receipt identity ────────────────────────────────────────────────────
+  /**
+   * The receipt number as PRINTED on the paper. Distinct from `transactionId`
+   * (the POS internal id) — chains often print both, and only this one is
+   * quotable to customer service.
+   */
+  printedReceiptNumber?: string | null;
+  /** Many receipts carry a scannable barcode/QR encoding the transaction. */
+  receiptBarcode?: string | null;
+  /** Lane / terminal number. */
+  laneNumber?: string | null;
+
+  // ── Totals & counts ─────────────────────────────────────────────────────
+  /** Item count as PRINTED on the receipt ("# ITEMS SOLD 23"). Cross-checking
+   *  this against parsed line count is the cheapest way to detect a missed
+   *  line — see `parseWarnings`. */
+  itemCountPrinted?: number | null;
+  /** Total savings/discounts the receipt reports. */
+  totalSavings?: number | null;
+  /** Loyalty/rewards identifier if printed. */
+  loyaltyId?: string | null;
+
+  // ── Provenance ──────────────────────────────────────────────────────────
+  /**
+   * "archive" = bulk-imported historical receipt; product matches are
+   * UNVERIFIED and must never be treated as confirmations.
+   * "live" = scanned in-session and reviewed by the shopper.
+   */
+  captureMode?: "archive" | "live" | null;
 }
 
 // Full parsed receipt

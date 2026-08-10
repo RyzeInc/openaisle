@@ -19,8 +19,21 @@ Return EXACTLY this JSON schema — no extra keys, no markdown, no commentary:
 {
   "storeName": string | null,
   "storeAddress": string | null,
+  "storeNumber": string | null,        // "Store #1234" — distinguishes locations of the same chain
+  "city": string | null,
+  "state": string | null,              // 2-letter code
+  "zipCode": string | null,
   "receiptDate": "YYYY-MM-DD" | null,
   "receiptTime": "HH:MM" | null,
+  "printedReceiptNumber": string | null,  // the receipt # printed on the paper
+  "transactionId": string | null,         // POS/internal transaction id, if separate
+  "receiptBarcode": string | null,        // digits under the receipt's barcode, if legible
+  "laneNumber": string | null,
+  "cashierName": string | null,
+  "itemCountPrinted": number | null,      // "# ITEMS SOLD 23" as printed
+  "totalSavings": number | null,
+  "loyaltyId": string | null,
+  "paymentMethod": string | null,
   "items": [
     {
       "lineText": "<the text as printed on the receipt line>",
@@ -50,6 +63,11 @@ Rules:
 7. "isPromotion" is true if the line represents a discount, coupon, or sale price adjustment.
 8. If quantity > 1, unitPrice should be the per-unit price and totalPrice the line total.
 9. For weighted items (e.g. "1.23 lb @ $2.99/lb"), set quantity to the weight and unitPrice to the per-unit rate.
+10. Capture store identity precisely. "storeNumber" is the store's own number ("Store #1234", "#0812"), NOT the transaction id — it is what distinguishes two locations of the same chain.
+11. Receipts often print BOTH a customer-facing receipt number and an internal transaction id. Put the human-quotable one in "printedReceiptNumber" and the POS id in "transactionId". If only one is present, use "printedReceiptNumber".
+12. "itemCountPrinted" is the receipt's own tally ("# ITEMS SOLD 23", "TOTAL ITEMS 12") — report it even though you also return the items array. It is used to detect lines you may have missed.
+13. If the receipt shows a barcode with legible digits beneath it, put those digits in "receiptBarcode".
+14. Add a warning to "warnings" for anything unreadable, cut off, or ambiguous — a faded line is far better flagged than guessed.
 
 Return ONLY the JSON object. No wrapping, no markdown fences.`;
 

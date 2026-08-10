@@ -334,21 +334,56 @@ export async function parseReceiptWithVision(
     }
   }
 
+  // The model returns richer metadata than the legacy response type declares.
+  const raw = response as unknown as Record<string, unknown>;
+  const str = (k: string) => (typeof raw[k] === "string" ? (raw[k] as string) : null);
+  const num = (k: string) => (typeof raw[k] === "number" ? (raw[k] as number) : null);
+
   const metadata: ReceiptMetadata = {
     storeName: response.storeName ?? null,
     storeAddress: response.storeAddress ?? null,
     storePhone: null,
     receiptDate,
     receiptTime: response.receiptTime ?? null,
-    cashierName: null,
-    registerNumber: null,
-    transactionId: null,
+    cashierName: str("cashierName"),
+    registerNumber: str("laneNumber"),
+    transactionId: str("transactionId"),
     subtotal: response.subtotal ?? null,
     taxTotal: response.taxTotal ?? null,
     total: response.total ?? null,
-    paymentMethod: null,
+    paymentMethod: str("paymentMethod"),
     changeGiven: null,
+
+    storeNumber: str("storeNumber"),
+    city: str("city"),
+    state: str("state"),
+    zipCode: str("zipCode"),
+    printedReceiptNumber: str("printedReceiptNumber"),
+    receiptBarcode: str("receiptBarcode"),
+    laneNumber: str("laneNumber"),
+    itemCountPrinted: num("itemCountPrinted"),
+    totalSavings: num("totalSavings"),
+    loyaltyId: str("loyaltyId"),
+    captureMode: null, // set by the caller (archive vs live)
   };
+
+  const warnings = [...(response.warnings || [])];
+
+  // Cross-check the receipt's own tally against what we parsed. This is the
+  // cheapest possible detector for a silently dropped line — the receipt
+  // tells us how many items it has, so a mismatch is objective evidence the
+  // parse is incomplete rather than something we have to guess at.
+  if (metadata.itemCountPrinted != null) {
+    const parsedUnits = items.reduce(
+      (sum, i) => sum + (Number.isFinite(i.quantity) && i.quantity > 0 ? Math.round(i.quantity) : 1),
+      0,
+    );
+    if (parsedUnits !== metadata.itemCountPrinted) {
+      warnings.push(
+        `Item count mismatch: receipt says ${metadata.itemCountPrinted}, parsed ${parsedUnits}. Some lines may be missing or misread.`,
+      );
+    }
+  }
 
   const avgConfidence = items.length > 0
     ? items.reduce((sum, i) => sum + (i.matchConfidence === "high" ? 1 : i.matchConfidence === "medium" ? 0.6 : 0.3), 0) / items.length
@@ -370,7 +405,7 @@ export async function parseReceiptWithVision(
     llmCompletionTokens: tokens.completion,
     llmProcessingTimeMs: timeMs,
     overallConfidence: scoreToConfidence(avgConfidence),
-    parseWarnings: response.warnings || [],
+    parseWarnings: warnings,
     scannedAt,
     processedAt: Date.now(),
   };

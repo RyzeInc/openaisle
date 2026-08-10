@@ -29,6 +29,7 @@ import type * as priceEvidence from "../priceEvidence.js";
 import type * as products from "../products.js";
 import type * as receiptTraining from "../receiptTraining.js";
 import type * as scans from "../scans.js";
+import type * as selfSufficiency from "../selfSufficiency.js";
 import type * as shorthandMemory from "../shorthandMemory.js";
 import type * as stores from "../stores.js";
 import type * as taxonomy from "../taxonomy.js";
@@ -65,6 +66,7 @@ declare const fullApi: ApiFromModules<{
   products: typeof products;
   receiptTraining: typeof receiptTraining;
   scans: typeof scans;
+  selfSufficiency: typeof selfSufficiency;
   shorthandMemory: typeof shorthandMemory;
   stores: typeof stores;
   taxonomy: typeof taxonomy;
