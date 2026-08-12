@@ -1,5 +1,6 @@
 "use client";
 
+import { useState } from "react";
 import { useQuery } from "convex/react";
 import { api } from "@/convex/_generated/api";
 import { Clock, User, Store, ScanLine } from "lucide-react";
@@ -104,7 +105,8 @@ function EmptyState() {
 }
 
 export function ActivityFeed() {
-  const activity = useQuery(api.market.getRecentActivity, { limit: 15 });
+  const [limit, setLimit] = useState(15);
+  const activity = useQuery(api.market.getRecentActivity, { limit });
   const isLoading = activity === undefined;
   const hasActivity = activity && activity.length > 0;
 
@@ -151,11 +153,16 @@ export function ActivityFeed() {
         )}
       </div>
 
-      {/* Footer */}
-      {hasActivity && (
+      {/* Footer — loads more of the same feed rather than promising a page
+          that doesn't exist. Hidden once the feed is fully drawn. */}
+      {hasActivity && activity.length >= limit && (
         <div className="px-4 py-2 border-t border-zinc-100 bg-zinc-50 flex-shrink-0">
-          <button className="text-xs font-medium text-blue-600 hover:text-blue-700 w-full text-center">
-            View Full Activity Log →
+          <button
+            type="button"
+            onClick={() => setLimit((n) => n + 25)}
+            className="text-xs font-medium text-blue-600 hover:text-blue-700 w-full text-center py-1"
+          >
+            Show more activity
           </button>
         </div>
       )}

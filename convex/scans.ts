@@ -40,6 +40,11 @@ export const confirmShelfScan = mutation({
     // Optional metadata
     isStoreBrand: v.optional(v.boolean()),
     evidencePhotoUrl: v.optional(v.string()),
+    /**
+     * Shelf-tag photo the shopper attached in the confirm sheet. The server
+     * resolves it to a URL so clients never mint storage URLs themselves.
+     */
+    evidenceStorageId: v.optional(v.id("_storage")),
 
     // Optional: add to basket
     addToBasket: v.optional(v.boolean()),
@@ -50,6 +55,12 @@ export const confirmShelfScan = mutation({
     const now = Date.now();
     const fallbackName = `UPC ${args.upc}`;
     const owner = await resolveOwnerForWrite(ctx, args.ownerKey);
+
+    const evidencePhotoUrl =
+      args.evidencePhotoUrl ??
+      (args.evidenceStorageId
+        ? ((await ctx.storage.getUrl(args.evidenceStorageId)) ?? undefined)
+        : undefined);
 
     // 1) Upsert product
     const existingProduct = await ctx.db.query("products").withIndex("by_upc", (q) => q.eq("upc", args.upc)).unique();
@@ -89,7 +100,7 @@ export const confirmShelfScan = mutation({
       matchConfidence: args.matchConfidence,
       matchMethod: args.matchMethod,
 
-      evidencePhotoUrl: args.evidencePhotoUrl,
+      evidencePhotoUrl,
 
       source: "scan",
       observedAt: now,
@@ -201,7 +212,7 @@ export const confirmShelfScan = mutation({
     const pointsEarned = await recordContribution(ctx, owner, {
       type: existingProduct ? "price_scan" : "new_product",
       referenceId: `${args.storeId}:${productId}`,
-      hasPhoto: !!args.evidencePhotoUrl,
+      hasPhoto: !!evidencePhotoUrl,
     });
 
     return { ok: true, productId, basketId, pointsEarned };

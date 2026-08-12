@@ -7,6 +7,7 @@
 
 import { v } from "convex/values";
 import { query, mutation } from "./_generated/server";
+import { requireAdmin } from "./lib/auth";
 
 /**
  * Get all products for mass update with relevant fields
@@ -17,6 +18,7 @@ export const getProductsForMassUpdate = query({
     offset: v.optional(v.number()),
   },
   handler: async (ctx, args) => {
+    await requireAdmin(ctx);
     const limit = args.limit ?? 100;
     const offset = args.offset ?? 0;
 
@@ -53,6 +55,7 @@ export const getStoresForMassUpdate = query({
     offset: v.optional(v.number()),
   },
   handler: async (ctx, args) => {
+    await requireAdmin(ctx);
     const limit = args.limit ?? 100;
     const offset = args.offset ?? 0;
 
@@ -98,6 +101,7 @@ export const updateProductDisplayName = mutation({
     displayName: v.string(),
   },
   handler: async (ctx, args) => {
+    await requireAdmin(ctx);
     await ctx.db.patch(args.productId, {
       displayName: args.displayName || undefined,
       updatedAt: Date.now(),
@@ -116,6 +120,7 @@ export const updateStoreDisplayName = mutation({
     displayName: v.string(),
   },
   handler: async (ctx, args) => {
+    await requireAdmin(ctx);
     await ctx.db.patch(args.storeId, {
       displayName: args.displayName || undefined,
     });
@@ -137,6 +142,7 @@ export const batchUpdateProductDisplayNames = mutation({
     ),
   },
   handler: async (ctx, args) => {
+    await requireAdmin(ctx);
     const results = await Promise.all(
       args.updates.map(async (update) => {
         try {
@@ -175,6 +181,7 @@ export const batchUpdateStoreDisplayNames = mutation({
     ),
   },
   handler: async (ctx, args) => {
+    await requireAdmin(ctx);
     const results = await Promise.all(
       args.updates.map(async (update) => {
         try {
@@ -208,6 +215,7 @@ export const searchProductsForMassUpdate = query({
     limit: v.optional(v.number()),
   },
   handler: async (ctx, args) => {
+    await requireAdmin(ctx);
     const limit = args.limit ?? 100;
     const searchLower = args.searchTerm.toLowerCase();
 
@@ -246,6 +254,7 @@ export const searchStoresForMassUpdate = query({
     limit: v.optional(v.number()),
   },
   handler: async (ctx, args) => {
+    await requireAdmin(ctx);
     const limit = args.limit ?? 100;
     const searchLower = args.searchTerm.toLowerCase();
 

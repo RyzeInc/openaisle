@@ -6,15 +6,18 @@
  */
 
 import { NextRequest, NextResponse } from "next/server";
-import { ConvexHttpClient } from "convex/browser";
 import { api } from "@/convex/_generated/api";
+import { requireAdminRequest } from "@/lib/adminAuth";
 
-const convex = new ConvexHttpClient(process.env.ADMIN_CONVEX_URL || process.env.NEXT_PUBLIC_CONVEX_URL!);
 
 // Disable caching for admin endpoints - always fresh
 export const dynamic = "force-dynamic";
 
 export async function DELETE(req: NextRequest) {
+  const gate = await requireAdminRequest();
+  if (!gate.ok) return gate.response;
+  const { convex } = gate;
+
   try {
     const { searchParams } = new URL(req.url);
     const type = searchParams.get("type");

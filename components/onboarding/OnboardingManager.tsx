@@ -10,18 +10,22 @@ export function OnboardingManager() {
   const [isLoading, setIsLoading] = useState(true);
 
   useEffect(() => {
-    if (!isLoaded || !user) return;
+    if (!isLoaded) return;
 
-    // Check if user has seen onboarding (stored in localStorage)
+    if (!user) {
+      setIsLoading(false);
+      return;
+    }
+
+    /**
+     * Shown once per account, tracked in localStorage.
+     *
+     * There used to be an additional "created within the last 5 minutes"
+     * condition, which meant anyone who signed up and arrived even slightly
+     * later never saw it. The seen-key alone is enough to prevent repeats.
+     */
     const onboardingKey = `onboarding_seen_${user.id}`;
-    const seen = localStorage.getItem(onboardingKey);
-
-    // Check if this is first login (metadata or user creation time is very recent)
-    const userCreatedAt = user.createdAt?.getTime() || 0;
-    const now = Date.now();
-    const isNewUser = (now - userCreatedAt) < 5 * 60 * 1000; // Within 5 minutes
-
-    if (!seen && isNewUser) {
+    if (!localStorage.getItem(onboardingKey)) {
       setHasSeenOnboarding(false);
     }
 

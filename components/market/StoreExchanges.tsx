@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { useQuery } from "convex/react";
 import { api } from "@/convex/_generated/api";
 import { Store, MapPin, Package, TrendingUp, TrendingDown, BarChart2 } from "lucide-react";
@@ -196,9 +197,14 @@ export function StoreExchanges() {
           <h2 className="text-lg font-bold text-zinc-900">Store Exchanges</h2>
           <p className="text-xs text-zinc-500">Compare prices across chains</p>
         </div>
-        <button className="text-xs font-medium text-blue-600 hover:text-blue-700">
-          Compare All →
-        </button>
+        {/* Comparing a real basket across stores lives in the Basket tab —
+            send people there instead of dead-ending on a decorative link. */}
+        <Link
+          href="/scan#basket"
+          className="text-xs font-medium text-blue-600 hover:text-blue-700"
+        >
+          Compare your basket →
+        </Link>
       </div>
 
       {/* Grid */}

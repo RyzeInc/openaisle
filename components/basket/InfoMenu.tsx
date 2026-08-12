@@ -93,17 +93,25 @@ export function InfoMenu({
             }}
           />
           
-          <div className="h-px bg-zinc-100 my-1" />
-          
-          <MenuItem
-            icon={<Settings className="size-5" />}
-            label="Basket Settings"
-            description="Preferences & notifications"
-            onClick={() => {
-              onSettings?.();
-              onClose();
-            }}
-          />
+          {/*
+            Only offered when the host actually handles it — an always-visible
+            item with no handler behind it just reads as a broken button.
+          */}
+          {onSettings && (
+            <>
+              <div className="h-px bg-zinc-100 my-1" />
+
+              <MenuItem
+                icon={<Settings className="size-5" />}
+                label="Basket Settings"
+                description="Preferences & notifications"
+                onClick={() => {
+                  onSettings();
+                  onClose();
+                }}
+              />
+            </>
+          )}
         </div>
       </div>
     </>

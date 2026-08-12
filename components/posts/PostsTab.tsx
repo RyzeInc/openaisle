@@ -7,6 +7,7 @@ import type { Id } from "@/convex/_generated/dataModel";
 import PostItem from "@/components/posts/PostItem";
 import PostForm from "@/components/posts/PostForm";
 import { EmptyFeedIllustration } from "@/components/ui/illustrations";
+import { SkeletonCard } from "@/components/ui/skeleton";
 
 type PostResult = {
   _id: Id<"posts">;
@@ -23,7 +24,22 @@ type PostResult = {
 };
 
 function AuthedFeed() {
-  const posts = (useQuery(api.posts.getPosts, {}) ?? []) as PostResult[];
+  /**
+   * Keep `undefined` (still loading) distinct from `[]` (genuinely empty).
+   * Coercing the two together made a slow connection read as "No posts yet".
+   */
+  const posts = useQuery(api.posts.getPosts, {}) as PostResult[] | undefined;
+  const isLoading = posts === undefined;
+
+  if (isLoading) {
+    return (
+      <div className="space-y-3" aria-busy="true" aria-label="Loading posts">
+        {Array.from({ length: 3 }).map((_, i) => (
+          <SkeletonCard key={i} />
+        ))}
+      </div>
+    );
+  }
 
   return (
     <div>
@@ -57,12 +73,9 @@ export default function PostsTab() {
         <div className="flex items-center justify-between mb-4">
           <div className="flex flex-col">
             <h1 className="text-xl font-semibold">Your Feed</h1>
-            <button
-              type="button"
-              className="mt-1 text-xs text-blue-600 hover:underline text-left"
-            >
-              Feed Settings
-            </button>
+            <p className="mt-1 text-xs text-zinc-500">
+              What shoppers are sharing right now
+            </p>
           </div>
         </div>
 

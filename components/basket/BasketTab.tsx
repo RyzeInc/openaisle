@@ -1,12 +1,16 @@
 "use client";
 
 import React, { useMemo, useState, useCallback } from "react";
+import { useRouter } from "next/navigation";
 import { useQuery, useMutation } from "convex/react";
 import { api } from "@/convex/_generated/api";
 import type { Id } from "@/convex/_generated/dataModel";
 
+import { cn } from "@/lib/utils";
 import { useOwnerKey } from "@/lib/useOwnerKey";
 import { useLocalStoreIds } from "@/lib/useLocalStoreIds";
+import { useUserLocation } from "@/lib/useUserLocation";
+import { calculateDistance } from "@/lib/geo";
 import { useToast } from "@/components/ui/toast";
 
 // New UI components
@@ -17,6 +21,7 @@ import { StoreCompareChips, SubstitutionBanner, BasketTotal } from "./StoreCompa
 import { StoreSelector, type StoreOption } from "./StoreSelector";
 import { InfoMenu, InfoButton } from "./InfoMenu";
 import { ProductDetailSheet } from "./ProductDetailSheet";
+import { CheckoutSummary } from "@/components/checkout/CheckoutSummary";
 import { SwipeableRow } from "@/components/ui/swipeable-row";
 import { SkeletonBasketRow } from "@/components/ui/skeleton";
 import { ErrorBoundary } from "@/components/ui/error";
@@ -24,7 +29,7 @@ import { useTabs } from "@/components/tabs/TabShell";
 import { EmptyBasketIllustration } from "@/components/ui/illustrations";
 import type { MatchType } from "@/components/ui/match-badge";
 import type { VerificationLevel } from "@/components/ui/verification-badge";
-import { Trash2 } from "lucide-react";
+import { Trash2, ChevronDown, X } from "lucide-react";
 
 /**
  * BasketTab - Modern grocery basket with store comparison
@@ -44,20 +49,29 @@ function BasketContent() {
   const { addToast } = useToast();
   const { setActiveTab } = useTabs();
   
+  const router = useRouter();
+  const userLocation = useUserLocation();
+
   // Compare mode state
   const [showCompare, setShowCompare] = useState(false);
   const [showAllStores, setShowAllStores] = useState(false);
   const [compareStoreId, setCompareStoreId] = useState<string | null>(null);
-  
+
   // Selection mode for multi-delete
   const [selectionMode, setSelectionMode] = useState(false);
   const [selectedItems, setSelectedItems] = useState<Set<string>>(new Set());
-  
+
   // Info menu state
   const [showInfoMenu, setShowInfoMenu] = useState(false);
-  
+
   // Product detail sheet state
   const [detailItem, setDetailItem] = useState<BasketItem | null>(null);
+
+  // Checkout review
+  const [showCheckout, setShowCheckout] = useState(false);
+
+  // Confirm-before-clear (replaces window.confirm)
+  const [confirmClear, setConfirmClear] = useState(false);
 
   // Mutations
   const updateQuantity = useMutation(api.baskets.updateQuantity);
@@ -188,10 +202,21 @@ function BasketContent() {
         delta: 0,
       };
 
+  // Where each store sits relative to the shopper, for the comparison list.
+  // Undefined when location is unavailable — the views omit distance entirely
+  // rather than claiming every store is 0 ft away.
+  const storeCoords = useMemo(() => {
+    const byId = new Map<string, { lat?: number; lng?: number }>();
+    for (const s of (stores ?? []) as Array<{ _id: string; lat?: number; lng?: number }>) {
+      byId.set(String(s._id), { lat: s.lat, lng: s.lng });
+    }
+    return byId;
+  }, [stores]);
+
   // Real store totals from API
   const storeTotals: StoreTotal[] = useMemo(() => {
     if (!basketStoreTotals?.stores?.length) return [];
-    
+
     return basketStoreTotals.stores.map((store: {
       storeId: string;
       storeName: string;
@@ -202,30 +227,36 @@ function BasketContent() {
       availableCount: number;
       substitutedCount: number;
       unavailableCount: number;
-    }) => ({
-      storeId: String(store.storeId),
-      storeName: store.storeName,
-      chainName: store.chainName,
-      chainSlug: store.chainSlug,
-      totalCents: store.totalCents,
-      itemCount: store.itemCount,
-      availableCount: store.availableCount,
-      substitutedCount: store.substitutedCount,
-      unavailableCount: store.unavailableCount,
-      distance: 0, // TODO: calculate from user location
-    }));
-  }, [basketStoreTotals]);
+    }) => {
+      const coords = storeCoords.get(String(store.storeId));
+      const distance =
+        userLocation && coords?.lat != null && coords?.lng != null
+          ? calculateDistance(userLocation.lat, userLocation.lng, coords.lat, coords.lng)
+          : undefined;
+
+      return {
+        storeId: String(store.storeId),
+        storeName: store.storeName,
+        chainName: store.chainName,
+        chainSlug: store.chainSlug,
+        totalCents: store.totalCents,
+        itemCount: store.itemCount,
+        availableCount: store.availableCount,
+        substitutedCount: store.substitutedCount,
+        unavailableCount: store.unavailableCount,
+        distance,
+      };
+    });
+  }, [basketStoreTotals, storeCoords, userLocation]);
 
   // Handlers
   const handleStoreChange = useCallback((storeId: string | null) => {
     setCurrent(storeId);
   }, [setCurrent]);
 
-  const _handleCompareChange = useCallback((storeId: string | null) => {
+  const handleCompareChange = useCallback((storeId: string | null) => {
     setCompareStoreId(storeId);
-    if (storeId) {
-      setShowCompare(true);
-    }
+    setShowCompare(!!storeId);
   }, []);
 
   const handleStoreSelectFromComparison = useCallback((storeId: string) => {
@@ -276,7 +307,7 @@ function BasketContent() {
 
   const handleClearBasket = useCallback(async () => {
     if (!ready) return;
-    if (!confirm("Clear all items from your basket?")) return;
+    setConfirmClear(false);
     try {
       await clearBasket({ ownerKey });
       addToast({
@@ -303,8 +334,8 @@ function BasketContent() {
   
   // Handle view full details - only for when user really wants to navigate
   const handleViewFullDetails = useCallback((productId: string) => {
-    window.location.href = `/product/${productId}`;
-  }, []);
+    router.push(`/product/${productId}`);
+  }, [router]);
 
   // Selection mode handlers
   const handleSelectionChange = useCallback((itemId: string, selected: boolean) => {
@@ -349,32 +380,59 @@ function BasketContent() {
     }
   }, [selectionMode]);
 
-  // Handle info menu actions
+  // Info menu actions. Price analytics live on the market page — link there
+  // rather than promising a feature that doesn't exist in the basket.
   const handleAnalytics = useCallback(() => {
-    addToast({
-      type: "info",
-      title: "Coming soon",
-      message: "Price analytics will be available soon",
-    });
-  }, [addToast]);
+    setShowInfoMenu(false);
+    router.push("/market");
+  }, [router]);
 
   const handleHowTo = useCallback(() => {
-    addToast({
-      type: "info",
-      title: "How It Works",
-      message: "Scan prices to verify and help the community!",
-    });
-  }, [addToast]);
+    setShowInfoMenu(false);
+    router.push("/about");
+  }, [router]);
 
-  // eslint-disable-next-line @typescript-eslint/no-unused-vars
-  const handleSwap = useCallback((_itemId: string) => {
-    // TODO: Open swap options sheet - future feature
-    addToast({
-      type: "info",
-      title: "Coming soon",
-      message: "Swap options will be available in a future update",
+  // Shape basket lines for the checkout review sheet.
+  const checkoutItems = useMemo(
+    () =>
+      basketItems.map((item) => ({
+        id: item.id,
+        name: item.name,
+        brand: item.brand,
+        quantity: item.quantity,
+        priceCents: item.currentPriceCents ?? 0,
+        imageUrl: item.imageUrl,
+        isSubstituted: item.matchType === "substitute",
+      })),
+    [basketItems]
+  );
+
+  /** Plain-text list for pasting into notes or a message. */
+  const handleCopyList = useCallback(async () => {
+    const lines = basketItems.map((item) => {
+      const price =
+        item.currentPriceCents != null
+          ? ` — $${((item.currentPriceCents * item.quantity) / 100).toFixed(2)}`
+          : "";
+      return `${item.quantity}× ${item.name}${price}`;
     });
-  }, [addToast]);
+    const text = [
+      currentStore?.name ? `Shopping list — ${currentStore.name}` : "Shopping list",
+      ...lines,
+      `Total: $${(totals.current / 100).toFixed(2)}`,
+    ].join("\n");
+
+    try {
+      await navigator.clipboard.writeText(text);
+      addToast({ type: "success", title: "List copied" });
+    } catch {
+      addToast({
+        type: "error",
+        title: "Couldn't copy",
+        message: "Your browser blocked clipboard access.",
+      });
+    }
+  }, [basketItems, currentStore, totals.current, addToast]);
 
   const isLoading = stores === undefined || (ready && basketData === undefined);
   const isEmpty = !isLoading && basketItems.length === 0;
@@ -384,30 +442,24 @@ function BasketContent() {
       <div className="max-w-xl mx-auto">
         {/* Header - matches screenshot design */}
         <header className="sticky top-0 z-40 bg-white px-4 pt-4 pb-3 border-b border-zinc-100">
-          {/* Top row: Favorites link, Trash, Info button */}
+          {/* Top row: multi-select entry, Trash, Info button */}
           <div className="flex items-center justify-between gap-3 mb-3">
             <button
               type="button"
-              onClick={() => {
-                // Navigate to favorites
-                addToast({
-                  type: "info",
-                  title: "Coming soon",
-                  message: "Favorites will be available soon",
-                });
-              }}
-              className="text-emerald-600 font-medium text-base hover:text-emerald-700"
+              onClick={toggleSelectionMode}
+              disabled={basketItems.length === 0}
+              className="text-emerald-600 font-medium text-base hover:text-emerald-700 disabled:opacity-40 disabled:cursor-not-allowed"
             >
-              Favorites
+              {selectionMode ? "Done" : "Select"}
             </button>
 
             <div className="flex items-center gap-2">
               {/* Trash icon - clears entire list */}
               <button
                 type="button"
-                onClick={handleClearBasket}
+                onClick={() => setConfirmClear(true)}
                 disabled={basketItems.length === 0}
-                className="size-10 rounded-full flex items-center justify-center text-emerald-500 hover:bg-emerald-50 disabled:opacity-30 disabled:cursor-not-allowed"
+                className="size-11 rounded-full flex items-center justify-center text-emerald-500 hover:bg-emerald-50 disabled:opacity-30 disabled:cursor-not-allowed"
                 aria-label="Clear basket"
               >
                 <Trash2 className="size-6" strokeWidth={1.5} />
@@ -477,6 +529,36 @@ function BasketContent() {
             </div>
           )}
 
+          {/*
+            Cross-store totals — the reason the basket exists. Chips give the
+            at-a-glance answer; the toggle opens the ranked breakdown.
+          */}
+          {!selectionMode && basketItems.length > 0 && (
+            <div className="px-4 pt-2 pb-1">
+              <StoreCompareChips
+                stores={storeTotals}
+                selectedStoreId={currentStoreId ?? undefined}
+                onSelect={handleStoreSelectFromComparison}
+                isLoading={basketStoreTotals === undefined}
+              />
+
+              <button
+                type="button"
+                onClick={() => setShowAllStores((v) => !v)}
+                aria-expanded={showAllStores}
+                className="mt-2 flex w-full items-center justify-center gap-1 rounded-xl border border-zinc-200 py-2.5 text-sm font-medium text-zinc-700 hover:bg-zinc-50 transition-colors"
+              >
+                {showAllStores ? "Hide store comparison" : "Compare all stores"}
+                <ChevronDown
+                  className={cn(
+                    "size-4 transition-transform",
+                    showAllStores && "rotate-180"
+                  )}
+                />
+              </button>
+            </div>
+          )}
+
           {/* All Stores Comparison View (expanded list) */}
           {showAllStores && basketItems.length > 0 && (
             <div className="px-4 py-4">
@@ -484,7 +566,7 @@ function BasketContent() {
                 stores={storeTotals}
                 currentStoreId={currentStoreId ?? undefined}
                 onStoreSelect={handleStoreSelectFromComparison}
-                isLoading={stores === undefined}
+                isLoading={basketStoreTotals === undefined}
               />
             </div>
           )}
@@ -495,13 +577,7 @@ function BasketContent() {
               <SubstitutionBanner
                 substitutedCount={matchCounts.substituted}
                 unavailableCount={matchCounts.missing}
-                onReviewSubstitutions={() => {
-                  addToast({
-                    type: "info",
-                    title: "Coming soon",
-                    message: "Substitution review will be available soon",
-                  });
-                }}
+                onReviewSubstitutions={() => setShowAllStores(true)}
               />
             </div>
           )}
@@ -542,11 +618,14 @@ function BasketContent() {
                 <SwipeableRow
                   key={item.id}
                   onDelete={() => handleRemove(item.id)}
+                  deleteLabel={item.name}
                 >
                   <BasketItemRow
                     item={item}
                     showComparison={showCompare && !!compareStore}
                     onTap={handleItemTap}
+                    onQuantityChange={handleQuantityChange}
+                    onRemove={handleRemove}
                     selectionMode={selectionMode}
                     isSelected={selectedItems.has(item.id)}
                     onSelectionChange={handleSelectionChange}
@@ -558,16 +637,24 @@ function BasketContent() {
 
           {/* Total Summary (when not in all-stores view) */}
           {!showAllStores && basketItems.length > 0 && (
-            <div className="px-4 py-4 border-t border-zinc-100">
+            <div className="px-4 py-4 border-t border-zinc-100 space-y-3">
               <BasketTotal
                 totalCents={totals.current}
                 itemCount={basketItems.length}
                 storeName={currentStore?.name}
-                savings={storeTotals.length > 1 
+                savings={storeTotals.length > 1
                   ? Math.max(0, storeTotals[storeTotals.length - 1]?.totalCents - totals.current)
                   : undefined
                 }
               />
+
+              <button
+                type="button"
+                onClick={() => setShowCheckout(true)}
+                className="w-full rounded-full bg-emerald-600 py-3 text-sm font-semibold text-white hover:bg-emerald-700 transition-colors"
+              >
+                Review shopping list
+              </button>
             </div>
           )}
         </div>
@@ -590,6 +677,103 @@ function BasketContent() {
         }}
         storeName={currentStore?.name}
       />
+
+      {/* Shopping-list review — the "what am I actually buying" step */}
+      {showCheckout && (
+        <>
+          <div
+            className="fixed inset-0 z-50 bg-black/40"
+            onClick={() => setShowCheckout(false)}
+            aria-hidden
+          />
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-label="Review shopping list"
+            className="fixed inset-x-0 bottom-0 z-50 max-h-[88vh] overflow-y-auto rounded-t-3xl bg-white pb-[calc(24px+env(safe-area-inset-bottom))]"
+          >
+            <div className="sticky top-0 z-10 flex items-center justify-between border-b border-zinc-100 bg-white px-4 py-3">
+              <h2 className="text-lg font-semibold">Your list</h2>
+              <button
+                type="button"
+                onClick={() => setShowCheckout(false)}
+                aria-label="Close"
+                className="flex size-11 items-center justify-center rounded-full text-zinc-500 hover:bg-zinc-100"
+              >
+                <X className="size-5" />
+              </button>
+            </div>
+
+            <div className="p-4">
+              <CheckoutSummary
+                items={checkoutItems}
+                store={
+                  currentStore
+                    ? {
+                        id: currentStore.id,
+                        name: currentStore.chainName
+                          ? `${currentStore.chainName} — ${currentStore.name}`
+                          : currentStore.name,
+                        address:
+                          storeOptions.find((s) => s.id === currentStore.id)?.address ?? "",
+                        distance: storeTotals.find((s) => s.storeId === currentStore.id)
+                          ?.distance,
+                      }
+                    : undefined
+                }
+                subtotalCents={totals.current}
+                estimatedTotalCents={totals.current}
+                onChangeStore={() => {
+                  setShowCheckout(false);
+                  setShowAllStores(true);
+                }}
+                onCopyList={handleCopyList}
+              />
+            </div>
+          </div>
+        </>
+      )}
+
+      {/* Clear-basket confirmation (replaces the native confirm dialog) */}
+      {confirmClear && (
+        <>
+          <div
+            className="fixed inset-0 z-50 bg-black/40"
+            onClick={() => setConfirmClear(false)}
+            aria-hidden
+          />
+          <div
+            role="alertdialog"
+            aria-modal="true"
+            aria-labelledby="clear-basket-title"
+            className="fixed left-1/2 top-1/2 z-50 w-[min(22rem,calc(100vw-2rem))] -translate-x-1/2 -translate-y-1/2 rounded-2xl bg-white p-5 shadow-xl"
+          >
+            <h2 id="clear-basket-title" className="text-base font-semibold text-zinc-900">
+              Clear your basket?
+            </h2>
+            <p className="mt-1.5 text-sm text-zinc-500">
+              This removes all {basketItems.length} item
+              {basketItems.length === 1 ? "" : "s"}. It can&apos;t be undone.
+            </p>
+            <div className="mt-5 flex gap-2">
+              <button
+                type="button"
+                onClick={() => setConfirmClear(false)}
+                className="flex-1 rounded-xl border border-zinc-200 py-2.5 text-sm font-medium text-zinc-700 hover:bg-zinc-50"
+              >
+                Keep it
+              </button>
+              <button
+                type="button"
+                onClick={handleClearBasket}
+                className="flex-1 rounded-xl bg-red-600 py-2.5 text-sm font-semibold text-white hover:bg-red-700"
+              >
+                Clear basket
+              </button>
+            </div>
+          </div>
+        </>
+      )}
     </main>
   );
 }

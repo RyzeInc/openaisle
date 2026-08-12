@@ -25,7 +25,10 @@ import {
   Trophy,
 } from "lucide-react";
 import { useState, useEffect } from "react";
+import { useQuery } from "convex/react";
+import { api } from "@/convex/_generated/api";
 import { cn } from "@/lib/utils";
+import { ErrorBoundary } from "@/components/ui/error";
 
 // Market-specific sidebar sections
 const marketSidebarSections = [
@@ -136,12 +139,6 @@ function Sidebar() {
                 <span>Watchlist</span>
               </button>
             </li>
-            <li>
-              <button className="w-full flex items-center gap-3 px-3 py-2 rounded-lg text-sm text-zinc-400 hover:text-white hover:bg-zinc-800/30 transition-colors">
-                <Settings className="w-4 h-4 flex-shrink-0" />
-                <span>Settings</span>
-              </button>
-            </li>
           </ul>
         </div>
       </nav>
@@ -177,9 +174,15 @@ function Sidebar() {
 }
 
 function TopBar() {
-  const [refreshing, setRefreshing] = useState(false);
   const [currentTime, setCurrentTime] = useState<string>("—:—");
   const [mounted, setMounted] = useState(false);
+
+  /**
+   * Whether the market has seen a scan lately. Previously hardcoded to "Open",
+   * which said the same thing on a dead deployment as on a busy one.
+   */
+  const stats = useQuery(api.market.getHeadlineStats, {});
+  const isActive = (stats?.obs24h ?? 0) > 0;
 
   // Client-only time to avoid hydration mismatch
   useEffect(() => {
@@ -192,11 +195,6 @@ function TopBar() {
     return () => clearInterval(interval);
   }, []);
 
-  const handleRefresh = () => {
-    setRefreshing(true);
-    setTimeout(() => setRefreshing(false), 1000);
-  };
-
   return (
     <header className="h-16 bg-white border-b border-zinc-200 flex items-center justify-between px-8 flex-shrink-0">
       {/* Left: breadcrumb */}
@@ -208,11 +206,34 @@ function TopBar() {
         <span className="font-semibold text-zinc-900">Market Intelligence</span>
       </div>
 
-      {/* Center: Market status */}
+      {/* Center: Market status, derived from real scan activity */}
       <div className="flex items-center gap-3 text-sm">
-        <div className="flex items-center gap-2 px-3 py-1 bg-emerald-50 rounded-full border border-emerald-200">
-          <div className="w-2 h-2 bg-emerald-500 rounded-full animate-pulse" />
-          <span className="text-emerald-700 font-medium">Market Open</span>
+        <div
+          className={cn(
+            "flex items-center gap-2 px-3 py-1 rounded-full border",
+            isActive
+              ? "bg-emerald-50 border-emerald-200"
+              : "bg-zinc-100 border-zinc-200"
+          )}
+        >
+          <div
+            className={cn(
+              "w-2 h-2 rounded-full",
+              isActive ? "bg-emerald-500 animate-pulse" : "bg-zinc-400"
+            )}
+          />
+          <span
+            className={cn(
+              "font-medium",
+              isActive ? "text-emerald-700" : "text-zinc-600"
+            )}
+          >
+            {stats === undefined
+              ? "Checking activity…"
+              : isActive
+                ? `${stats.obs24h} prices today`
+                : "No scans in 24h"}
+          </span>
         </div>
         <span className="text-zinc-400">•</span>
         <span className="text-zinc-600 font-mono text-xs min-w-[50px]">
@@ -220,28 +241,62 @@ function TopBar() {
         </span>
       </div>
 
-      {/* Right: actions */}
-      <div className="flex items-center gap-2">
-        <button
-          onClick={handleRefresh}
-          className="p-2 hover:bg-zinc-100 rounded-lg transition-colors duration-200"
-          title="Refresh data"
-        >
-          <RefreshCw className={cn("w-4 h-4 text-zinc-600", refreshing && "animate-spin")} />
-        </button>
-        <button className="p-2 hover:bg-zinc-100 rounded-lg transition-colors duration-200 relative" title="Notifications">
-          <Bell className="w-4 h-4 text-zinc-600" />
-          <span className="absolute top-1.5 right-1.5 w-2 h-2 bg-red-500 rounded-full animate-pulse" />
-        </button>
-        <button className="p-2 hover:bg-zinc-100 rounded-lg transition-colors duration-200" title="Market settings">
-          <Settings className="w-4 h-4 text-zinc-600" />
-        </button>
+      {/*
+        Right: no refresh control by design — every figure on this page is a
+        live Convex subscription, so there is nothing for a refresh to do.
+      */}
+      <div className="flex items-center gap-2 text-xs text-zinc-500">
+        <span className="relative flex size-2">
+          <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-emerald-400 opacity-60" />
+          <span className="relative inline-flex size-2 rounded-full bg-emerald-500" />
+        </span>
+        Live
       </div>
     </header>
   );
 }
 
 export default function MarketPage() {
+  return (
+    /**
+     * One boundary around the whole dashboard: none of these widgets handled a
+     * failed query, so a thrown error rendered as a permanent loading skeleton.
+     */
+    <ErrorBoundary
+      fallback={
+        <div className="flex h-screen items-center justify-center bg-zinc-50 px-6">
+          <div className="max-w-sm text-center">
+            <h1 className="text-lg font-semibold text-zinc-900">
+              Market data didn&apos;t load
+            </h1>
+            <p className="mt-2 text-sm text-zinc-500">
+              Something went wrong fetching the latest prices. Reload to try again.
+            </p>
+            <div className="mt-5 flex items-center justify-center gap-3">
+              <button
+                type="button"
+                onClick={() => window.location.reload()}
+                className="rounded-lg bg-zinc-900 px-4 py-2 text-sm font-medium text-white hover:bg-zinc-800"
+              >
+                Reload
+              </button>
+              <Link
+                href="/scan"
+                className="rounded-lg border border-zinc-200 px-4 py-2 text-sm font-medium text-zinc-700 hover:bg-zinc-100"
+              >
+                Back to app
+              </Link>
+            </div>
+          </div>
+        </div>
+      }
+    >
+      <MarketDashboard />
+    </ErrorBoundary>
+  );
+}
+
+function MarketDashboard() {
   return (
     <div className="flex h-screen bg-zinc-50 overflow-hidden">
       {/* Sidebar */}

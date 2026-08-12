@@ -7,7 +7,7 @@ import type { Doc, Id } from "./_generated/dataModel";
 // - if your file is convex/usernames.ts use "./usernames"
 // - if your file is convex/username.ts use "./username"
 import { makeScreenName, isReservedScreenName } from "./usernames";
-import { getOrCreateUserDoc, requireIdentity } from "./lib/auth";
+import { getOrCreateUserDoc, requireIdentity, getUser, isAdminUser } from "./lib/auth";
 
 const SCREENNAME_COOLDOWN_MS = 14 * 24 * 60 * 60 * 1000; // 14 days
 const MAX_SCREENNAME_CHANGES = 5;
@@ -108,6 +108,21 @@ export const getMyProfile = query({
       .first();
 
     return { user, profile, stats };
+  },
+});
+
+/**
+ * Whether the caller may see the admin dashboard.
+ *
+ * Shares `isAdminUser` with the `requireAdmin` gate so the UI can never offer a
+ * surface the data layer will refuse. Returns false rather than throwing —
+ * signed-out visitors are a normal case here, not an error.
+ */
+export const amIAdmin = query({
+  args: {},
+  handler: async (ctx) => {
+    const user = await getUser(ctx);
+    return isAdminUser(user);
   },
 });
 

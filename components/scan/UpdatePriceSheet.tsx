@@ -13,9 +13,10 @@ import {
   ChevronDown, 
   ChevronUp, 
   Edit3, 
-  ShoppingCart, 
+  ShoppingCart,
   AlertCircle,
-  Camera
+  Camera,
+  X
 } from "lucide-react";
 import type { PriceBasis } from "@/lib/priceBasisInference";
 
@@ -86,7 +87,11 @@ export interface UpdatePriceSheetProps {
   onChangePriceBasis: (basis: PriceBasis) => void;
   onEditPrice: (newPriceCents: number) => void;
   onToggleStoreBrand: (isStoreBrand: boolean) => void;
-  
+  /** Attach a shelf-tag photo to this observation. Omit to hide the control. */
+  onAddPhoto?: (file: File) => void;
+  /** Name of an already-attached photo, shown as confirmation. */
+  attachedPhotoName?: string;
+
   /** Loading/disabled states */
   isSaving?: boolean;
   className?: string;
@@ -241,7 +246,7 @@ function BasisSelector({ value, onChange, onClose }: BasisSelectorProps) {
  */
 export function UpdatePriceSheet({
   isOpen,
-  onClose: _onClose,
+  onClose,
   product,
   priceData,
   store,
@@ -258,6 +263,8 @@ export function UpdatePriceSheet({
   onChangePriceBasis,
   onEditPrice,
   onToggleStoreBrand,
+  onAddPhoto,
+  attachedPhotoName,
   isSaving = false,
   className,
 }: UpdatePriceSheetProps) {
@@ -270,6 +277,7 @@ export function UpdatePriceSheet({
   const [_showStoreSelector, setShowStoreSelector] = React.useState(false);
   const [isStoreBrand, setIsStoreBrand] = React.useState(product?.isStoreBrand ?? false);
   const [observedAt, setObservedAt] = React.useState<number>(0);
+  const photoInputRef = React.useRef<HTMLInputElement>(null);
 
   // Reset state when sheet opens
   React.useEffect(() => {
@@ -307,21 +315,61 @@ export function UpdatePriceSheet({
     onToggleStoreBrand(value);
   };
 
+  /**
+   * Escape closes the sheet. Without this (and the backdrop and X below) the
+   * only way out of the confirm step was to go through with the save.
+   */
+  React.useEffect(() => {
+    if (!isOpen) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape" && !isSaving) onClose();
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [isOpen, isSaving, onClose]);
+
+  const handlePhotoPicked = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (file) onAddPhoto?.(file);
+    // Reset so picking the same file twice still fires a change event.
+    e.target.value = "";
+  };
+
   if (!isOpen) return null;
 
   return (
-    <div
-      className={cn(
-        "fixed inset-x-0 bottom-0 z-50 bg-[#F4EFE6] rounded-t-3xl shadow-2xl",
-        "transform transition-transform duration-300 ease-out",
-        "max-h-[90vh] overflow-y-auto",
-        "pb-[calc(56px+env(safe-area-inset-bottom))]",
-        className
-      )}
-    >
-      {/* Handle bar */}
-      <div className="sticky top-0 bg-[#F4EFE6] pt-3 pb-2 px-4">
+    <>
+      {/* Tapping outside abandons the scan — same as Cancel. */}
+      <div
+        className="fixed inset-0 z-40 bg-black/40"
+        onClick={() => !isSaving && onClose()}
+        aria-hidden
+      />
+
+      <div
+        role="dialog"
+        aria-modal="true"
+        aria-label="Confirm price"
+        className={cn(
+          "fixed inset-x-0 bottom-0 z-50 bg-[#F4EFE6] rounded-t-3xl shadow-2xl",
+          "transform transition-transform duration-300 ease-out",
+          "max-h-[90vh] overflow-y-auto",
+          "pb-[calc(56px+env(safe-area-inset-bottom))]",
+          className
+        )}
+      >
+      {/* Handle bar + cancel */}
+      <div className="sticky top-0 z-10 bg-[#F4EFE6] pt-3 pb-2 px-4">
         <div className="w-10 h-1 rounded-full bg-black/20 mx-auto" />
+        <button
+          type="button"
+          onClick={onClose}
+          disabled={isSaving}
+          aria-label="Cancel and discard this scan"
+          className="absolute right-3 top-2 flex size-11 items-center justify-center rounded-full text-black/50 hover:text-black hover:bg-black/5 disabled:opacity-40 transition-colors"
+        >
+          <X className="size-5" />
+        </button>
       </div>
 
       <div className="px-4 pb-4 space-y-4">
@@ -589,13 +637,33 @@ export function UpdatePriceSheet({
               </div>
 
               {/* Add photo evidence */}
-              <button
-                type="button"
-                className="w-full flex items-center gap-2 p-3 bg-white/60 rounded-2xl border border-black/10 text-sm text-black/70 hover:bg-white/80"
-              >
-                <Camera className="size-4" />
-                <span>Add photo evidence (optional)</span>
-              </button>
+              {onAddPhoto && (
+                <>
+                  <input
+                    ref={photoInputRef}
+                    type="file"
+                    accept="image/*"
+                    capture="environment"
+                    onChange={handlePhotoPicked}
+                    className="sr-only"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => photoInputRef.current?.click()}
+                    className="w-full flex items-center gap-2 p-3 bg-white/60 rounded-2xl border border-black/10 text-sm text-black/70 hover:bg-white/80"
+                  >
+                    <Camera className="size-4" />
+                    <span>
+                      {attachedPhotoName
+                        ? `Photo attached — tap to replace`
+                        : "Add photo evidence (optional)"}
+                    </span>
+                    {attachedPhotoName && (
+                      <Check className="size-4 ml-auto text-emerald-600" />
+                    )}
+                  </button>
+                </>
+              )}
 
               {/* Price edit */}
               <button
@@ -610,6 +678,7 @@ export function UpdatePriceSheet({
           )}
         </section>
       </div>
-    </div>
+      </div>
+    </>
   );
 }

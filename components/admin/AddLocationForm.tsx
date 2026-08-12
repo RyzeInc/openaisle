@@ -173,8 +173,9 @@ export function AddLocationForm({ onAdd, isLoading = false }: AddLocationFormPro
       {/* Store Info Row */}
       <div className="grid grid-cols-2 gap-3">
         <div>
-          <label className={labelClass}>Chain Name *</label>
+          <label htmlFor="loc-chain-name" className={labelClass}>Chain Name *</label>
           <input
+            id="loc-chain-name"
             type="text"
             value={data.chainName}
             onChange={(e) => updateData("chainName", e.target.value)}
@@ -184,8 +185,9 @@ export function AddLocationForm({ onAdd, isLoading = false }: AddLocationFormPro
           />
         </div>
         <div>
-          <label className={labelClass}>Store Name *</label>
+          <label htmlFor="loc-store-name" className={labelClass}>Store Name *</label>
           <input
+            id="loc-store-name"
             type="text"
             value={data.storeName}
             onChange={(e) => updateData("storeName", e.target.value)}
@@ -198,8 +200,9 @@ export function AddLocationForm({ onAdd, isLoading = false }: AddLocationFormPro
 
       {/* Address Row */}
       <div>
-        <label className={labelClass}>Street Address *</label>
+        <label htmlFor="loc-street" className={labelClass}>Street Address *</label>
         <input
+          id="loc-street"
           type="text"
           value={data.street}
           onChange={(e) => updateData("street", e.target.value)}
@@ -212,8 +215,9 @@ export function AddLocationForm({ onAdd, isLoading = false }: AddLocationFormPro
       {/* City/State/Zip Row */}
       <div className="grid grid-cols-3 gap-3">
         <div>
-          <label className={labelClass}>City *</label>
+          <label htmlFor="loc-city" className={labelClass}>City *</label>
           <input
+            id="loc-city"
             type="text"
             value={data.city}
             onChange={(e) => updateData("city", e.target.value)}
@@ -223,8 +227,9 @@ export function AddLocationForm({ onAdd, isLoading = false }: AddLocationFormPro
           />
         </div>
         <div>
-          <label className={labelClass}>State *</label>
+          <label htmlFor="loc-state" className={labelClass}>State *</label>
           <input
+            id="loc-state"
             type="text"
             value={data.state}
             onChange={(e) => updateData("state", e.target.value.toUpperCase())}
@@ -235,8 +240,9 @@ export function AddLocationForm({ onAdd, isLoading = false }: AddLocationFormPro
           />
         </div>
         <div>
-          <label className={labelClass}>ZIP *</label>
+          <label htmlFor="loc-zip" className={labelClass}>ZIP *</label>
           <input
+            id="loc-zip"
             type="text"
             value={data.zipCode}
             onChange={(e) => updateData("zipCode", e.target.value)}
@@ -250,7 +256,9 @@ export function AddLocationForm({ onAdd, isLoading = false }: AddLocationFormPro
       {/* Coordinates Section */}
       <div className="space-y-2">
         <div className="flex items-center justify-between">
-          <label className={labelClass}>Coordinates *</label>
+          {/* A span, not a label: it heads a pair of inputs, so it can't
+              legitimately point at just one of them. */}
+          <span className={labelClass}>Coordinates *</span>
           <button
             type="button"
             onClick={lookupCoordinates}
@@ -273,7 +281,9 @@ export function AddLocationForm({ onAdd, isLoading = false }: AddLocationFormPro
         
         <div className="grid grid-cols-2 gap-3">
           <div>
+            <label htmlFor="loc-lat" className="sr-only">Latitude</label>
             <input
+              id="loc-lat"
               type="number"
               value={data.lat ?? ""}
               onChange={(e) => updateData("lat", e.target.value ? parseFloat(e.target.value) : undefined)}
@@ -284,7 +294,9 @@ export function AddLocationForm({ onAdd, isLoading = false }: AddLocationFormPro
             />
           </div>
           <div>
+            <label htmlFor="loc-lng" className="sr-only">Longitude</label>
             <input
+              id="loc-lng"
               type="number"
               value={data.lng ?? ""}
               onChange={(e) => updateData("lng", e.target.value ? parseFloat(e.target.value) : undefined)}

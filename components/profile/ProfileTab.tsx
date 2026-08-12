@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useMemo, useState, type ReactNode } from "react";
+import Link from "next/link";
 import { SignedIn, SignedOut, SignInButton, useClerk, useAuth } from "@clerk/nextjs";
 import { useQuery, useMutation } from "convex/react";
 import type { Id } from "@/convex/_generated/dataModel";
@@ -23,6 +24,7 @@ import {
   Frame,
   Check,
   LockKeyhole,
+  BarChart3,
 } from "lucide-react";
 
 function fmtInt(n: number) {
@@ -205,7 +207,7 @@ export default function ProfileTab() {
   const stats = me?.stats;
   const user = me?.user;
 
-  const screenName = profile?.screenName ?? "Loading…";
+  const screenName = profile?.screenName ?? null;
   const [pickerOpen, setPickerOpen] = useState(false);
 
   const accountAge = useMemo(
@@ -265,12 +267,16 @@ export default function ProfileTab() {
       .filter((badge) => !seen.has(badge.slug))
       .sort((a, b) => (b.unlockedAt ?? 0) - (a.unlockedAt ?? 0));
 
+    /**
+     * Celebrate anything we haven't shown before.
+     *
+     * The previous rule also required either a prior localStorage entry or an
+     * unlock within the last 10 minutes, which meant a brand-new profile's
+     * very first badge — the one most worth celebrating — was silently
+     * swallowed. Tracking seen slugs is enough on its own to avoid repeats.
+     */
     const mostRecent = newlyUnlocked[0];
-    const recentlyEarned =
-      mostRecent?.unlockedAt &&
-      Date.now() - mostRecent.unlockedAt < 10 * 60 * 1000;
-
-    if ((stored || recentlyEarned) && mostRecent) {
+    if (mostRecent) {
       setCelebrationBadge(mostRecent);
     }
 
@@ -347,19 +353,30 @@ export default function ProfileTab() {
           <div className="mt-4 rounded-3xl border border-black/10 bg-white/70 p-5">
             <div className="flex items-center gap-4">
               <Avatar
-                screenName={screenName}
+                screenName={screenName ?? ""}
                 avatarId={profile?.avatarId ?? "default"}
                 equippedCosmetics={equippedCosmeticSlugs}
                 size={72}
               />
               <div className="min-w-0 flex-1">
-                <div className="truncate text-base font-semibold text-black">{screenName}</div>
+                {/* Skeleton while the profile resolves, matching the rest of the app */}
+                {screenName === null ? (
+                  <div
+                    className="h-5 w-32 animate-pulse rounded bg-black/10"
+                    aria-label="Loading screen name"
+                  />
+                ) : (
+                  <div className="truncate text-base font-semibold text-black">
+                    {screenName}
+                  </div>
+                )}
                 <div className="mt-0.5 text-xs text-black/60">Aisle Scout identity</div>
               </div>
               <button
                 type="button"
                 onClick={() => setPickerOpen(true)}
-                className="rounded-2xl border border-black/10 bg-white/80 px-3 py-2 text-xs font-semibold text-black/80 hover:bg-white"
+                disabled={screenName === null}
+                className="rounded-2xl border border-black/10 bg-white/80 px-3 py-2 text-xs font-semibold text-black/80 hover:bg-white disabled:opacity-50"
               >
                 Edit
               </button>
@@ -551,7 +568,7 @@ export default function ProfileTab() {
               <div className="mt-4">
                 <div className="mb-4 flex items-center gap-4 rounded-2xl border border-black/10 bg-[#FCFAF5] p-3">
                   <Avatar
-                    screenName={screenName}
+                    screenName={screenName ?? ""}
                     avatarId={profile?.avatarId ?? "default"}
                     equippedCosmetics={equippedCosmeticSlugs}
                     size={80}
@@ -658,16 +675,39 @@ export default function ProfileTab() {
           )}
 
           <div className="mt-4 rounded-3xl border border-black/10 bg-white/70 overflow-hidden">
-            <a href="/account" className="flex items-center justify-between px-5 py-4 hover:bg-black/[0.03]">
+            {/*
+              The market dashboard has no tab of its own — this is the only
+              route into it from inside the app.
+            */}
+            <Link
+              href="/market"
+              className="flex items-center justify-between px-5 py-4 hover:bg-black/[0.03] border-b border-black/10"
+            >
+              <div className="flex items-center gap-3">
+                <BarChart3 className="h-5 w-5 text-black/60" />
+                <div>
+                  <div className="text-sm font-semibold text-black">Market data</div>
+                  <div className="text-xs text-black/60">
+                    Price trends, movers and store comparisons
+                  </div>
+                </div>
+              </div>
+              <ChevronRight className="h-5 w-5 text-black/40" />
+            </Link>
+
+            <Link
+              href="/account"
+              className="flex items-center justify-between px-5 py-4 hover:bg-black/[0.03]"
+            >
               <div className="flex items-center gap-3">
                 <Shield className="h-5 w-5 text-black/60" />
                 <div>
                   <div className="text-sm font-semibold text-black">Account & Security</div>
-                  <div className="text-xs text-black/55">Email, phone, sign-in methods</div>
+                  <div className="text-xs text-black/60">Email, phone, sign-in methods</div>
                 </div>
               </div>
               <ChevronRight className="h-5 w-5 text-black/40" />
-            </a>
+            </Link>
 
             <button
               type="button"

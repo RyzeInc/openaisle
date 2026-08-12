@@ -2,6 +2,16 @@ import { clerkMiddleware } from "@clerk/nextjs/server";
 import { NextResponse } from "next/server";
 import type { NextRequest } from "next/server";
 
+/**
+ * ⚠️ TEMPORARY — ADMIN GATE DISABLED
+ *
+ * While this is `false`, `/admin` and `/api/admin` are reachable without
+ * signing in. Flip to `true` to restore the check below.
+ *
+ * See convex/lib/auth.ts for the full re-enable checklist (three constants).
+ */
+const ADMIN_GATE_ENABLED = false;
+
 export default clerkMiddleware(async (auth, req: NextRequest) => {
   const url = req.nextUrl.clone();
   const host = req.headers.get("host") ?? "";
@@ -26,6 +36,25 @@ export default clerkMiddleware(async (auth, req: NextRequest) => {
       url.pathname = "/scan";
       return NextResponse.rewrite(url);
     }
+  }
+
+  /**
+   * The admin dashboard and its API are not host-scoped, so the PWA branch
+   * above never covered them. Require a signed-in user here on every host;
+   * whether that user is actually an admin is decided by lib/adminAuth.ts
+   * (API routes) and convex/lib/auth.ts `requireAdmin` (data layer), which
+   * are the checks that matter. This one just keeps anonymous traffic out.
+   *
+   * ⚠️ TEMPORARY — disabled via ADMIN_GATE_ENABLED below. Re-enable together
+   * with the matching constants in convex/lib/auth.ts and lib/adminAuth.ts.
+   */
+  const isAdminSurface =
+    url.pathname === "/admin" ||
+    url.pathname.startsWith("/admin/") ||
+    url.pathname.startsWith("/api/admin");
+
+  if (ADMIN_GATE_ENABLED && isAdminSurface) {
+    await auth.protect();
   }
 
   return NextResponse.next();

@@ -7,7 +7,7 @@ import { api } from "@/convex/_generated/api";
 import type { Id } from "@/convex/_generated/dataModel";
 import { useOwnerKey } from "@/lib/useOwnerKey";
 import { useRouter } from "next/navigation";
-import { Check } from "lucide-react";
+import { Check, X } from "lucide-react";
 import { cn } from "@/lib/utils";
 
 // New UI components
@@ -16,7 +16,7 @@ import { CatalogSearchResultRow, CatalogSearchResultList, type CatalogSearchItem
 import { QuickFilters, type FilterChip } from "./QuickFilters";
 import { SkeletonSearchRow } from "@/components/ui/skeleton";
 import { useToast } from "@/components/ui/toast";
-import { ErrorBoundary } from "@/components/ui/error";
+import { ErrorBoundary, InlineError } from "@/components/ui/error";
 import { VoiceInputOverlay } from "@/components/ui/voice-input";
 import { FilterDrawer, FilterTrigger, FilterSection, CheckboxFilter } from "@/components/ui/filter-drawer";
 import { EmptySearchIllustration, SearchPromptIllustration } from "@/components/ui/illustrations";
@@ -178,6 +178,10 @@ function SearchContent() {
   const searchProductsAction = useAction(api.offApi.searchProducts);
   const [offResults, setOffResults] = useState<OFFSearchProduct[]>([]);
   const [offSearching, setOffSearching] = useState(false);
+  /** Scoped to the discovery lookup so a network blip doesn't blank the tab. */
+  const [offError, setOffError] = useState<string | null>(null);
+  /** Bumped by the retry button to re-run the lookup for the same query. */
+  const [offRetry, setOffRetry] = useState(0);
   const offSearchIdRef = useRef(0); // Track search ID to avoid race conditions
 
   // Debounce search query
@@ -224,7 +228,10 @@ function SearchContent() {
     
     // Track this search to avoid race conditions
     const searchId = ++offSearchIdRef.current;
-    queueMicrotask(() => setOffSearching(true));
+    queueMicrotask(() => {
+      setOffSearching(true);
+      setOffError(null);
+    });
     
     // Use Convex action - runs on Convex servers, not local machine
     searchProductsAction({ query: debouncedQuery, pageSize: 20 })
@@ -243,13 +250,14 @@ function SearchContent() {
         if (searchId !== offSearchIdRef.current) return;
         console.error('[SearchTab] OFF search error:', err);
         setOffResults([]);
+        setOffError("Couldn't reach the product database.");
       })
       .finally(() => {
         if (searchId === offSearchIdRef.current) {
           setOffSearching(false);
         }
       });
-  }, [debouncedQuery, rawResults, searchProductsAction]);
+  }, [debouncedQuery, rawResults, searchProductsAction, offRetry]);
 
   // Separate effect to handle clearing OFF results when local results exist
   useEffect(() => {
@@ -456,19 +464,22 @@ function SearchContent() {
                       : "Start typing to search"}
             </p>
 
-            {/* Brand filter dropdown (when brands available) */}
-            {brands.length > 0 && (
-              <select
-                value={brand ?? ""}
-                onChange={(e) => setBrand(e.target.value || undefined)}
-                className="text-xs border border-zinc-200 rounded-lg px-2 py-1 bg-white"
-                aria-label="Filter by brand"
+            {/*
+              Active-filter chip, not a second brand picker. An inline <select>
+              used to live here writing straight to `brand`, which left the
+              filter drawer's checkboxes showing something different from what
+              was actually applied. The drawer is now the only way to set it.
+            */}
+            {brand && (
+              <button
+                type="button"
+                onClick={handleFilterReset}
+                className="flex items-center gap-1 rounded-lg border border-emerald-200 bg-emerald-50 px-2 py-1 text-xs font-medium text-emerald-700 hover:bg-emerald-100 transition-colors"
               >
-                <option value="">All brands</option>
-                {brands.map((b) => (
-                  <option key={b} value={b}>{b}</option>
-                ))}
-              </select>
+                {brand}
+                <X className="size-3" aria-hidden />
+                <span className="sr-only">Clear brand filter</span>
+              </button>
             )}
           </div>
 
@@ -549,8 +560,17 @@ function SearchContent() {
             </div>
           )}
 
+          {/* Discovery lookup failed — scoped, retryable, keeps the tab usable */}
+          {offError && !offSearching && !hasResults && hasQuery && (
+            <InlineError
+              className="mb-3"
+              message={offError}
+              onRetry={() => setOffRetry((n) => n + 1)}
+            />
+          )}
+
           {/* Empty State - no local AND no OFF results */}
-          {!isLoading && !hasResults && hasQuery && !showOffResults && (
+          {!isLoading && !hasResults && hasQuery && !showOffResults && !offError && (
             <div className="text-center py-12">
               <div className="flex justify-center mb-4">
                 <EmptySearchIllustration />
@@ -571,6 +591,7 @@ function SearchContent() {
                   item={item}
                   basketQuantity={getQuantity(item._id, item.upc)}
                   onQuantityChange={handleQuantityChange}
+                  onTap={(tapped) => router.push(`/product/${tapped._id}`)}
                 />
               ))}
             </CatalogSearchResultList>

@@ -2,6 +2,7 @@
 
 import * as React from "react";
 import { cn } from "@/lib/utils";
+import { calculateDistance } from "@/lib/geo";
 import dynamic from "next/dynamic";
 import {
   Search,
@@ -47,25 +48,6 @@ type SheetState = "collapsed" | "partial" | "expanded";
 // ============================================
 // UTILS
 // ============================================
-
-function calculateDistance(
-  lat1: number,
-  lon1: number,
-  lat2: number,
-  lon2: number
-): number {
-  const R = 3959;
-  const dLat = ((lat2 - lat1) * Math.PI) / 180;
-  const dLon = ((lon2 - lon1) * Math.PI) / 180;
-  const a =
-    Math.sin(dLat / 2) * Math.sin(dLat / 2) +
-    Math.cos((lat1 * Math.PI) / 180) *
-      Math.cos((lat2 * Math.PI) / 180) *
-      Math.sin(dLon / 2) *
-      Math.sin(dLon / 2);
-  const c = 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
-  return R * c;
-}
 
 function formatDistance(miles: number): string {
   if (miles < 0.1) return "< 0.1 mi";
@@ -293,19 +275,31 @@ export function StoreMapSelect({
   const [selectedPinId, setSelectedPinId] = React.useState<string | null>(null);
 
   const [userLocation, setUserLocation] = React.useState<UserLocation | null>(null);
-  const [locationError, setLocationError] = React.useState<string | null>(null);
   const [isLocating, setIsLocating] = React.useState(true);
+  /**
+   * Distinguished because the fix differs: a denial needs a settings change and
+   * retrying is pointless, while a timeout or position error is worth retrying.
+   */
+  const [locationError, setLocationError] = React.useState<
+    null | { kind: "denied" | "retryable" | "unsupported"; message: string }
+  >(null);
 
   const [mapCenter, setMapCenter] = React.useState<[number, number]>([30.4383, -84.2807]);
   const [mapZoom, setMapZoom] = React.useState(14);
 
   // Get user location
-  React.useEffect(() => {
+  const requestLocation = React.useCallback(() => {
     if (!navigator.geolocation) {
-      setLocationError("Geolocation not supported");
+      setLocationError({
+        kind: "unsupported",
+        message: "This browser can't share your location.",
+      });
       setIsLocating(false);
       return;
     }
+
+    setIsLocating(true);
+    setLocationError(null);
 
     navigator.geolocation.getCurrentPosition(
       (position) => {
@@ -315,16 +309,34 @@ export function StoreMapSelect({
         };
         setUserLocation(loc);
         setMapCenter([loc.lat, loc.lng]);
+        setLocationError(null);
         setIsLocating(false);
       },
       (error) => {
-        console.warn("Geolocation error:", error.message);
-        setLocationError(error.message);
+        setLocationError(
+          error.code === error.PERMISSION_DENIED
+            ? {
+                kind: "denied",
+                message:
+                  "Location is turned off for OpenAisle. Enable it in your browser settings to sort stores by distance.",
+              }
+            : {
+                kind: "retryable",
+                message:
+                  error.code === error.TIMEOUT
+                    ? "Finding your location took too long."
+                    : "Couldn't determine your location.",
+              }
+        );
         setIsLocating(false);
       },
       { enableHighAccuracy: true, timeout: 10000, maximumAge: 60000 }
     );
   }, []);
+
+  React.useEffect(() => {
+    requestLocation();
+  }, [requestLocation]);
 
   // Filter and sort stores
   const sortedStores = React.useMemo(() => {
@@ -543,10 +555,25 @@ export function StoreMapSelect({
         )}
 
         {locationError && !isLocating && (
-          <div className="absolute top-24 inset-x-4 z-[1000] p-3 bg-amber-50 border border-amber-200 rounded-xl">
-            <p className="text-xs text-amber-700 text-center">
-              Location unavailable • Showing all stores
+          <div
+            role="status"
+            className="absolute top-24 inset-x-4 z-[1000] p-3 bg-amber-50 border border-amber-200 rounded-xl"
+          >
+            <p className="text-xs text-amber-800 text-center">
+              {locationError.message}
             </p>
+            <p className="mt-0.5 text-[11px] text-amber-700 text-center">
+              Showing all stores instead.
+            </p>
+            {locationError.kind === "retryable" && (
+              <button
+                type="button"
+                onClick={requestLocation}
+                className="mx-auto mt-2 block rounded-lg bg-amber-200/70 px-3 py-1.5 text-xs font-medium text-amber-900 hover:bg-amber-200 transition-colors"
+              >
+                Try again
+              </button>
+            )}
           </div>
         )}
       </div>

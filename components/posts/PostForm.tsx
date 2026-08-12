@@ -4,6 +4,8 @@ import { useState } from "react";
 import { useMutation } from "convex/react";
 import { api } from "@/convex/_generated/api";
 import { useRouter } from "next/navigation";
+import { useToast } from "@/components/ui/toast";
+import { Loader2 } from "lucide-react";
 
 export default function PostForm({
   onPosted,
@@ -13,17 +15,23 @@ export default function PostForm({
   autoRedirect?: boolean;
 } = {}) {
   const [content, setContent] = useState("");
+  const [isPosting, setIsPosting] = useState(false);
   const createPost = useMutation(api.posts.createPost);
   const router = useRouter();
+  const { addToast } = useToast();
 
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
     const trimmed = content.trim();
-    if (!trimmed) return;
+    if (!trimmed || isPosting) return;
 
+    setIsPosting(true);
     try {
       await createPost({ content: trimmed });
       setContent("");
+
+      // Say it worked — the feed updating on its own is easy to miss.
+      addToast({ type: "success", title: "Posted" });
 
       onPosted?.();
 
@@ -34,25 +42,37 @@ export default function PostForm({
       router.refresh();
     } catch (err) {
       console.error(err);
-      alert((err as Error).message);
+      addToast({
+        type: "error",
+        title: "Couldn't post",
+        message: err instanceof Error ? err.message : "Please try again.",
+      });
+    } finally {
+      setIsPosting(false);
     }
   }
 
   return (
     <form onSubmit={handleSubmit} className="mb-4 space-y-2">
+      <label htmlFor="post-content" className="sr-only">
+        Post content
+      </label>
       <textarea
+        id="post-content"
         value={content}
         onChange={(e) => setContent(e.target.value)}
         placeholder="Share what's happening…"
-        className="w-full p-2 border rounded-md focus:outline-none focus:ring focus:border-blue-400 min-h-[80px]"
+        disabled={isPosting}
+        className="w-full p-2 border rounded-md focus:outline-none focus:ring focus:border-blue-400 min-h-[80px] disabled:opacity-60"
       />
       <div className="flex justify-end">
         <button
           type="submit"
-          className="px-4 py-2 text-sm font-semibold text-white bg-blue-600 rounded-md disabled:opacity-50"
-          disabled={!content.trim()}
+          className="inline-flex items-center gap-2 px-4 py-2 text-sm font-semibold text-white bg-blue-600 rounded-md disabled:opacity-50"
+          disabled={!content.trim() || isPosting}
         >
-          Post
+          {isPosting && <Loader2 className="size-4 animate-spin" />}
+          {isPosting ? "Posting…" : "Post"}
         </button>
       </div>
     </form>

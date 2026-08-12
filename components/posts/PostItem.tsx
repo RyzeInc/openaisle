@@ -6,6 +6,7 @@ import { useMutation } from "convex/react";
 import { api } from "@/convex/_generated/api";
 import type { Id } from "@/convex/_generated/dataModel";
 import PostComments from "@/components/posts/PostComments";
+import { useToast } from "@/components/ui/toast";
 
 interface PostProps {
   post: {
@@ -53,13 +54,18 @@ function tagColor(tag: string): string {
 export default function PostItem({ post }: PostProps) {
   const toggleLike = useMutation(api.posts.likePost);
   const [showComments, setShowComments] = useState(false);
+  const { addToast } = useToast();
 
   async function handleLike() {
     try {
       await toggleLike({ postId: post._id });
     } catch (err) {
       console.error(err);
-      alert((err as Error).message);
+      addToast({
+        type: "error",
+        title: "Couldn't update like",
+        message: err instanceof Error ? err.message : "Please try again.",
+      });
     }
   }
 
@@ -74,9 +80,6 @@ export default function PostItem({ post }: PostProps) {
           <span className="text-sm font-semibold text-gray-900">{displayName}</span>
           <span className="text-xs text-gray-500">{relativeTime}</span>
         </div>
-        <button type="button" className="text-gray-400 hover:text-gray-600 px-2 py-1" aria-label="Post options">
-          •••
-        </button>
       </header>
 
       {post.mediaUrl && (

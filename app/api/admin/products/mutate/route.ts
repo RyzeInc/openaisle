@@ -1,12 +1,15 @@
-import { ConvexHttpClient } from "convex/browser";
 import { api } from "@/convex/_generated/api";
 import { Id } from "@/convex/_generated/dataModel";
+import { requireAdminRequest } from "@/lib/adminAuth";
 
 export const dynamic = "force-dynamic";
 
-const convex = new ConvexHttpClient(process.env.ADMIN_CONVEX_URL || process.env.NEXT_PUBLIC_CONVEX_URL!);
 
 export async function POST(request: Request) {
+  const gate = await requireAdminRequest();
+  if (!gate.ok) return gate.response;
+  const { convex } = gate;
+
   try {
     const body = await request.json();
     const { action, productId, productIds, name, imageUrl } = body;

@@ -1,13 +1,16 @@
 import { NextRequest, NextResponse } from "next/server";
-import { ConvexHttpClient } from "convex/browser";
 import { api } from "@/convex/_generated/api";
+import { requireAdminRequest } from "@/lib/adminAuth";
 
-const convex = new ConvexHttpClient(process.env.ADMIN_CONVEX_URL || process.env.NEXT_PUBLIC_CONVEX_URL!);
 
 /**
  * GET /api/admin/stores - List all store locations
  */
 export async function GET() {
+  const gate = await requireAdminRequest();
+  if (!gate.ok) return gate.response;
+  const { convex } = gate;
+
   try {
     const locations = await convex.query(api.stores.listStoreLocations);
     const allStores = await convex.query(api.stores.listStores);
@@ -38,6 +41,10 @@ export async function GET() {
  * 2. Manual location entry with type: "manual"
  */
 export async function POST(request: NextRequest) {
+  const gate = await requireAdminRequest();
+  if (!gate.ok) return gate.response;
+  const { convex } = gate;
+
   try {
     const body = await request.json();
     console.log("POST /api/admin/stores - body type:", body.type);
@@ -123,6 +130,10 @@ export async function POST(request: NextRequest) {
  * PATCH /api/admin/stores - Update a store location
  */
 export async function PATCH(request: NextRequest) {
+  const gate = await requireAdminRequest();
+  if (!gate.ok) return gate.response;
+  const { convex } = gate;
+
   try {
     const body = await request.json();
     const { storeId, storeIds, name, address, lat, lng, hidden } = body;
@@ -171,6 +182,10 @@ export async function PATCH(request: NextRequest) {
  * - all: Delete all locations (use with caution)
  */
 export async function DELETE(request: NextRequest) {
+  const gate = await requireAdminRequest();
+  if (!gate.ok) return gate.response;
+  const { convex } = gate;
+
   try {
     const { searchParams } = new URL(request.url);
     const storeId = searchParams.get("id");

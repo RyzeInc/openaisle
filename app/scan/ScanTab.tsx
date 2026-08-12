@@ -24,6 +24,7 @@ import {
   type PriceData,
   type StoreInfo,
 } from "@/components/scan/UpdatePriceSheet";
+import { ProductPickerSheet } from "@/components/scan/ProductPickerSheet";
 
 import {
   inferPriceBasis,
@@ -56,6 +57,7 @@ import {
   type ReceiptItem,
   type ProcessingStep,
   type ProductSearchResult,
+
 } from "@/lib/receipt";
 
 // New utilities
@@ -136,6 +138,7 @@ type ScanEvent =
   | { type: "PRODUCT_FOUND"; product: LookedUpProduct }
   | { type: "PRODUCT_NOT_FOUND"; error?: string }
   | { type: "MANUAL_PRODUCT_SUBMITTED"; product: LookedUpProduct }
+  | { type: "PRODUCT_REPLACED"; product: LookedUpProduct }
   | { type: "PRICE_LOCKED"; rawText: string; inferred: InferredPriceData }
   | { type: "RESET" }
   | { type: "BACK" }
@@ -202,6 +205,14 @@ function scanReducer(state: ScanState, event: ScanEvent): ScanState {
     case "MANUAL_PRODUCT_SUBMITTED":
       if (state.phase !== "productNotFound") return state;
       return { ...state, phase: "scanningPrice", product: event.product };
+
+    /**
+     * Corrects a wrong match from the confirm sheet without discarding the
+     * price the user already scanned — they stay on the confirm step.
+     */
+    case "PRODUCT_REPLACED":
+      if (state.phase !== "confirm" && state.phase !== "scanningPrice") return state;
+      return { ...state, product: event.product };
 
     case "PRICE_LOCKED":
       if (state.phase !== "scanningPrice") return state;
@@ -298,6 +309,7 @@ export default function ScanTab() {
   const convexClient = useConvex();
   const ensureSeeded = useMutation(api.stores.ensureSeeded);
   const confirmShelfScan = useMutation(api.scans.confirmShelfScan);
+  const generateUploadUrl = useMutation(api.products.generateUploadUrl);
   const confirmReceiptScan = useMutation(api.scans.confirmReceiptScan);
   const addReceiptTrainingData = useMutation(api.trainingQueries.addReceiptTrainingData);
   const recordReceiptLines = useMutation(api.receiptTraining.recordLines);
@@ -336,6 +348,8 @@ export default function ScanTab() {
   // Price editing state (for UpdatePriceSheet callbacks)
   const [editedPriceCents, setEditedPriceCents] = useState<number | null>(null);
   const [editedPriceBasis, setEditedPriceBasis] = useState<PriceBasis | null>(null);
+  const [showProductPicker, setShowProductPicker] = useState(false);
+  const [evidencePhoto, setEvidencePhoto] = useState<File | null>(null);
 
   // Keep selected store synced when local store changes
   useEffect(() => {
@@ -345,6 +359,7 @@ export default function ScanTab() {
   useEffect(() => {
     ensureSeeded?.({}).catch(() => {});
   }, [ensureSeeded]);
+
 
   // Try to lock screen orientation to portrait while the Scan tab is active.
   useEffect(() => {
@@ -391,6 +406,10 @@ export default function ScanTab() {
 
   const [cameraError, setCameraError] = useState<string | null>(null);
   const [liveBarcode, setLiveBarcode] = useState<string | null>(null);
+  /** Why the code in view isn't usable — shown instead of a bare "(invalid)". */
+  const [barcodeHint, setBarcodeHint] = useState<string | null>(null);
+  /** Set when scanning has run a while with nothing locked, so we can offer a way out. */
+  const [scanSeemsStuck, setScanSeemsStuck] = useState(false);
 
   // OCR debug display - shows raw text from model/LLM
   const [ocrDebugText, setOcrDebugText] = useState<string | null>(null);
@@ -431,6 +450,17 @@ export default function ScanTab() {
       resetProductLookup();
     }
   }, [state.phase, resetProductLookup]);
+
+  /**
+   * A camera that never locks a barcode is indistinguishable from a frozen one.
+   * After a while with nothing locked, say so and point at manual entry.
+   */
+  useEffect(() => {
+    setScanSeemsStuck(false);
+    if (state.phase !== "scanningBarcode") return;
+    const timer = window.setTimeout(() => setScanSeemsStuck(true), 12_000);
+    return () => window.clearTimeout(timer);
+  }, [state.phase]);
 
   // Product lookup effect - triggers when barcode is locked
   useEffect(() => {
@@ -474,8 +504,14 @@ export default function ScanTab() {
     // Validate barcode format and check digit
     const validation = validateBarcode(value);
     if (!validation.isValid) {
-      // Still show the live barcode for feedback, but don't lock
-      setLiveBarcode(`${value} (invalid)`);
+      // Show what we read plus why it was rejected, so the shopper knows
+      // whether to re-aim or to type the number in by hand.
+      setLiveBarcode(value);
+      setBarcodeHint(
+        validation.error === "Empty barcode"
+          ? "Couldn't read the digits — move a little closer."
+          : "That code didn't check out. Re-scan, or enter the number by hand."
+      );
       return;
     }
 
@@ -483,6 +519,8 @@ export default function ScanTab() {
     const normalized = normalizeBarcode(value);
 
     setLiveBarcode(value);
+    setBarcodeHint(null);
+    setScanSeemsStuck(false);
 
     setBarcodePing(true);
     window.setTimeout(() => setBarcodePing(false), 150);
@@ -1201,6 +1239,37 @@ export default function ScanTab() {
     setEditedPriceCents(null);
     setEditedPriceBasis(null);
     setIsStoreBrand(false);
+    setEvidencePhoto(null);
+    setShowProductPicker(false);
+  };
+
+  /**
+   * Push the attached shelf-tag photo into Convex storage.
+   *
+   * A failed upload must not cost the shopper their price, so this degrades to
+   * saving without evidence rather than aborting the save.
+   */
+  const uploadEvidencePhoto = async (): Promise<Id<"_storage"> | undefined> => {
+    if (!evidencePhoto) return undefined;
+    try {
+      const uploadUrl = await generateUploadUrl();
+      const res = await fetch(uploadUrl, {
+        method: "POST",
+        headers: { "Content-Type": evidencePhoto.type },
+        body: evidencePhoto,
+      });
+      if (!res.ok) throw new Error(`Upload failed (${res.status})`);
+      const { storageId } = await res.json();
+      return storageId as Id<"_storage">;
+    } catch (err) {
+      console.error("[ScanTab] Evidence photo upload failed:", err);
+      addToast({
+        type: "warning",
+        title: "Photo didn't upload",
+        message: "Your price was still saved.",
+      });
+      return undefined;
+    }
   };
 
   const backToBarcode = () => {
@@ -1649,10 +1718,15 @@ export default function ScanTab() {
     try {
       setCurrent(selectedStoreId!);
 
+      // Upload evidence photo first when one is attached — it's the only part
+      // of the save that needs a round-trip before the mutation can reference it.
+      const evidenceStorageId = await uploadEvidencePhoto();
+
       // OPTIMIZATION: Fire Convex mutation without awaiting
       // This saves ~300-500ms by not blocking on network latency
       confirmShelfScan({
         ownerKey,
+        evidenceStorageId,
         upc: state.normalizedBarcode || state.barcode!,
         storeId: selectedStoreId as Id<"stores">,
         priceCents: priceData.priceCents,
@@ -1726,9 +1800,12 @@ export default function ScanTab() {
     try {
       setCurrent(selectedStoreId!);
 
+      const evidenceStorageId = await uploadEvidencePhoto();
+
       // OPTIMIZATION: Fire Convex mutation without awaiting
       confirmShelfScan({
         ownerKey,
+        evidenceStorageId,
         upc: state.normalizedBarcode || state.barcode!,
         storeId: selectedStoreId as Id<"stores">,
         priceCents: priceData.priceCents,
@@ -1904,7 +1981,7 @@ export default function ScanTab() {
                   setManualBarcodeInput("");
                   setManualBarcodeError(null);
                 }}
-                className="p-1.5 rounded-lg hover:bg-white/10 transition-colors"
+                className="-mr-2 flex size-11 items-center justify-center rounded-lg hover:bg-white/10 transition-colors"
                 aria-label="Close"
               >
                 <X className="size-5 text-white/70" />
@@ -2151,6 +2228,14 @@ export default function ScanTab() {
               {state.phase === "scanningBarcode" && liveBarcode && (
                 <div className="px-3 py-1.5 rounded-lg bg-black/70 backdrop-blur-sm text-xs font-mono">
                   {liveBarcode}
+                </div>
+              )}
+              {state.phase === "scanningBarcode" && barcodeHint && (
+                <div
+                  role="status"
+                  className="px-3 py-1.5 rounded-lg bg-amber-500/90 text-[11px] font-medium text-amber-950 max-w-[220px]"
+                >
+                  {barcodeHint}
                 </div>
               )}
 
@@ -2442,16 +2527,73 @@ export default function ScanTab() {
         basisReason={state.inferredPrice?.inferenceReason}
         onSavePrice={handleSavePrice}
         onSaveAndAddToBasket={handleSaveAndAddToBasket}
-        onChangeProduct={() => {
-          // TODO: Open product search modal
-          addToast({ type: "info", title: "Coming soon", message: "Product search will be available soon" });
-        }}
+        onChangeProduct={() => setShowProductPicker(true)}
         onChangeStore={(storeId) => setSelectedStoreId(storeId)}
         onChangePriceBasis={(basis) => setEditedPriceBasis(basis)}
         onEditPrice={(cents) => setEditedPriceCents(cents)}
         onToggleStoreBrand={(val) => setIsStoreBrand(val)}
+        onAddPhoto={(file) => {
+          setEvidencePhoto(file);
+          addToast({
+            type: "success",
+            title: "Photo attached",
+            message: "It'll be saved with this price.",
+          });
+        }}
+        attachedPhotoName={evidencePhoto?.name}
         isSaving={isSaving}
       />
+
+      {/* Correct a wrong product match without losing the scanned price */}
+      <ProductPickerSheet
+        isOpen={showProductPicker}
+        onClose={() => setShowProductPicker(false)}
+        initialQuery={state.product?.name ?? ""}
+        onSelect={(result) => {
+          dispatch({
+            type: "PRODUCT_REPLACED",
+            product: {
+              id: result.upc,
+              upc: result.upc,
+              name: result.name,
+              brand: result.brand,
+              sizeText: result.sizeText,
+              imageUrl: result.imageUrl,
+              categories: result.categories,
+              source: "openfoodfacts",
+            },
+          });
+          setShowProductPicker(false);
+          addToast({
+            type: "success",
+            title: "Product updated",
+            message: result.name,
+          });
+        }}
+      />
+
+      {/* Nothing locking on — reassure that the camera is alive, offer a way out */}
+          {state.phase === "scanningBarcode" && scanSeemsStuck && !cameraError && (
+            <div className="absolute inset-x-0 top-40 px-4">
+              <div
+                role="status"
+                className="mx-auto max-w-sm rounded-2xl bg-black/75 backdrop-blur-sm px-4 py-3 text-sm text-white"
+              >
+                <p className="font-medium">Still looking for a barcode…</p>
+                <p className="mt-1 text-white/70">
+                  Try holding steadier, or moving closer so the code fills more of
+                  the frame.
+                </p>
+                <button
+                  type="button"
+                  onClick={() => setShowManualBarcodeEntry(true)}
+                  className="mt-3 w-full rounded-xl bg-white/15 px-3 py-2.5 text-sm font-medium hover:bg-white/25 transition-colors"
+                >
+                  Enter the barcode by hand
+                </button>
+              </div>
+            </div>
+          )}
 
       {/* Camera error with troubleshooting steps */}
           {cameraError && (

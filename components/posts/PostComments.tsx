@@ -4,6 +4,7 @@ import { useState } from "react";
 import { useQuery, useMutation } from "convex/react";
 import { api } from "@/convex/_generated/api";
 import type { Id } from "@/convex/_generated/dataModel";
+import { useToast } from "@/components/ui/toast";
 
 interface PostCommentsProps {
   postId: Id<"posts">;
@@ -38,6 +39,7 @@ export default function PostComments({ postId }: PostCommentsProps) {
   const [text, setText] = useState("");
   const comments = useQuery(api.posts.getComments, { postId }) as Comment[] ?? [];
   const createComment = useMutation(api.posts.createComment);
+  const { addToast } = useToast();
 
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
@@ -46,9 +48,14 @@ export default function PostComments({ postId }: PostCommentsProps) {
     try {
       await createComment({ postId, content: text.trim() });
       setText("");
+      addToast({ type: "success", title: "Comment added" });
     } catch (err) {
       console.error(err);
-      alert((err as Error).message);
+      addToast({
+        type: "error",
+        title: "Couldn't add comment",
+        message: err instanceof Error ? err.message : "Please try again.",
+      });
     }
   }
 

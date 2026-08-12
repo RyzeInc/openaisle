@@ -16,6 +16,7 @@
 
 import { query } from "./_generated/server";
 import { v } from "convex/values";
+import { requireAdmin } from "./lib/auth";
 
 /** How many gold labels we want before a first fine-tune is worthwhile. */
 export const SHELF_TAG_TRAINING_TARGET = 1500;
@@ -36,6 +37,7 @@ export const exportShelfTagDataset = query({
     labelsOnly: v.optional(v.boolean()),
   },
   handler: async (ctx, { limit, goldOnly, includeUsed, labelsOnly }) => {
+    await requireAdmin(ctx);
     const max = Math.min(limit ?? 500, 2000);
 
     const rows = includeUsed
@@ -109,6 +111,7 @@ export const exportShelfTagDataset = query({
 export const corpusStats = query({
   args: {},
   handler: async (ctx) => {
+    await requireAdmin(ctx);
     const rows = await ctx.db.query("trainingScans").withIndex("by_timestamp").order("desc").take(5000);
 
     const shelf = rows.filter((r) => r.imageCategory !== "receipt");

@@ -50,6 +50,8 @@ import {
   EyeOff,
   Menu,
 } from "lucide-react";
+import { useQuery } from "convex/react";
+import { api } from "@/convex/_generated/api";
 import { MassUpdateTab } from "@/components/admin/MassUpdateTab";
 import { AddLocationForm } from "@/components/admin/AddLocationForm";
 
@@ -188,7 +190,56 @@ function GradientOrb({ className }: { className?: string }) {
   );
 }
 
+/**
+ * Route gate for the dashboard.
+ *
+ * This is a convenience layer, not the security boundary — the API routes
+ * (lib/adminAuth.ts) and the Convex functions (convex/lib/auth.ts) each refuse
+ * non-admins on their own. Its job is to avoid rendering a dashboard whose
+ * every request would come back empty.
+ */
 export default function AdminPage() {
+  const isAdmin = useQuery(api.users.amIAdmin, {});
+
+  if (isAdmin === undefined) {
+    return (
+      <div className="min-h-screen bg-[#0a0a0f] flex items-center justify-center">
+        <div className="flex items-center gap-3 text-white/60">
+          <RefreshCw className="w-5 h-5 animate-spin" />
+          <span className="text-sm">Checking access…</span>
+        </div>
+      </div>
+    );
+  }
+
+  if (!isAdmin) {
+    return (
+      <div className="min-h-screen bg-[#0a0a0f] flex items-center justify-center px-6">
+        <div className="max-w-sm text-center">
+          <div className="w-14 h-14 rounded-full bg-white/5 border border-white/10 flex items-center justify-center mx-auto mb-5">
+            <AlertCircle className="w-6 h-6 text-white/40" />
+          </div>
+          <h1 className="text-lg font-semibold text-white mb-2">
+            This page isn&apos;t available
+          </h1>
+          <p className="text-sm text-white/50 mb-6">
+            Your account doesn&apos;t have access to the admin dashboard.
+          </p>
+          <a
+            href="/scan"
+            className="inline-flex items-center justify-center px-4 py-2 rounded-lg bg-white/10 hover:bg-white/15 border border-white/10 text-sm text-white transition-colors"
+          >
+            Back to OpenAisle
+          </a>
+        </div>
+      </div>
+    );
+  }
+
+  return <AdminDashboard />;
+}
+
+function AdminDashboard() {
   const [stats, setStats] = useState<FullStats | null>(null);
   const [imageStats, setImageStats] = useState<ImageStats | null>(null);
   const [priceScans, setPriceScans] = useState<PriceScan[]>([]);

@@ -1,5 +1,6 @@
 import { mutation, query } from "./_generated/server";
 import { v } from "convex/values";
+import { requireAdmin } from "./lib/auth";
 
 // ============ OVERPASS IMPORT TYPES ============
 
@@ -125,6 +126,7 @@ export const importOverpassLocations = mutation({
     defaultStoreName: v.optional(v.string()),
   },
   handler: async (ctx, { elements, defaultStoreName }) => {
+    await requireAdmin(ctx);
     const now = Date.now();
     const results = {
       imported: 0,
@@ -239,6 +241,7 @@ export const addManualLocation = mutation({
     lng: v.number(),
   },
   handler: async (ctx, { chainName, storeName, address, city, state, zipCode, lat, lng }) => {
+    await requireAdmin(ctx);
     const now = Date.now();
 
     try {
@@ -356,6 +359,7 @@ export const listVisibleStoreLocations = query({
 export const deleteStoreLocation = mutation({
   args: { storeId: v.id("stores") },
   handler: async (ctx, { storeId }) => {
+    await requireAdmin(ctx);
     const store = await ctx.db.get(storeId);
     if (!store) throw new Error("Store not found");
     if (store.kind !== "location") throw new Error("Can only delete location stores");
@@ -376,6 +380,7 @@ export const updateStoreLocation = mutation({
     hidden: v.optional(v.boolean()),
   },
   handler: async (ctx, { storeId, name, address, lat, lng, hidden }) => {
+    await requireAdmin(ctx);
     const store = await ctx.db.get(storeId);
     if (!store) throw new Error("Store not found");
     if (store.kind !== "location") throw new Error("Can only update location stores");
@@ -414,6 +419,7 @@ export const bulkSetStoresHidden = mutation({
     hidden: v.boolean(),
   },
   handler: async (ctx, { storeIds, hidden }) => {
+    await requireAdmin(ctx);
     let updated = 0;
     for (const storeId of storeIds) {
       const store = await ctx.db.get(storeId);
@@ -430,6 +436,7 @@ export const bulkSetStoresHidden = mutation({
 export const deleteAllStoreLocations = mutation({
   args: {},
   handler: async (ctx) => {
+    await requireAdmin(ctx);
     const stores = await ctx.db.query("stores")
       .withIndex("by_kind", (q) => q.eq("kind", "location"))
       .collect();

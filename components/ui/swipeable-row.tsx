@@ -8,19 +8,25 @@ interface SwipeableRowProps {
   children: React.ReactNode;
   onDelete?: () => void;
   deleteThreshold?: number;
+  /** Describes what gets deleted, for the revealed button's accessible name. */
+  deleteLabel?: string;
   className?: string;
 }
 
 /**
  * SwipeableRow - Swipe-to-delete wrapper for list items
- * 
- * Swipe left to reveal delete action, release at threshold to delete
- * Uses touch events for mobile, supports mouse drag as well
+ *
+ * Swipe left to reveal delete action, then either release past the threshold or
+ * tap the revealed button. The revealed control is a real <button> so a partial
+ * swipe is not a dead end — the gesture is an accelerator, never the only way
+ * through. Callers should still offer a non-gesture control of their own for
+ * keyboard users, since the button only exists once a swipe is in progress.
  */
 export function SwipeableRow({
   children,
   onDelete,
   deleteThreshold = 80,
+  deleteLabel = "item",
   className,
 }: SwipeableRowProps) {
   const containerRef = React.useRef<HTMLDivElement>(null);
@@ -120,21 +126,28 @@ export function SwipeableRow({
       ref={containerRef}
       className={cn("relative overflow-hidden", className)}
     >
-      {/* Delete background */}
-      <div 
+      {/* Delete action revealed by the swipe — tappable, not just decorative */}
+      <button
+        type="button"
+        onClick={onDelete}
+        tabIndex={showDelete ? 0 : -1}
+        aria-hidden={!showDelete}
+        aria-label={`Delete ${deleteLabel}`}
         className={cn(
           "absolute inset-y-0 right-0 flex items-center justify-end bg-red-500 transition-opacity",
-          showDelete ? "opacity-100" : "opacity-0"
+          showDelete
+            ? "opacity-100 pointer-events-auto"
+            : "opacity-0 pointer-events-none"
         )}
         style={{ width: Math.max(Math.abs(translateX), 80) }}
       >
-        <div className="flex items-center gap-2 px-4 text-white">
+        <span className="flex items-center gap-2 px-4 text-white">
           <Trash2 className="size-5" />
           {Math.abs(translateX) >= deleteThreshold && (
             <span className="text-sm font-medium">Release to delete</span>
           )}
-        </div>
-      </div>
+        </span>
+      </button>
 
       {/* Main content */}
       <div

@@ -7,6 +7,7 @@
 
 import { query, mutation } from "./_generated/server";
 import { v } from "convex/values";
+import { requireAdmin } from "./lib/auth";
 
 /**
  * Get comprehensive stats across all tables
@@ -14,6 +15,7 @@ import { v } from "convex/values";
 export const getFullStats = query({
   args: {},
   handler: async (ctx) => {
+    await requireAdmin(ctx);
     // Products
     const allProducts = await ctx.db.query("products").collect();
     const productsWithImages = allProducts.filter(p => p.imageUrl);
@@ -124,6 +126,7 @@ export const getRecentPriceScans = query({
     limit: v.optional(v.number()),
   },
   handler: async (ctx, args) => {
+    await requireAdmin(ctx);
     const limit = args.limit ?? 50;
     
     const observations = await ctx.db
@@ -178,6 +181,7 @@ export const getRecentTrainingScans = query({
     correctionsOnly: v.optional(v.boolean()),
   },
   handler: async (ctx, args) => {
+    await requireAdmin(ctx);
     const limit = args.limit ?? 50;
     
     let scans = await ctx.db
@@ -238,6 +242,7 @@ export const getProductsWithImages = query({
     source: v.optional(v.string()),
   },
   handler: async (ctx, args) => {
+    await requireAdmin(ctx);
     const limit = args.limit ?? 100;
     
     let products = await ctx.db.query("products").collect();
@@ -277,6 +282,7 @@ export const getTrainingScanWithImage = query({
     scanId: v.id("trainingScans"),
   },
   handler: async (ctx, args) => {
+    await requireAdmin(ctx);
     const scan = await ctx.db.get(args.scanId);
     if (!scan) return null;
     
@@ -308,6 +314,7 @@ export const exportAllTrainingData = query({
     includeUsed: v.optional(v.boolean()),
   },
   handler: async (ctx, args) => {
+    await requireAdmin(ctx);
     let scans = await ctx.db.query("trainingScans").collect();
     
     if (!args.includeUsed) {
@@ -340,6 +347,7 @@ export const exportAllTrainingData = query({
 export const getStoreChainSummary = query({
   args: {},
   handler: async (ctx) => {
+    await requireAdmin(ctx);
     const chains = await ctx.db.query("storeChains").collect();
     const stores = await ctx.db.query("stores").collect();
     const storeProducts = await ctx.db.query("storeProducts").collect();
@@ -369,6 +377,7 @@ export const getStoreChainSummary = query({
 export const getImageStats = query({
   args: {},
   handler: async (ctx) => {
+    await requireAdmin(ctx);
     const products = await ctx.db.query("products").collect();
     const trainingScans = await ctx.db.query("trainingScans").collect();
     
@@ -410,6 +419,7 @@ export const getDailyActivity = query({
     days: v.optional(v.number()),
   },
   handler: async (ctx, args) => {
+    await requireAdmin(ctx);
     const days = args.days ?? 30;
     const now = Date.now();
     const startTime = now - (days * 24 * 60 * 60 * 1000);
@@ -460,6 +470,7 @@ export const getDailyActivity = query({
 export const deleteAllPriceScans = mutation({
   args: {},
   handler: async (ctx) => {
+    await requireAdmin(ctx);
     const scans = await ctx.db.query("priceObservations").collect();
     let deleted = 0;
     for (const scan of scans) {
@@ -476,6 +487,7 @@ export const deleteAllPriceScans = mutation({
 export const deleteAllTrainingScans = mutation({
   args: {},
   handler: async (ctx) => {
+    await requireAdmin(ctx);
     const scans = await ctx.db.query("trainingScans").collect();
     let deleted = 0;
     for (const scan of scans) {
@@ -492,6 +504,7 @@ export const deleteAllTrainingScans = mutation({
 export const deleteAllImages = mutation({
   args: {},
   handler: async (ctx) => {
+    await requireAdmin(ctx);
     const products = await ctx.db.query("products").collect();
     let updated = 0;
     for (const product of products) {
@@ -515,6 +528,7 @@ export const deleteAllImages = mutation({
 export const deleteAllProducts = mutation({
   args: {},
   handler: async (ctx) => {
+    await requireAdmin(ctx);
     const products = await ctx.db.query("products").collect();
     let deleted = 0;
     for (const product of products) {
@@ -533,6 +547,7 @@ export const getAllProducts = query({
     limit: v.optional(v.number()),
   },
   handler: async (ctx, args) => {
+    await requireAdmin(ctx);
     const limit = args.limit ?? 100;
     const products = await ctx.db.query("products").collect();
 
@@ -563,6 +578,7 @@ export const updateProductName = mutation({
     name: v.string(),
   },
   handler: async (ctx, args) => {
+    await requireAdmin(ctx);
     await ctx.db.patch(args.productId, {
       name: args.name,
       updatedAt: Date.now(),
@@ -580,6 +596,7 @@ export const updateProductImage = mutation({
     imageUrl: v.string(),
   },
   handler: async (ctx, args) => {
+    await requireAdmin(ctx);
     await ctx.db.patch(args.productId, {
       imageUrl: args.imageUrl,
       updatedAt: Date.now(),
@@ -596,6 +613,7 @@ export const deleteProducts = mutation({
     productIds: v.array(v.id("products")),
   },
   handler: async (ctx, args) => {
+    await requireAdmin(ctx);
     let deleted = 0;
     for (const id of args.productIds) {
       await ctx.db.delete(id);

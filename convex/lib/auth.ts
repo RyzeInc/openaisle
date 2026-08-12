@@ -87,6 +87,68 @@ export async function getOrCreateUserDoc(
   return user;
 }
 
+/**
+ * ⚠️ TEMPORARY — ADMIN GATE DISABLED
+ *
+ * While this is `false`, `requireAdmin` waves everyone through and the admin
+ * data layer is effectively public. Nothing else has been removed: flip this
+ * to `true` and the gate below resumes exactly as written.
+ *
+ * To re-enable, all three of these must be switched back together:
+ *   1. this constant
+ *   2. ADMIN_GATE_ENABLED in lib/adminAuth.ts   (the API routes)
+ *   3. ADMIN_GATE_ENABLED in proxy.ts           (the middleware)
+ *
+ * Before turning it on, grant yourself admin or you'll lock yourself out:
+ *   npx convex env set ADMIN_CLERK_USER_IDS "user_yourClerkId"
+ */
+const ADMIN_GATE_ENABLED = false;
+
+/**
+ * Clerk user ids granted admin without a database write, e.g.
+ *   npx convex env set ADMIN_CLERK_USER_IDS "user_abc,user_def"
+ *
+ * This exists so the first admin can be created on a fresh deployment — there
+ * is no bootstrap path through the UI, by design.
+ */
+function envAdminClerkIds(): string[] {
+  return (process.env.ADMIN_CLERK_USER_IDS ?? "")
+    .split(",")
+    .map((id) => id.trim())
+    .filter(Boolean);
+}
+
+/** True when this user row, or its Clerk id, carries admin access. */
+export function isAdminUser(user: Doc<"users"> | null): boolean {
+  // Gate disabled: report everyone as admin so the dashboard still renders.
+  if (!ADMIN_GATE_ENABLED) return true;
+
+  if (!user) return false;
+  if (user.status !== "active") return false;
+  return user.role === "admin" || envAdminClerkIds().includes(user.clerkUserId);
+}
+
+/**
+ * Gate for every admin-only query/mutation.
+ *
+ * Throws for signed-out callers and for signed-in non-admins alike, and never
+ * reveals which of the two happened. Call this first in the handler, before any
+ * `ctx.db` access.
+ *
+ * Currently a no-op — see ADMIN_GATE_ENABLED above.
+ */
+export async function requireAdmin(ctx: AnyCtx): Promise<Doc<"users"> | null> {
+  if (!ADMIN_GATE_ENABLED) return null;
+
+  const identity = await ctx.auth.getUserIdentity();
+  if (!identity) throw new Error("Not authorized");
+
+  const user = await getUserByClerkId(ctx, identity.subject);
+  if (!isAdminUser(user)) throw new Error("Not authorized");
+
+  return user as Doc<"users">;
+}
+
 export type ResolvedOwner = {
   /**
    * The value to persist in `ownerKey` columns. For signed-in callers this is

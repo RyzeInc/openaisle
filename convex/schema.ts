@@ -23,6 +23,12 @@ const schema = defineSchema({
     phoneHash: v.optional(v.string()),
     createdAt: v.number(),
     status: v.union(v.literal("active"), v.literal("restricted"), v.literal("banned")),
+    /**
+     * Access level. Absent is treated as "member" so existing rows need no
+     * migration. Admin grants are also possible without touching the database
+     * via the ADMIN_CLERK_USER_IDS deployment env var — see lib/auth.ts.
+     */
+    role: v.optional(v.union(v.literal("admin"), v.literal("member"))),
   }).index("by_clerkUserId", ["clerkUserId"]),
 
   profiles: defineTable({

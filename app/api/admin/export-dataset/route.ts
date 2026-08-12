@@ -16,17 +16,17 @@
  */
 
 import { NextRequest, NextResponse } from "next/server";
-import { ConvexHttpClient } from "convex/browser";
 import { api } from "@/convex/_generated/api";
-
-const convex = new ConvexHttpClient(
-  process.env.ADMIN_CONVEX_URL || process.env.NEXT_PUBLIC_CONVEX_URL!
-);
+import { requireAdminRequest } from "@/lib/adminAuth";
 
 export const dynamic = "force-dynamic";
 export const maxDuration = 60;
 
 export async function GET(req: NextRequest) {
+  const gate = await requireAdminRequest();
+  if (!gate.ok) return gate.response;
+  const { convex } = gate;
+
   try {
     const { searchParams } = new URL(req.url);
     const format = searchParams.get("format") ?? "jsonl";

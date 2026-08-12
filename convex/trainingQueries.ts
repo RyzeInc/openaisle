@@ -6,6 +6,7 @@
 
 import { query, mutation } from "./_generated/server";
 import { v } from "convex/values";
+import { requireAdmin } from "./lib/auth";
 
 /**
  * Helper: Find scan by image hash (for deduplication)
@@ -74,6 +75,7 @@ export const insertTrainingScan = mutation({
 export const getPendingScans = query({
   args: {},
   handler: async (ctx) => {
+    await requireAdmin(ctx);
     // Get all scans that haven't been used for training yet
     const pending = await ctx.db
       .query("trainingScans")
@@ -91,6 +93,7 @@ export const getPendingScans = query({
 export const getPendingCorrections = query({
   args: {},
   handler: async (ctx) => {
+    await requireAdmin(ctx);
     // Only corrections - where user had to fix the model
     const corrections = await ctx.db
       .query("trainingScans")
@@ -109,6 +112,7 @@ export const getPendingCorrections = query({
 export const getStats = query({
   args: {},
   handler: async (ctx) => {
+    await requireAdmin(ctx);
     const allScans = await ctx.db.query("trainingScans").collect();
     const corrections = allScans.filter((s) => s.userCorrected);
     const pending = allScans.filter((s) => !s.usedForTraining);
@@ -132,6 +136,7 @@ export const getStats = query({
 export const exportForTraining = query({
   args: {},
   handler: async (ctx) => {
+    await requireAdmin(ctx);
     const pending = await ctx.db
       .query("trainingScans")
       .withIndex("by_usedForTraining", (q) => q.eq("usedForTraining", false))
@@ -166,6 +171,7 @@ export const markScansAsUsed = mutation({
     trainingRunId: v.string(),
   },
   handler: async (ctx, args) => {
+    await requireAdmin(ctx);
     for (const scanId of args.scanIds) {
       await ctx.db.patch(scanId, {
         usedForTraining: true,
@@ -252,6 +258,7 @@ export const addReceiptTrainingData = mutation({
 export const exportReceiptTrainingData = query({
   args: {},
   handler: async (ctx) => {
+    await requireAdmin(ctx);
     const pending = await ctx.db
       .query("trainingScans")
       .withIndex("by_usedForTraining", (q) => q.eq("usedForTraining", false))

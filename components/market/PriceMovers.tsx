@@ -1,5 +1,6 @@
 "use client";
 
+import { useState } from "react";
 import { useQuery } from "convex/react";
 import { api } from "@/convex/_generated/api";
 import { TrendingUp, TrendingDown, Clock, Package, AlertTriangle } from "lucide-react";
@@ -245,7 +246,8 @@ export function PriceMovers() {
  * Top Products by tracking volume
  */
 export function TopProductsTable() {
-  const products = useQuery(api.market.getTopProducts, { limit: 10 });
+  const [limit, setLimit] = useState(10);
+  const products = useQuery(api.market.getTopProducts, { limit });
   const isLoading = products === undefined;
 
   return (
@@ -256,9 +258,15 @@ export function TopProductsTable() {
             <h3 className="font-semibold text-zinc-900">Most Tracked Products</h3>
             <p className="text-xs text-zinc-500">By store coverage</p>
           </div>
-          <button className="text-xs font-medium text-blue-600 hover:text-blue-700">
-            View All →
-          </button>
+          {products && products.length >= limit && (
+            <button
+              type="button"
+              onClick={() => setLimit((n) => n + 20)}
+              className="text-xs font-medium text-blue-600 hover:text-blue-700"
+            >
+              Show more
+            </button>
+          )}
         </div>
       </div>
 

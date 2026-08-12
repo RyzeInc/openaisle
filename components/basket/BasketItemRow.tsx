@@ -7,7 +7,7 @@ import { MatchBadge, type MatchType } from "@/components/ui/match-badge";
 import { ConfidencePill } from "@/components/ui/confidence-pill";
 import { ProductImage } from "@/components/ui/product-image";
 import { VerificationBadge, TimeStamp, type VerificationLevel } from "@/components/ui/verification-badge";
-import { ChevronRight, RefreshCw, Scale } from "lucide-react";
+import { ChevronRight, RefreshCw, Scale, Trash2 } from "lucide-react";
 import type { PriceBasis } from "@/lib/priceBasisInference";
 
 export interface BasketItem {
@@ -178,6 +178,9 @@ export function BasketItemRow({
             e.stopPropagation();
             onSelectionChange?.(item.id, !isSelected);
           }}
+          role="checkbox"
+          aria-checked={isSelected}
+          aria-label={`Select ${item.name}`}
           className={cn(
             "shrink-0 size-6 rounded-full border-2 flex items-center justify-center transition-colors",
             isSelected
@@ -210,7 +213,7 @@ export function BasketItemRow({
         )}>
           {item.name}
         </h3>
-        
+
         {/* Brand */}
         {item.brand && (
           <p className="text-sm text-zinc-500 mt-0.5 line-clamp-1">
@@ -219,7 +222,7 @@ export function BasketItemRow({
         )}
 
         {/* Price row: price + verification + timestamp */}
-        <div className="flex items-center gap-2 mt-1.5">
+        <div className="flex items-center gap-2 mt-1.5 flex-wrap">
           {/* Price */}
           {lineTotal != null && (
             <span className="text-base font-semibold text-zinc-900">
@@ -229,24 +232,78 @@ export function BasketItemRow({
 
           {/* Verification badge */}
           {item.verificationLevel && (
-            <VerificationBadge 
-              level={item.verificationLevel} 
+            <VerificationBadge
+              level={item.verificationLevel}
               size="md"
             />
           )}
 
           {/* Timestamp */}
           {item.observedAt && (
-            <TimeStamp 
-              timestamp={item.observedAt} 
+            <TimeStamp
+              timestamp={item.observedAt}
               compact={true}
             />
           )}
+
+          {/*
+            Why a store's total differs from the item you asked for. Without
+            this the comparison totals look arbitrary.
+          */}
+          {item.matchType && item.matchType !== "exact" && (
+            <MatchBadge
+              match={item.matchType}
+              explanation={item.matchExplanation}
+              size="sm"
+            />
+          )}
         </div>
+
+        {/* Quantity control — the row is the only place most people will look */}
+        {!selectionMode && onQuantityChange && (
+          <div
+            className="mt-2 flex items-center gap-3"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <QuantityStepper
+              value={item.quantity}
+              onChange={(next) => onQuantityChange(item.id, next)}
+              onRemove={onRemove ? () => onRemove(item.id) : undefined}
+              min={onRemove ? 0 : 1}
+              max={99}
+              disabled={isUpdating}
+              size="lg"
+            />
+            {isVariableWeight && (
+              <span className="text-xs text-zinc-500">
+                {priceBasis} · est. {item.estimatedWeight ?? 1}
+              </span>
+            )}
+          </div>
+        )}
       </div>
 
+      {/*
+        Explicit remove control. Swiping still works, but a gesture alone is
+        undiscoverable and unreachable by keyboard.
+      */}
+      {!selectionMode && onRemove && (
+        <button
+          type="button"
+          onClick={(e) => {
+            e.stopPropagation();
+            onRemove(item.id);
+          }}
+          disabled={isUpdating}
+          aria-label={`Remove ${item.name} from basket`}
+          className="shrink-0 flex size-11 items-center justify-center rounded-full text-zinc-400 hover:bg-red-50 hover:text-red-600 disabled:opacity-40 transition-colors"
+        >
+          <Trash2 className="size-5" />
+        </button>
+      )}
+
       {/* Chevron (tap to view details) */}
-      {!selectionMode && (
+      {!selectionMode && !onRemove && (
         <ChevronRight className="size-5 text-zinc-300 shrink-0" />
       )}
     </article>
