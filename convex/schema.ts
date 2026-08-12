@@ -1214,6 +1214,76 @@ const schema = defineSchema({
     .index("by_imageCategory", ["imageCategory"])
     .index("by_scanType", ["scanType"]),
 
+  /**
+   * One row per scanned receipt — the receipt-level record.
+   *
+   * Price observations capture WHAT something cost; this captures the
+   * transaction it came from: which store, where, when, what the receipt
+   * itself claimed as totals. Without it, a receipt scan is just a pile of
+   * loose prices with no provenance and no way to audit a bad import.
+   *
+   * The geographic columns are denormalized from the receipt text itself
+   * (chains print city/state/zip), which is what makes cross-city / county /
+   * state price comparison possible even for stores we have no record of yet.
+   */
+  receipts: defineTable({
+    ownerKey: v.string(),
+    storeId: v.optional(v.id("stores")),
+    batchId: v.string(),            // ties this receipt to its priceObservations
+
+    // ── Store identity as printed ──────────────────────────────────────
+    storeName: v.optional(v.string()),
+    storeNumber: v.optional(v.string()),   // distinguishes locations of one chain
+    storeAddress: v.optional(v.string()),
+    city: v.optional(v.string()),
+    state: v.optional(v.string()),
+    zipCode: v.optional(v.string()),
+    chainKey: v.optional(v.string()),      // normalized chain, for rollups
+
+    // ── When ───────────────────────────────────────────────────────────
+    receiptDate: v.optional(v.number()),   // ms epoch, from the receipt
+    receiptTime: v.optional(v.string()),   // "14:32" as printed
+    scannedAt: v.number(),                 // when WE captured it
+
+    // ── Receipt identity ───────────────────────────────────────────────
+    printedReceiptNumber: v.optional(v.string()),  // human-quotable number
+    transactionId: v.optional(v.string()),         // POS internal id
+    receiptBarcode: v.optional(v.string()),
+    laneNumber: v.optional(v.string()),
+    cashierName: v.optional(v.string()),
+    loyaltyId: v.optional(v.string()),
+
+    // ── Money (integer cents throughout, consistent with priceObservations) ──
+    subtotalCents: v.optional(v.number()),
+    taxCents: v.optional(v.number()),
+    totalCents: v.optional(v.number()),
+    totalSavingsCents: v.optional(v.number()),
+    paymentMethod: v.optional(v.string()),
+
+    // ── Counts & integrity ─────────────────────────────────────────────
+    itemCountPrinted: v.optional(v.number()),  // the receipt's own tally
+    itemCountParsed: v.number(),               // what we extracted
+    itemCountSaved: v.number(),                // what the user confirmed
+    /** True when printed != parsed — a line was likely missed. */
+    countMismatch: v.optional(v.boolean()),
+
+    // ── Provenance ─────────────────────────────────────────────────────
+    /** "live" = scanned & reviewed in-app; "archive" = bulk historical import
+     *  whose product matches are UNVERIFIED. */
+    captureMode: v.optional(v.string()),
+    ocrEngine: v.optional(v.string()),
+    llmModel: v.optional(v.string()),
+    overallConfidence: v.optional(v.string()),
+    parseWarnings: v.optional(v.array(v.string())),
+    imageUrl: v.optional(v.string()),
+  })
+    .index("by_owner", ["ownerKey"])
+    .index("by_store", ["storeId"])
+    .index("by_batchId", ["batchId"])
+    .index("by_scannedAt", ["scannedAt"])
+    .index("by_chain_state", ["chainKey", "state"])
+    .index("by_state_city", ["state", "city"]),
+
   // ════════════════════════════════════════════════════════════════════════
   // LEARNING LAYER — the system gets smarter with use, no model training
   // ════════════════════════════════════════════════════════════════════════

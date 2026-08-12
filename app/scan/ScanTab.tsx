@@ -50,6 +50,8 @@ import {
   extractTrainingData,
   createConvexMemoryProvider,
   learnFromConfirmation,
+  normalizeShorthand,
+  toChainKey,
   type ParsedReceipt,
   type ReceiptItem,
   type ProcessingStep,
@@ -298,6 +300,7 @@ export default function ScanTab() {
   const confirmShelfScan = useMutation(api.scans.confirmShelfScan);
   const confirmReceiptScan = useMutation(api.scans.confirmReceiptScan);
   const addReceiptTrainingData = useMutation(api.trainingQueries.addReceiptTrainingData);
+  const recordReceiptLines = useMutation(api.receiptTraining.recordLines);
 
   // Fetch stores list (only visible locations for PWA)
   const storesList = useQuery(api.stores.listVisibleStoreLocations, {});
@@ -1472,6 +1475,164 @@ export default function ScanTab() {
     }, 0);
   }, [state.inferredPrice, selectedStoreId]);
 
+  // ---------- Receipt save ----------
+  /**
+   * Persist a reviewed receipt: the receipt record itself, a price
+   * observation per matched item, and the learning signals.
+   *
+   * Previously this was a "Coming soon" stub — the app could parse and review
+   * a receipt and then dropped everything on the floor.
+   */
+  const handleSaveReceipt = useCallback(async () => {
+    const receipt = state.parsedReceipt;
+    if (!receipt) return;
+
+    if (!selectedStoreId) {
+      addToast({ type: "error", title: "Pick a store", message: "Choose which store this receipt is from." });
+      return;
+    }
+    if (isSaving) return;
+
+    // Only save lines the user left matched and didn't skip. An unmatched or
+    // skipped line is deliberately dropped rather than guessed at.
+    const saveable = receipt.items.filter(
+      (i) => !i.skipped && i.matchedProduct?.upc && Number.isFinite(i.totalPrice),
+    );
+
+    if (saveable.length === 0) {
+      addToast({
+        type: "error",
+        title: "Nothing to save",
+        message: "No items are matched to a product yet.",
+      });
+      return;
+    }
+
+    setIsSaving(true);
+    const m = receipt.metadata;
+    const chainKey = toChainKey(m.storeName || currentStore?.chainName);
+    const batchId = `receipt-${Date.now()}-${Math.random().toString(36).slice(2, 11)}`;
+    const toCents = (n: number | null | undefined) =>
+      n == null || !Number.isFinite(n) ? undefined : Math.round(n * 100);
+
+    try {
+      const result = await confirmReceiptScan({
+        ownerKey: ownerKey || "anon",
+        storeId: selectedStoreId as Id<"stores">,
+        batchId,
+        receiptDate: m.receiptDate?.getTime(),
+        items: saveable.map((i) => ({
+          upc: i.matchedProduct!.upc,
+          productName: i.matchedProduct?.name || i.productName,
+          priceCents: Math.round(i.totalPrice * 100),
+          priceBasis: "each",
+          quantity: i.quantity,
+          matchConfidence: i.matchConfidence,
+          matchMethod: i.matchMethod,
+        })),
+        receiptMeta: {
+          storeName: m.storeName ?? undefined,
+          storeNumber: m.storeNumber ?? undefined,
+          storeAddress: m.storeAddress ?? undefined,
+          city: m.city ?? undefined,
+          state: m.state ?? undefined,
+          zipCode: m.zipCode ?? undefined,
+          chainKey,
+          receiptTime: m.receiptTime ?? undefined,
+          printedReceiptNumber: m.printedReceiptNumber ?? undefined,
+          transactionId: m.transactionId ?? undefined,
+          receiptBarcode: m.receiptBarcode ?? undefined,
+          laneNumber: m.laneNumber ?? undefined,
+          cashierName: m.cashierName ?? undefined,
+          loyaltyId: m.loyaltyId ?? undefined,
+          subtotalCents: toCents(m.subtotal),
+          taxCents: toCents(m.taxTotal),
+          totalCents: toCents(m.total),
+          totalSavingsCents: toCents(m.totalSavings),
+          paymentMethod: m.paymentMethod ?? undefined,
+          itemCountPrinted: m.itemCountPrinted ?? undefined,
+          itemCountParsed: receipt.items.length,
+          captureMode: "live",
+          ocrEngine: receipt.ocrEngine,
+          llmModel: receipt.llmModel,
+          overallConfidence: receipt.overallConfidence,
+          parseWarnings: receipt.parseWarnings,
+        },
+      });
+
+      // ── Teach the system (best effort; never block the save) ──────────
+      // Every confirmed line becomes a supervised training row AND a memory
+      // entry, so the next receipt at this chain resolves it instantly.
+      void recordReceiptLines({
+        chainKey,
+        lines: receipt.items
+          .filter((i) => !i.skipped)
+          .map((i) => ({
+            rawText: i.rawText || i.productName,
+            normalized: normalizeShorthand(i.rawText || i.productName).normalized,
+            predictedName: i.productName,
+            predictedUpc: i.matchedProduct?.upc,
+            predictedConfidence:
+              i.matchConfidence === "high" ? 0.9 : i.matchConfidence === "medium" ? 0.6 : 0.3,
+            matchMethod: i.matchMethod,
+            quantity: i.quantity,
+            unitPrice: i.unitPrice ?? undefined,
+            totalPrice: i.totalPrice,
+          }))
+          .filter((l) => l.normalized.length > 0),
+      }).catch((err) => {
+        if (IS_DEV) console.warn("[Receipt] training capture failed:", err);
+      });
+
+      for (const item of saveable) {
+        void learnFromConfirmation(shorthandMemory, {
+          rawText: item.rawText || item.productName,
+          upc: item.matchedProduct!.upc,
+          displayName: item.matchedProduct?.name,
+        });
+      }
+
+      playSaveSuccessSound();
+      triggerHaptic("success");
+
+      // The receipt's own item tally is objective evidence of a missed line.
+      if (result?.countMismatch) {
+        addToast({
+          type: "info",
+          title: `Saved ${result.savedCount} items`,
+          message: `Receipt says ${m.itemCountPrinted} items but we read ${receipt.items.length}. Some lines may have been missed.`,
+        });
+      } else {
+        addToast({
+          type: "success",
+          title: `Saved ${result?.savedCount ?? saveable.length} items`,
+          message: "Thanks for keeping prices fresh 🙏",
+        });
+      }
+
+      dispatch({ type: "RECEIPT_COMPLETE" });
+    } catch (err) {
+      console.error("[Receipt] save failed:", err);
+      addToast({
+        type: "error",
+        title: "Save failed",
+        message: err instanceof Error ? err.message : "Please try again",
+      });
+    } finally {
+      setIsSaving(false);
+    }
+  }, [
+    state.parsedReceipt,
+    selectedStoreId,
+    isSaving,
+    ownerKey,
+    currentStore?.chainName,
+    confirmReceiptScan,
+    recordReceiptLines,
+    shorthandMemory,
+    addToast,
+  ]);
+
   // ---------- Save handlers ----------
   const handleSavePrice = async () => {
     const validation = validateScanData();
@@ -1865,10 +2026,7 @@ export default function ScanTab() {
                 onSkipItem={(id: string) => {
                   dispatch({ type: "RECEIPT_ITEM_REVIEWED", itemId: id });
                 }}
-                onConfirmAll={() => {
-                  // TODO: Implement confirm all
-                  addToast({ type: "info", title: "Coming soon", message: "Batch save feature coming soon" });
-                }}
+                onConfirmAll={() => { void handleSaveReceipt(); }}
               />
             </div>
           )}

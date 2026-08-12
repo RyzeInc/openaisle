@@ -21,7 +21,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { ConvexHttpClient } from "convex/browser";
 import { api } from "@/convex/_generated/api";
-import { normalizeShorthand, isLikelyProductLine } from "@/lib/receipt/shorthandNormalizer";
+import { normalizeShorthand, isLikelyProductLine, toChainKey } from "@/lib/receipt/shorthandNormalizer";
 import { checkAdminWriteAllowed } from "@/lib/adminWriteGuard";
 
 const convex = new ConvexHttpClient(
@@ -45,22 +45,6 @@ interface ParsedLine {
   totalPrice?: number;
   barcode?: string | null;
   confidence?: number;
-}
-
-/** Turn a store name into a stable chain key. */
-function toChainKey(storeName?: string | null): string {
-  if (!storeName) return "__global__";
-  const n = storeName.toLowerCase();
-  // Collapse location suffixes: "Walmart Supercenter #1234" → "walmart"
-  const known = [
-    "walmart", "kroger", "publix", "target", "costco", "aldi", "safeway",
-    "heb", "meijer", "wegmans", "trader joe", "whole foods", "sams club",
-    "sam's club", "food lion", "giant", "albertsons", "winn dixie", "sprouts",
-  ];
-  for (const k of known) {
-    if (n.includes(k)) return k.replace(/[^a-z]/g, "");
-  }
-  return n.replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "").slice(0, 40) || "__global__";
 }
 
 /** Resolve one normalized shorthand to a UPC via OFF. Best-effort. */

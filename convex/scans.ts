@@ -231,6 +231,49 @@ export const confirmReceiptScan = mutation({
     receiptDate: v.optional(v.number()),
     receiptImageUrl: v.optional(v.string()),
     batchId: v.string(),
+
+    /**
+     * Receipt-level metadata, persisted to the `receipts` table.
+     *
+     * Previously the app parsed all of this and then discarded it on save,
+     * leaving price observations with no provenance. The geographic fields in
+     * particular are what make cross-city/county/state comparison possible.
+     */
+    receiptMeta: v.optional(
+      v.object({
+        storeName: v.optional(v.string()),
+        storeNumber: v.optional(v.string()),
+        storeAddress: v.optional(v.string()),
+        city: v.optional(v.string()),
+        state: v.optional(v.string()),
+        zipCode: v.optional(v.string()),
+        chainKey: v.optional(v.string()),
+
+        receiptTime: v.optional(v.string()),
+
+        printedReceiptNumber: v.optional(v.string()),
+        transactionId: v.optional(v.string()),
+        receiptBarcode: v.optional(v.string()),
+        laneNumber: v.optional(v.string()),
+        cashierName: v.optional(v.string()),
+        loyaltyId: v.optional(v.string()),
+
+        subtotalCents: v.optional(v.number()),
+        taxCents: v.optional(v.number()),
+        totalCents: v.optional(v.number()),
+        totalSavingsCents: v.optional(v.number()),
+        paymentMethod: v.optional(v.string()),
+
+        itemCountPrinted: v.optional(v.number()),
+        itemCountParsed: v.optional(v.number()),
+
+        captureMode: v.optional(v.string()),
+        ocrEngine: v.optional(v.string()),
+        llmModel: v.optional(v.string()),
+        overallConfidence: v.optional(v.string()),
+        parseWarnings: v.optional(v.array(v.string())),
+      })
+    ),
   },
   handler: async (ctx, args) => {
     const now = Date.now();
@@ -327,7 +370,72 @@ export const confirmReceiptScan = mutation({
       savedItems.push({ productId, upc: item.upc });
     }
 
-    // 4) Track contribution — once per receipt, keyed on batchId so a retried
+    // 4) Persist the receipt itself. Idempotent on batchId so a retried
+    // submission updates rather than duplicating the record.
+    const meta = args.receiptMeta;
+    const parsedCount = meta?.itemCountParsed ?? savedItems.length;
+    const printedCount = meta?.itemCountPrinted;
+
+    const receiptRow = {
+      ownerKey: owner.ownerKey,
+      storeId: args.storeId,
+      batchId: args.batchId,
+
+      storeName: meta?.storeName,
+      storeNumber: meta?.storeNumber,
+      storeAddress: meta?.storeAddress,
+      city: meta?.city,
+      state: meta?.state,
+      zipCode: meta?.zipCode,
+      chainKey: meta?.chainKey,
+
+      receiptDate: args.receiptDate,
+      receiptTime: meta?.receiptTime,
+      scannedAt: now,
+
+      printedReceiptNumber: meta?.printedReceiptNumber,
+      transactionId: meta?.transactionId,
+      receiptBarcode: meta?.receiptBarcode,
+      laneNumber: meta?.laneNumber,
+      cashierName: meta?.cashierName,
+      loyaltyId: meta?.loyaltyId,
+
+      subtotalCents: meta?.subtotalCents,
+      taxCents: meta?.taxCents,
+      totalCents: meta?.totalCents,
+      totalSavingsCents: meta?.totalSavingsCents,
+      paymentMethod: meta?.paymentMethod,
+
+      itemCountPrinted: printedCount,
+      itemCountParsed: parsedCount,
+      itemCountSaved: savedItems.length,
+      // The receipt states its own tally, so a mismatch is objective evidence
+      // a line was dropped — surfaced for review rather than silently ignored.
+      countMismatch:
+        printedCount != null ? printedCount !== parsedCount : undefined,
+
+      captureMode: meta?.captureMode ?? "live",
+      ocrEngine: meta?.ocrEngine,
+      llmModel: meta?.llmModel,
+      overallConfidence: meta?.overallConfidence,
+      parseWarnings: meta?.parseWarnings,
+      imageUrl: args.receiptImageUrl,
+    };
+
+    const existingReceipt = await ctx.db
+      .query("receipts")
+      .withIndex("by_batchId", (q) => q.eq("batchId", args.batchId))
+      .unique();
+
+    let receiptId;
+    if (existingReceipt) {
+      await ctx.db.patch(existingReceipt._id, receiptRow);
+      receiptId = existingReceipt._id;
+    } else {
+      receiptId = await ctx.db.insert("receipts", receiptRow);
+    }
+
+    // 5) Track contribution — once per receipt, keyed on batchId so a retried
     // submission of the same receipt doesn't award twice.
     let pointsEarned = 0;
     if (savedItems.length > 0) {
@@ -338,7 +446,14 @@ export const confirmReceiptScan = mutation({
       });
     }
 
-    return { ok: true, savedCount: savedItems.length, items: savedItems, pointsEarned };
+    return {
+      ok: true,
+      receiptId,
+      savedCount: savedItems.length,
+      items: savedItems,
+      pointsEarned,
+      countMismatch: receiptRow.countMismatch ?? false,
+    };
   },
 });
 

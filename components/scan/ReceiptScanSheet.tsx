@@ -1,3 +1,19 @@
+/**
+ * ⚠️ UNUSED — NOT RENDERED ANYWHERE.
+ *
+ * The live receipt flow is in `app/scan/ScanTab.tsx` (capture → parse →
+ * review → `handleSaveReceipt`). This sheet is an earlier, self-contained
+ * take on the same flow and is currently dead code.
+ *
+ * It is kept rather than deleted because it still contains a working
+ * `confirmReceiptScan` call and item-review UI worth mining. Note that it
+ * does NOT pass `receiptMeta`, so anything saved through it would lose the
+ * store/geo/totals metadata the ScanTab path now persists.
+ *
+ * If you revive it: pass `receiptMeta` and record the learning signals
+ * (`receiptTraining.recordLines` + `learnFromConfirmation`) as ScanTab does.
+ * Otherwise delete it — do not wire it up as-is.
+ */
 "use client";
 
 import * as React from "react";

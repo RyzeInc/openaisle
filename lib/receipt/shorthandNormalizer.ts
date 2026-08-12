@@ -331,3 +331,32 @@ export function isLikelyProductLine(raw: string): boolean {
 export function abbreviationCount(): number {
   return Object.keys(ABBREVIATIONS).length;
 }
+
+/** Chains we recognize by name, longest-first so "sam's club" beats "sams". */
+const KNOWN_CHAINS = [
+  "walmart", "kroger", "publix", "target", "costco", "aldi", "safeway",
+  "heb", "meijer", "wegmans", "trader joe", "whole foods", "sam's club",
+  "sams club", "food lion", "giant", "albertsons", "winn dixie", "sprouts",
+  "harris teeter", "stop shop", "shoprite", "hy-vee", "piggly wiggly",
+  "dollar general", "family dollar", "dollar tree", "bj's", "sav-a-lot",
+];
+
+/**
+ * Collapse a printed store name into a stable chain key.
+ *
+ * Shorthand knowledge is chain-wide, not per-store: "GV" means Great Value at
+ * every Walmart in the country, so "Walmart Supercenter #1234" and "WALMART
+ * NEIGHBORHOOD MARKET" must both key to "walmart". Price observations stay
+ * per-store; only the learned vocabulary is shared.
+ */
+export function toChainKey(storeName?: string | null): string {
+  if (!storeName) return "__global__";
+  const n = storeName.toLowerCase();
+  for (const k of KNOWN_CHAINS) {
+    if (n.includes(k)) return k.replace(/[^a-z]/g, "");
+  }
+  return (
+    n.replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "").slice(0, 40) ||
+    "__global__"
+  );
+}

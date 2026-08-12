@@ -32,6 +32,7 @@ export {
   expandToken,
   extractSize,
   abbreviationCount,
+  toChainKey,
   type NormalizedShorthand,
 } from "./shorthandNormalizer";
 export { createConvexMemoryProvider, createLocalMemoryProvider } from "./memoryProvider";
