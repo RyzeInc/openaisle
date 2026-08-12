@@ -2,6 +2,7 @@ import type { Metadata, Viewport } from "next";
 import { Geist, Geist_Mono, Caveat } from "next/font/google";
 import "./globals.css";
 import { ClerkProvider } from "@clerk/nextjs";
+import { globalClerkAppearance } from "@/lib/clerkAppearance";
 import ConvexClientProvider from "@/components/ConvexClientProvider";
 import { PwaRegister } from "@/components/pwa-register";
 import UserBootstrap from "@/components/auth/UserBootstrap";
@@ -49,7 +50,7 @@ export default function RootLayout({
   children,
 }: Readonly<{ children: React.ReactNode }>) {
   return (
-    <ClerkProvider>
+    <ClerkProvider appearance={globalClerkAppearance}>
       <html lang="en">
         <head>
           {/* iOS-specific meta tags */}

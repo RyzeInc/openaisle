@@ -11,7 +11,19 @@ import { useEffect, useState } from "react";
 import { SignedIn, SignedOut, SignInButton, UserButton } from "@clerk/nextjs";
 import { BarcodeRule } from "./illustrations";
 
-export const APP_URL = "https://scan.openaisle.app";
+/**
+ * Where "Open app" / "Start scanning" links point.
+ *
+ * In production the PWA is served from its own host, so set
+ * NEXT_PUBLIC_APP_URL=https://scan.openaisle.app there.
+ *
+ * When the variable is unset — local dev, preview builds, anyone who clones the
+ * repo — this falls back to the in-app /scan route, which is served on every
+ * host. That keeps the button working against localhost instead of bouncing you
+ * out to production. The fallback is also safe if the var is ever missing in
+ * production: /scan exists on the main domain too.
+ */
+export const APP_URL = process.env.NEXT_PUBLIC_APP_URL || "/scan";
 
 export function SiteNav({ links }: { links: [string, string][] }) {
   const [scrolled, setScrolled] = useState(false);
