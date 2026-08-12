@@ -2,6 +2,7 @@
 
 import * as React from "react";
 import { Search, Loader2, Package, X } from "lucide-react";
+import { cn } from "@/lib/utils";
 import { ProductImage } from "@/components/ui/product-image";
 import { Button } from "@/components/ui/button";
 import { searchProductsForItem } from "@/lib/receipt/productMatcher";
@@ -85,17 +86,22 @@ export function ProductPickerSheet({
         role="dialog"
         aria-modal="true"
         aria-label={title}
-        className="fixed inset-x-0 bottom-0 z-[61] max-h-[85vh] overflow-y-auto rounded-t-3xl bg-[#F4EFE6] shadow-2xl pb-[calc(24px+env(safe-area-inset-bottom))]"
+        className="fixed inset-x-0 bottom-0 z-[61] max-h-[85vh] overflow-y-auto rounded-t-3xl bg-[var(--oa-shell)] shadow-2xl pb-[calc(24px+env(safe-area-inset-bottom))]"
       >
-        <div className="sticky top-0 z-10 bg-[#F4EFE6] px-4 pt-3 pb-2">
+        <div className="sticky top-0 z-10 bg-[var(--oa-shell)] px-4 pt-3 pb-2">
           <div className="mx-auto h-1 w-10 rounded-full bg-black/20" />
-          <div className="mt-3 flex items-center justify-between">
-            <h2 className="text-base font-semibold text-black">{title}</h2>
+          <div className="mt-3 flex items-start justify-between">
+            <div>
+              <p className="tag-label text-black/40">Re-match</p>
+              <h2 className="mt-0.5 text-base font-semibold leading-tight text-black">
+                {title}
+              </h2>
+            </div>
             <button
               type="button"
               onClick={onClose}
               aria-label="Close product search"
-              className="flex size-11 items-center justify-center rounded-full text-black/50 transition-colors hover:bg-black/5 hover:text-black"
+              className="-mr-2 flex size-11 shrink-0 items-center justify-center rounded-full text-black/50 transition-colors hover:bg-black/5 hover:text-black"
             >
               <X className="size-5" />
             </button>
@@ -113,7 +119,7 @@ export function ProductPickerSheet({
                 onChange={(e) => setQuery(e.target.value)}
                 placeholder="Search by name or brand…"
                 aria-label="Product search"
-                className="w-full rounded-xl border border-black/10 bg-white/70 py-3 pl-10 pr-4 text-sm text-black"
+                className="w-full rounded-2xl border border-black/10 bg-white/70 py-3 pl-10 pr-4 text-sm text-black"
               />
             </div>
             <Button type="submit" disabled={isSearching || !query.trim()}>
@@ -122,61 +128,92 @@ export function ProductPickerSheet({
           </form>
 
           {error && (
-            <div role="alert" className="rounded-xl border border-red-200 bg-red-50 p-3 text-sm text-red-800">
+            <div
+              role="alert"
+              className="rounded-2xl border border-amber-200/50 bg-amber-50/80 p-3 text-sm text-amber-800"
+            >
               {error}
             </div>
           )}
 
           {isSearching && (
             <div className="flex items-center justify-center py-8">
-              <Loader2 className="size-6 animate-spin text-[#6c47ff]" />
+              <Loader2 className="size-6 animate-spin text-[var(--oa-violet)]" />
             </div>
           )}
 
           {!isSearching && results.length > 0 && (
-            <ul className="space-y-2">
-              {results.map((result) => (
-                <li key={result.upc}>
-                  <button
-                    type="button"
-                    onClick={() => onSelect(result)}
-                    className="flex w-full items-center gap-3 rounded-xl border border-black/10 bg-white/70 p-2.5 text-left transition-colors hover:bg-white"
-                  >
-                    {result.imageUrl ? (
-                      <ProductImage src={result.imageUrl} alt={result.name} size="sm" />
-                    ) : (
-                      <div className="flex size-10 items-center justify-center rounded-lg bg-black/10">
-                        <Package className="size-4 text-black/40" />
+            <>
+              <p className="tag-label text-black/40">
+                {results.length} match{results.length === 1 ? "" : "es"}
+              </p>
+              <ul className="space-y-2">
+                {results.map((result) => (
+                  <li key={result.upc}>
+                    <button
+                      type="button"
+                      onClick={() => onSelect(result)}
+                      className="flex w-full items-center gap-3 rounded-2xl border border-black/10 bg-white/70 p-3 text-left transition-colors hover:bg-white active:scale-[0.99]"
+                    >
+                      {result.imageUrl ? (
+                        <ProductImage src={result.imageUrl} alt={result.name} size="sm" />
+                      ) : (
+                        <div className="flex size-10 items-center justify-center rounded-lg bg-black/10">
+                          <Package className="size-4 text-black/40" />
+                        </div>
+                      )}
+                      <div className="min-w-0 flex-1">
+                        <p className="truncate text-sm font-medium text-black">{result.name}</p>
+                        <p className="truncate text-xs text-black/50">
+                          {[result.brand, result.sizeText].filter(Boolean).join(" · ") || "—"}
+                        </p>
                       </div>
-                    )}
-                    <div className="min-w-0 flex-1">
-                      <p className="truncate text-sm font-medium text-black">{result.name}</p>
-                      <p className="truncate text-xs text-black/50">
-                        {[result.brand, result.sizeText].filter(Boolean).join(" · ") || "—"}
-                      </p>
-                    </div>
-                    <span className="shrink-0 text-xs text-black/40">
-                      {Math.round(result.matchScore * 100)}%
-                    </span>
-                  </button>
-                </li>
-              ))}
-            </ul>
+                      {/*
+                        Word, not a bare percentage — "72%" invites the reader to
+                        wonder what the other 28% was.
+                      */}
+                      <span
+                        className={cn(
+                          "tag-label shrink-0",
+                          result.matchScore >= 0.75
+                            ? "text-emerald-600"
+                            : result.matchScore >= 0.45
+                              ? "text-black/45"
+                              : "text-black/30"
+                        )}
+                      >
+                        {result.matchScore >= 0.75
+                          ? "Close"
+                          : result.matchScore >= 0.45
+                            ? "Similar"
+                            : "Loose"}
+                      </span>
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            </>
           )}
 
           {!isSearching && hasSearched && results.length === 0 && !error && (
-            <div className="py-8 text-center">
-              <p className="text-sm font-medium text-black/70">No products found</p>
-              <p className="mt-1 text-xs text-black/50">
-                Try a shorter search — just the brand or product name.
+            <div className="py-10 text-center">
+              <Package className="mx-auto size-7 text-black/15" />
+              <p className="mt-3 text-sm font-medium text-black/70">Nothing matched</p>
+              <p className="mx-auto mt-1 max-w-[16rem] text-xs text-black/50">
+                Shorter usually works better — try just the brand, or just the
+                product name.
               </p>
             </div>
           )}
 
           {!isSearching && !hasSearched && !error && (
-            <p className="py-8 text-center text-xs text-black/50">
-              Search the catalog to attach this price to the right product.
-            </p>
+            <div className="py-10 text-center">
+              <Search className="mx-auto size-7 text-black/15" />
+              <p className="mx-auto mt-3 max-w-[17rem] text-xs leading-relaxed text-black/50">
+                Find the product this shelf tag actually belongs to. Your scanned
+                price stays put.
+              </p>
+            </div>
           )}
         </div>
       </div>

@@ -2233,7 +2233,7 @@ export default function ScanTab() {
               {state.phase === "scanningBarcode" && barcodeHint && (
                 <div
                   role="status"
-                  className="px-3 py-1.5 rounded-lg bg-amber-500/90 text-[11px] font-medium text-amber-950 max-w-[220px]"
+                  className="px-3 py-1.5 rounded-lg bg-[#f5a524] text-[11px] font-medium text-[#42290a] max-w-[220px]"
                 >
                   {barcodeHint}
                 </div>

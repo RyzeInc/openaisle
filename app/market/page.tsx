@@ -224,14 +224,14 @@ function TopBar() {
           />
           <span
             className={cn(
-              "font-medium",
+              "font-medium tabular-nums",
               isActive ? "text-emerald-700" : "text-zinc-600"
             )}
           >
             {stats === undefined
               ? "Checking activity…"
               : isActive
-                ? `${stats.obs24h} prices today`
+                ? `${stats.obs24h.toLocaleString()} prices today`
                 : "No scans in 24h"}
           </span>
         </div>

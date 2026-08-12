@@ -223,9 +223,10 @@ export function BasketItemRow({
 
         {/* Price row: price + verification + timestamp */}
         <div className="flex items-center gap-2 mt-1.5 flex-wrap">
-          {/* Price */}
+          {/* Price. `.price-figure` is the house rule: numerals read as a
+              printed tag, never as body copy. */}
           {lineTotal != null && (
-            <span className="text-base font-semibold text-zinc-900">
+            <span className="price-figure text-base text-zinc-900">
               {formatPrice(lineTotal)}
             </span>
           )}

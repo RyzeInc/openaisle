@@ -204,8 +204,8 @@ export default function AdminPage() {
   if (isAdmin === undefined) {
     return (
       <div className="min-h-screen bg-[#0a0a0f] flex items-center justify-center">
-        <div className="flex items-center gap-3 text-white/60">
-          <RefreshCw className="w-5 h-5 animate-spin" />
+        <div className="flex items-center gap-3 text-zinc-400">
+          <RefreshCw className="w-5 h-5 animate-spin text-orange-400" />
           <span className="text-sm">Checking access…</span>
         </div>
       </div>
@@ -216,18 +216,18 @@ export default function AdminPage() {
     return (
       <div className="min-h-screen bg-[#0a0a0f] flex items-center justify-center px-6">
         <div className="max-w-sm text-center">
-          <div className="w-14 h-14 rounded-full bg-white/5 border border-white/10 flex items-center justify-center mx-auto mb-5">
-            <AlertCircle className="w-6 h-6 text-white/40" />
+          <div className="w-14 h-14 rounded-full bg-orange-500/10 border border-orange-500/30 flex items-center justify-center mx-auto mb-5">
+            <AlertCircle className="w-6 h-6 text-orange-400" />
           </div>
           <h1 className="text-lg font-semibold text-white mb-2">
             This page isn&apos;t available
           </h1>
-          <p className="text-sm text-white/50 mb-6">
+          <p className="text-sm text-zinc-400 mb-6">
             Your account doesn&apos;t have access to the admin dashboard.
           </p>
           <a
             href="/scan"
-            className="inline-flex items-center justify-center px-4 py-2 rounded-lg bg-white/10 hover:bg-white/15 border border-white/10 text-sm text-white transition-colors"
+            className="inline-flex items-center justify-center px-4 py-2 rounded-lg bg-orange-500 hover:bg-orange-600 text-sm font-medium text-white transition-colors"
           >
             Back to OpenAisle
           </a>

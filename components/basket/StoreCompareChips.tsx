@@ -110,7 +110,7 @@ export function StoreCompareChips({
 
               {/* Total */}
               <span className={cn(
-                "text-lg font-bold tabular-nums",
+                "price-figure text-lg",
                 isSelected ? "text-white" : "text-black"
               )}>
                 {formatPrice(store.totalCents)}
@@ -118,8 +118,8 @@ export function StoreCompareChips({
 
               {/* Savings indicator (when not selected) */}
               {!isSelected && savings > 0 && (
-                <span className="text-[10px] font-medium text-green-600">
-                  Save {formatPrice(savings)}
+                <span className="text-[10px] font-medium text-emerald-600">
+                  Save <span className="price-figure">{formatPrice(savings)}</span>
                 </span>
               )}
 
@@ -231,23 +231,23 @@ export function BasketTotal({
 
   return (
     <div className={cn("bg-white rounded-2xl p-4", className)}>
-      <div className="flex items-baseline justify-between">
-        <div>
-          <p className="text-sm text-zinc-500">
+      <div className="flex items-baseline justify-between gap-3">
+        <div className="min-w-0">
+          <p className="tag-label text-zinc-400">Basket total</p>
+          <p className="mt-1 text-sm text-zinc-500">
             {itemCount} item{itemCount !== 1 ? "s" : ""} at{" "}
             <span className="font-medium text-zinc-700">{storeName ?? "selected store"}</span>
           </p>
           {savings && savings > 0 && (
-            <p className="text-sm text-emerald-600 font-medium mt-0.5">
-              Saving {formatPrice(savings)} vs other stores
+            <p className="mt-0.5 text-sm font-medium text-emerald-600">
+              Saving <span className="price-figure">{formatPrice(savings)}</span> vs
+              other stores
             </p>
           )}
         </div>
-        <div className="text-right">
-          <p className="text-3xl font-bold text-zinc-900 tabular-nums">
-            {formatPrice(totalCents)}
-          </p>
-        </div>
+        <p className="price-figure shrink-0 text-3xl text-zinc-900">
+          {formatPrice(totalCents)}
+        </p>
       </div>
     </div>
   );

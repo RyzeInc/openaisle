@@ -68,7 +68,7 @@ export default function PostForm({
       <div className="flex justify-end">
         <button
           type="submit"
-          className="inline-flex items-center gap-2 px-4 py-2 text-sm font-semibold text-white bg-blue-600 rounded-md disabled:opacity-50"
+          className="inline-flex items-center gap-2 px-4 py-2 text-sm font-semibold text-white bg-[#6c47ff] rounded-full active:scale-95 transition-transform disabled:opacity-50 disabled:active:scale-100"
           disabled={!content.trim() || isPosting}
         >
           {isPosting && <Loader2 className="size-4 animate-spin" />}

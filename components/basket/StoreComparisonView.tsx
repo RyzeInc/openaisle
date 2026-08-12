@@ -83,11 +83,11 @@ export function StoreComparisonView({
   return (
     <div className={cn("space-y-2", className)}>
       {/* Header */}
-      <div className="flex items-center justify-between px-1 mb-4">
-        <h2 className="font-semibold text-zinc-900">Compare Store Prices</h2>
+      <div className="flex items-baseline justify-between px-1 mb-4">
+        <h2 className="tag-label text-zinc-400">Ranked cheapest first</h2>
         {maxSavings > 0 && (
-          <span className="text-sm text-emerald-600 font-medium">
-            Save up to {formatPrice(maxSavings)}
+          <span className="text-sm font-medium text-emerald-600">
+            Spread <span className="price-figure">{formatPrice(maxSavings)}</span>
           </span>
         )}
       </div>
@@ -170,18 +170,18 @@ export function StoreComparisonView({
             {/* Price */}
             <div className="shrink-0 text-right">
               <div className={cn(
-                "font-bold text-lg",
+                "price-figure text-lg",
                 isCurrent ? "text-emerald-900" : "text-zinc-900"
               )}>
                 {formatPrice(store.totalCents)}
               </div>
               {savingsVsCurrent > 0 && (
-                <div className="text-xs font-medium text-green-600">
-                  Save {formatPrice(savingsVsCurrent)}
+                <div className="price-figure text-xs text-emerald-600">
+                  −{formatPrice(savingsVsCurrent)}
                 </div>
               )}
               {savingsVsCurrent < 0 && (
-                <div className="text-xs font-medium text-red-500">
+                <div className="price-figure text-xs text-red-500">
                   +{formatPrice(Math.abs(savingsVsCurrent))}
                 </div>
               )}

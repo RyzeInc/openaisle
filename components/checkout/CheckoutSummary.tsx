@@ -113,82 +113,91 @@ export function CheckoutSummary({
 
       {/* Items Summary */}
       <div className="px-4 py-4 border-b border-zinc-100">
-        <div className="flex items-center justify-between mb-3">
-          <h3 className="font-semibold text-zinc-900">
+        <div className="flex items-baseline justify-between mb-3">
+          <h3 className="tag-label text-zinc-400">
             {itemCount} item{itemCount !== 1 ? "s" : ""}
           </h3>
-          <div className="flex items-center gap-3">
+          <div className="flex items-center gap-2">
             {substitutedCount > 0 && (
               <span className="text-xs px-2 py-1 rounded-full bg-amber-50 text-amber-700 font-medium">
                 {substitutedCount} swapped
               </span>
             )}
             {saleCount > 0 && (
-              <span className="text-xs px-2 py-1 rounded-full bg-green-50 text-green-700 font-medium">
+              <span className="text-xs px-2 py-1 rounded-full bg-emerald-50 text-emerald-700 font-medium">
                 {saleCount} on sale
               </span>
             )}
           </div>
         </div>
 
-        {/* Compact item list */}
-        <div className="space-y-2 max-h-[200px] overflow-y-auto">
-          {items.slice(0, 5).map((item) => (
-            <div key={item.id} className="flex items-center gap-3">
-              <div className={cn(
-                "shrink-0 size-10 rounded-lg flex items-center justify-center text-xs font-bold",
-                item.isSubstituted ? "bg-amber-100 text-amber-700" : "bg-zinc-100 text-zinc-600"
-              )}>
+        {/*
+          Item lines, set like a printed receipt: quantity in the margin, name
+          on the leader, price aligned right in tabular numerals so the column
+          reads straight down.
+        */}
+        <ul className="space-y-2.5">
+          {items.map((item) => (
+            <li key={item.id} className="flex items-baseline gap-3">
+              <span
+                className={cn(
+                  "price-figure shrink-0 text-xs tabular-nums",
+                  item.isSubstituted ? "text-amber-600" : "text-zinc-400"
+                )}
+              >
                 {item.quantity}×
-              </div>
-              <div className="flex-1 min-w-0">
-                <div className="text-sm text-zinc-900 truncate">
+              </span>
+              <span className="receipt-row min-w-0 flex-1 text-zinc-500">
+                <span className="min-w-0 truncate text-sm text-zinc-900">
                   {item.brand && <span className="text-zinc-500">{item.brand} </span>}
                   {item.name}
-                </div>
-              </div>
-              <div className="shrink-0 text-sm font-medium text-zinc-900">
-                {formatPrice(item.priceCents * item.quantity)}
-              </div>
-            </div>
+                </span>
+                <span className="price-figure order-last shrink-0 text-sm text-zinc-900">
+                  {formatPrice(item.priceCents * item.quantity)}
+                </span>
+              </span>
+            </li>
           ))}
-          {items.length > 5 && (
-            <div className="text-sm text-zinc-500 text-center py-2">
-              +{items.length - 5} more items
-            </div>
-          )}
-        </div>
+        </ul>
       </div>
 
-      {/* Price Breakdown */}
-      <div className="px-4 py-4 space-y-3">
-        <div className="flex items-center justify-between text-sm">
-          <span className="text-zinc-500">Subtotal</span>
-          <span className="text-zinc-900">{formatPrice(subtotalCents)}</span>
+      {/* Price Breakdown — dotted leaders, the way a till roll prints them */}
+      <div className="px-4 py-4 space-y-2.5">
+        <div className="receipt-row text-sm text-zinc-500">
+          <span>Subtotal</span>
+          <span className="price-figure order-last text-zinc-900">
+            {formatPrice(subtotalCents)}
+          </span>
         </div>
 
         {savingsCents !== undefined && savingsCents > 0 && (
-          <div className="flex items-center justify-between text-sm">
-            <span className="text-green-600 flex items-center gap-1.5">
+          <div className="receipt-row text-sm text-emerald-600">
+            <span className="flex items-center gap-1.5">
               <Percent className="size-4" />
               Savings
             </span>
-            <span className="text-green-600 font-medium">-{formatPrice(savingsCents)}</span>
+            <span className="price-figure order-last">
+              −{formatPrice(savingsCents)}
+            </span>
           </div>
         )}
 
         {taxCents !== undefined && (
-          <div className="flex items-center justify-between text-sm">
-            <span className="text-zinc-500">Est. Tax</span>
-            <span className="text-zinc-900">{formatPrice(taxCents)}</span>
+          <div className="receipt-row text-sm text-zinc-500">
+            <span>Est. Tax</span>
+            <span className="price-figure order-last text-zinc-900">
+              {formatPrice(taxCents)}
+            </span>
           </div>
         )}
 
         <div className="h-px bg-zinc-200" />
 
-        <div className="flex items-center justify-between">
-          <span className="text-lg font-semibold text-zinc-900">Est. Total</span>
-          <span className="text-xl font-bold text-zinc-900">{formatPrice(estimatedTotalCents)}</span>
+        <div className="flex items-baseline justify-between pt-1">
+          <span className="tag-label text-zinc-400">Est. Total</span>
+          <span className="price-figure text-3xl text-zinc-900">
+            {formatPrice(estimatedTotalCents)}
+          </span>
         </div>
       </div>
 
@@ -218,26 +227,26 @@ export function CheckoutSummary({
           )}
         </div>
 
-        {/* Primary checkout */}
+        {/* Primary checkout. Flat ink, not a gradient — the rest of the
+            product treats colour as information, never as decoration. */}
         {onCheckout && (
           <button
             type="button"
             onClick={onCheckout}
             disabled={isCheckingOut}
             className={cn(
-              "w-full py-4 rounded-2xl font-semibold text-white transition-all",
-              "bg-gradient-to-r from-emerald-500 to-emerald-600",
-              "hover:from-emerald-600 hover:to-emerald-700",
-              "active:scale-[0.98]",
-              "disabled:opacity-50 disabled:cursor-not-allowed"
+              "w-full py-4 rounded-2xl font-semibold text-white transition-colors",
+              "bg-emerald-600 hover:bg-emerald-700",
+              "active:scale-[0.98] disabled:opacity-50 disabled:cursor-not-allowed"
             )}
           >
-            {isCheckingOut ? "Processing..." : "Go to Store"}
+            {isCheckingOut ? "Processing…" : "Go to Store"}
           </button>
         )}
 
-        <p className="text-xs text-center text-zinc-400">
-          Prices shown are estimates. Final prices at register may vary.
+        <p className="text-xs text-center text-zinc-500">
+          Prices are what shoppers last recorded here. The register is the
+          final word.
         </p>
       </div>
     </div>

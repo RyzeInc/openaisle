@@ -325,20 +325,32 @@ a,
 }
 
 /* ═══════════════════════════════════════════════════════════════════════
-   LANDING — "shelf tag" design language
+   "SHELF TAG" DESIGN LANGUAGE
    The visual system is built from the printed price label clipped to a
    grocery shelf: warm paper stock, an amber rail, monospace numerals,
    and a barcode. See components/landing/illustrations.tsx.
+
+   The palette lives on :root, not on .landing — the helpers below
+   (.shelf-tag in particular) read these tokens, so scoping them to the
+   marketing pages left the whole system inert inside the app, where the
+   amber rail silently resolved to nothing.
    ═══════════════════════════════════════════════════════════════════════ */
 
-.landing {
+:root {
   --oa-paper: #fdfcf9;
   --oa-paper-deep: #f7f5ef;
+  /* App chrome: the warmer cream the tab shell and scan sheets sit on. */
+  --oa-shell: #f4efe6;
   --oa-ink: #12141a;
   --oa-blue: #4f6cff;
+  /* Primary action inside the app. Distinct from --oa-blue, which the
+     marketing pages and auth screens use. */
+  --oa-violet: #6c47ff;
   --oa-green: #10b981;
   --oa-amber: #f5a524;
+}
 
+.landing {
   background: var(--oa-paper);
   color: var(--oa-ink);
 }

@@ -1,47 +1,50 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useSyncExternalStore } from "react";
 import { OnboardingFlow } from "./OnboardingFlow";
 import { useUser } from "@clerk/nextjs";
 
+const storageKey = (userId: string) => `onboarding_seen_${userId}`;
+
+/**
+ * Shows the first-run walkthrough once per account.
+ *
+ * Read through `useSyncExternalStore` rather than an effect so the very first
+ * client render already knows the answer — an effect-based version briefly
+ * mounted the app underneath and then threw the walkthrough over the top of it.
+ *
+ * There used to be an extra "account created in the last 5 minutes" condition,
+ * which meant anyone who signed up and arrived even slightly later never saw
+ * this at all. The seen-key alone is enough to prevent repeats.
+ */
 export function OnboardingManager() {
   const { isLoaded, user } = useUser();
-  const [hasSeenOnboarding, setHasSeenOnboarding] = useState(true);
-  const [isLoading, setIsLoading] = useState(true);
+  const userId = user?.id;
 
-  useEffect(() => {
-    if (!isLoaded) return;
+  const seen = useSyncExternalStore(
+    subscribeToStorage,
+    () => (userId ? window.localStorage.getItem(storageKey(userId)) !== null : true),
+    () => true // Server render: assume seen, so nothing flashes during hydration.
+  );
 
-    if (!user) {
-      setIsLoading(false);
-      return;
-    }
+  if (!isLoaded || !userId || seen) return null;
 
-    /**
-     * Shown once per account, tracked in localStorage.
-     *
-     * There used to be an additional "created within the last 5 minutes"
-     * condition, which meant anyone who signed up and arrived even slightly
-     * later never saw it. The seen-key alone is enough to prevent repeats.
-     */
-    const onboardingKey = `onboarding_seen_${user.id}`;
-    if (!localStorage.getItem(onboardingKey)) {
-      setHasSeenOnboarding(false);
-    }
+  return (
+    <OnboardingFlow
+      onComplete={() => {
+        window.localStorage.setItem(storageKey(userId), "true");
+        // Notify this tab; `storage` only fires in other tabs.
+        window.dispatchEvent(new Event("onboarding-seen"));
+      }}
+    />
+  );
+}
 
-    setIsLoading(false);
-  }, [isLoaded, user]);
-
-  const handleOnboardingComplete = () => {
-    if (user) {
-      const onboardingKey = `onboarding_seen_${user.id}`;
-      localStorage.setItem(onboardingKey, "true");
-      setHasSeenOnboarding(true);
-    }
+function subscribeToStorage(onChange: () => void) {
+  window.addEventListener("storage", onChange);
+  window.addEventListener("onboarding-seen", onChange);
+  return () => {
+    window.removeEventListener("storage", onChange);
+    window.removeEventListener("onboarding-seen", onChange);
   };
-
-  if (isLoading) return null;
-  if (hasSeenOnboarding) return null;
-
-  return <OnboardingFlow onComplete={handleOnboardingComplete} />;
 }

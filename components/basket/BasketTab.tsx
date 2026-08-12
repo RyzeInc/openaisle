@@ -22,6 +22,7 @@ import { StoreSelector, type StoreOption } from "./StoreSelector";
 import { InfoMenu, InfoButton } from "./InfoMenu";
 import { ProductDetailSheet } from "./ProductDetailSheet";
 import { CheckoutSummary } from "@/components/checkout/CheckoutSummary";
+import { BarcodeRule } from "@/components/landing/illustrations";
 import { SwipeableRow } from "@/components/ui/swipeable-row";
 import { SkeletonBasketRow } from "@/components/ui/skeleton";
 import { ErrorBoundary } from "@/components/ui/error";
@@ -392,6 +393,17 @@ function BasketContent() {
     router.push("/about");
   }, [router]);
 
+  /**
+   * Gap between the cheapest store and the most expensive one that actually
+   * has the basket. This is the number the whole tab exists to surface, so it
+   * gets stated plainly rather than left for the reader to derive from chips.
+   */
+  const cheapestSaving = useMemo(() => {
+    if (storeTotals.length < 2) return 0;
+    const totals = storeTotals.map((s) => s.totalCents);
+    return Math.max(...totals) - Math.min(...totals);
+  }, [storeTotals]);
+
   // Shape basket lines for the checkout review sheet.
   const checkoutItems = useMemo(
     () =>
@@ -534,7 +546,21 @@ function BasketContent() {
             at-a-glance answer; the toggle opens the ranked breakdown.
           */}
           {!selectionMode && basketItems.length > 0 && (
-            <div className="px-4 pt-2 pb-1">
+            <div className="px-4 pt-3 pb-1">
+              <div className="mb-2 flex items-baseline justify-between">
+                <p className="tag-label text-zinc-400">Same basket, every store</p>
+                {/* Suppressed while expanded — the ranked list below states
+                    the same spread, and printing it twice reads as noise. */}
+                {cheapestSaving > 0 && !showAllStores && (
+                  <p className="text-xs text-emerald-600">
+                    Save up to{" "}
+                    <span className="price-figure">
+                      ${(cheapestSaving / 100).toFixed(2)}
+                    </span>
+                  </p>
+                )}
+              </div>
+
               <StoreCompareChips
                 stores={storeTotals}
                 selectedStoreId={currentStoreId ?? undefined}
@@ -548,7 +574,11 @@ function BasketContent() {
                 aria-expanded={showAllStores}
                 className="mt-2 flex w-full items-center justify-center gap-1 rounded-xl border border-zinc-200 py-2.5 text-sm font-medium text-zinc-700 hover:bg-zinc-50 transition-colors"
               >
-                {showAllStores ? "Hide store comparison" : "Compare all stores"}
+                {showAllStores
+                  ? "Hide store comparison"
+                  : storeTotals.length > 0
+                    ? `Compare all ${storeTotals.length} stores`
+                    : "Compare stores"}
                 <ChevronDown
                   className={cn(
                     "size-4 transition-transform",
@@ -692,13 +722,24 @@ function BasketContent() {
             aria-label="Review shopping list"
             className="fixed inset-x-0 bottom-0 z-50 max-h-[88vh] overflow-y-auto rounded-t-3xl bg-white pb-[calc(24px+env(safe-area-inset-bottom))]"
           >
-            <div className="sticky top-0 z-10 flex items-center justify-between border-b border-zinc-100 bg-white px-4 py-3">
-              <h2 className="text-lg font-semibold">Your list</h2>
+            {/* The shelf tag's amber rail — marks this as a printed record */}
+            <div
+              aria-hidden
+              className="sticky top-0 z-20 h-1.5 bg-[var(--oa-amber)]"
+            />
+
+            <div className="sticky top-1.5 z-10 flex items-start justify-between border-b border-zinc-100 bg-white px-4 py-3">
+              <div>
+                <p className="tag-label text-zinc-400">Shopping list</p>
+                <h2 className="mt-0.5 text-lg font-semibold leading-tight">
+                  {currentStore?.chainName ?? currentStore?.name ?? "Your basket"}
+                </h2>
+              </div>
               <button
                 type="button"
                 onClick={() => setShowCheckout(false)}
                 aria-label="Close"
-                className="flex size-11 items-center justify-center rounded-full text-zinc-500 hover:bg-zinc-100"
+                className="-mr-2 flex size-11 shrink-0 items-center justify-center rounded-full text-zinc-500 hover:bg-zinc-100"
               >
                 <X className="size-5" />
               </button>
@@ -729,6 +770,9 @@ function BasketContent() {
                 }}
                 onCopyList={handleCopyList}
               />
+
+              {/* Closes the receipt the way a real one ends. */}
+              <BarcodeRule className="mt-6 h-5 w-full text-zinc-300" />
             </div>
           </div>
         </>
@@ -766,7 +810,7 @@ function BasketContent() {
               <button
                 type="button"
                 onClick={handleClearBasket}
-                className="flex-1 rounded-xl bg-red-600 py-2.5 text-sm font-semibold text-white hover:bg-red-700"
+                className="flex-1 rounded-xl bg-red-500 py-2.5 text-sm font-semibold text-white hover:bg-red-600"
               >
                 Clear basket
               </button>

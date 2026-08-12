@@ -107,7 +107,7 @@ export default function PostsTab() {
             <div className="flex items-center justify-between mb-3">
               <button
                 type="button"
-                className="text-sm text-blue-600 hover:underline"
+                className="text-sm text-[#6c47ff] hover:underline"
                 onClick={() => setComposerOpen(false)}
               >
                 Close
