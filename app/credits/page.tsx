@@ -15,12 +15,14 @@ function Out({ href, children }: { href: string; children: React.ReactNode }) {
 }
 
 const PHOTOS: [string, string, string][] = [
-  ["Grocery aisle", "Franki Chamaki on Unsplash", "https://unsplash.com/photos/ivfp_yxZuYQ"],
-  ["Fruit shelves with price tags", "Gemma C on Unsplash", "https://unsplash.com/photos/stpjHJGqZyw"],
-  ["Wall of vegetables", "nicotitto on Unsplash", "https://unsplash.com/photos/D6Tu_L3chLE"],
-  ["Shopper with a basket", "Tara Clark on Unsplash", "https://unsplash.com/photos/Gk8LG7dsHWA"],
+  ["Two shoppers comparing shelves", "Ninthgrid on Unsplash", "https://unsplash.com/photos/Hy4l4WV2vPc"],
+  ["Cooking at home", "Brooke Lark on Unsplash", "https://unsplash.com/photos/UX87Pz74ukY"],
+  ["Shopper with a mobility cart", "Amigo Mobility on Unsplash", "https://unsplash.com/photos/xnWM1LwY75s"],
+  ["Farmers market", "Jason Ng on Unsplash", "https://unsplash.com/photos/yGTdnZ_QWog"],
+  ["Grapes on a market stand", "Lisa Summerour on Unsplash", "https://unsplash.com/photos/Q7SXvaHyBAs"],
+  ["Grapes sorted by color", "Shalev Cohen on Unsplash", "https://unsplash.com/photos/ohteTS9PS1w"],
+  ["Produce with shelf tags", "Dillon Kydd on Unsplash", "https://unsplash.com/photos/sdGHxl9DZqw"],
   ["Two people at a gourd market", "Land O Lakes on Unsplash", "https://unsplash.com/photos/BlXa_riHlp4"],
-  ["Handwritten price sign", "Matheus Bertelli on Pexels", "https://www.pexels.com/photo/30893256/"],
 ];
 
 export default function CreditsPage() {

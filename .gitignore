@@ -52,4 +52,4 @@ next-env.d.ts
 filtered-en.openfoodfacts.org.products.csv
 
 # Full-size stock photo originals; the site uses the copies in public/photos
-docs/OpenAisle-free-photos/
+docs/OpenAisle-free-photos*/

@@ -13,11 +13,11 @@ import { Ledger, LiveComparison } from "@/components/find/LandingLive";
 import { VerdictChip } from "@/components/find/PriceVerdict";
 import { APP_URL } from "@/lib/site";
 
-import fruitShelves from "@/public/photos/fruit-shelves.jpg";
-import aisle from "@/public/photos/aisle.jpg";
-import shopper from "@/public/photos/shopper-basket.jpg";
-import vegetableWall from "@/public/photos/vegetable-wall.jpg";
-import handwrittenSign from "@/public/photos/handwritten-sign.jpg";
+import shoppersComparing from "@/public/photos/shoppers-comparing.jpg";
+import cookingAtHome from "@/public/photos/cooking-at-home.jpg";
+import mobilityCart from "@/public/photos/mobility-cart.jpg";
+import farmersMarket from "@/public/photos/farmers-market.jpg";
+import grapesStand from "@/public/photos/grapes-stand.jpg";
 
 function Hero() {
   return (
@@ -59,20 +59,20 @@ function Hero() {
             aria-hidden
             className="absolute inset-0 translate-x-3 translate-y-3 rounded-[2rem] bg-[var(--oa-amber)]"
           />
-          <div className="relative aspect-[4/5] overflow-hidden rounded-[2rem]">
+          <div className="relative aspect-square overflow-hidden rounded-[2rem]">
             <Image
-              src={fruitShelves}
-              alt="Shelves of oranges, apples and lemons in a grocery store, each with a price tag"
+              src={shoppersComparing}
+              alt="Two shoppers pointing at products as they compare a supermarket shelf"
               fill
               preload
               placeholder="blur"
               sizes="(min-width: 1024px) 480px, 90vw"
-              className="object-cover object-[30%_50%]"
+              className="object-cover"
             />
           </div>
 
           {/* .shelf-tag sets its own position, so the placement lives on a wrapper. */}
-          <div className="absolute -bottom-8 left-3 w-[17rem] sm:-left-6">
+          <div className="absolute -bottom-14 left-3 w-[17rem] sm:-bottom-8 sm:-left-6">
             <figure className="shelf-tag p-4 pt-6 !shadow-xl">
               <figcaption className="tag-label text-zinc-600">Example · grapes, per lb</figcaption>
               <ul className="mt-3 space-y-3">
@@ -201,23 +201,24 @@ const STEPS = [
   {
     title: "Look it up at home",
     body: "Type grapes, detergent or milk and see what nearby stores were charging. You never have to scan something first.",
-    photo: aisle,
-    alt: "A long grocery aisle with stocked shelves on both sides",
+    photo: cookingAtHome,
+    alt: "A child pouring sauce into a pan in a home kitchen while an adult helps and laughs",
+    position: "object-[30%_50%]",
     link: ["Search now", "/find"],
   },
   {
     title: "In the store, scan the tag",
     body: "Point your phone at the barcode and the shelf tag, check the price, save it. Adding takes a free account, and it’s how shoppers give back.",
     fine: "Barcodes are read on your phone. Tag photos are sent to our server and read by an AI service, and we keep saved ones to improve the reader.",
-    photo: shopper,
-    alt: "A shopper holding a wire basket while reaching into a produce shelf",
+    photo: mobilityCart,
+    alt: "A shopper on a mobility cart putting a loaf of bread into its basket",
     link: ["What happens to your photos", "/charter#photos"],
   },
   {
     title: "Neighbors fill in the rest",
     body: "Other shoppers see a handle, never your real name or email. Every sighting is counted, so you can tell a price many people have logged from a single glance by one.",
-    photo: vegetableWall,
-    alt: "A wall of fresh vegetables arranged on store shelves",
+    photo: farmersMarket,
+    alt: "Shoppers buying green beans at a busy outdoor farmers market",
     link: ["How trust works", "/about#trust"],
   },
 ];
@@ -240,7 +241,7 @@ function HowItWorks() {
                   fill
                   placeholder="blur"
                   sizes="(min-width: 1024px) 540px, 90vw"
-                  className="object-cover"
+                  className={`object-cover ${step.position ?? ""}`}
                 />
               </div>
               <div>
@@ -289,11 +290,12 @@ function FounderNote() {
       <div className="mx-auto grid max-w-5xl items-center gap-12 px-5 sm:px-8 md:grid-cols-[0.7fr_1.3fr] md:gap-16">
         <div className="relative mx-auto aspect-[3/4] w-full max-w-[18rem] -rotate-2 overflow-hidden rounded-2xl shadow-xl">
           <Image
-            src={handwrittenSign}
-            alt="A handwritten price sign pegged to a line above a market stall"
+            src={grapesStand}
+            alt="Baskets of red, green and black grapes lined up on a market stand"
             fill
             placeholder="blur"
-            sizes="288px"
+            // A landscape photo in a portrait frame: ask by height, not width.
+            sizes="576px"
             className="object-cover"
           />
         </div>

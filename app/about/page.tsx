@@ -4,7 +4,8 @@ import Link from "next/link";
 import { SiteShell } from "@/components/landing/SiteShell";
 import { APP_URL } from "@/lib/site";
 
-import vegetableWall from "@/public/photos/vegetable-wall.jpg";
+import shelfTags from "@/public/photos/shelf-tags.jpg";
+import grapes from "@/public/photos/grapes-by-color.jpg";
 import marketCouple from "@/public/photos/market-couple.jpg";
 
 export const metadata: Metadata = {
@@ -29,8 +30,8 @@ function Intro() {
       <div className="mx-auto mt-12 max-w-6xl px-5 sm:px-8">
         <div className="relative aspect-[4/3] overflow-hidden rounded-[2rem] sm:aspect-[21/9]">
           <Image
-            src={vegetableWall}
-            alt="A wall of fresh vegetables arranged on store shelves"
+            src={shelfTags}
+            alt="Onions and sweet potatoes in a grocery store, with a price tag on every ledge"
             fill
             preload
             placeholder="blur"
@@ -48,6 +49,16 @@ function FounderLetter() {
     <section className="py-20 lg:py-28">
       <article className="mx-auto max-w-2xl px-5 sm:px-8">
         <h2 className="display text-4xl sm:text-5xl">It started with grapes.</h2>
+        <div className="relative mt-8 aspect-[3/2] overflow-hidden rounded-[2rem]">
+          <Image
+            src={grapes}
+            alt="Black, green and red grapes piled by color on a market stall"
+            fill
+            placeholder="blur"
+            sizes="(min-width: 720px) 608px, 90vw"
+            className="object-cover"
+          />
+        </div>
         <div className="mt-8 space-y-5 text-xl leading-relaxed text-zinc-800">
           <p>
             I was in Aldi, looking at grapes, and I didn&rsquo;t know if it made more sense to buy
