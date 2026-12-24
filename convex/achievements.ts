@@ -1,6 +1,10 @@
 // convex/achievements.ts
 import { mutation, query } from "./_generated/server";
 import { v } from "convex/values";
+import {
+  DEFAULT_AVATAR_PARTS,
+  isAvatarEquipmentSlot,
+} from "../lib/avatarCustomization";
 
 // ============================================================================
 // BADGE DEFINITIONS
@@ -132,7 +136,7 @@ export const COSMETIC_DEFINITIONS = [
   {
     slug: "frame_basic",
     name: "Basic Frame",
-    description: "A simple circular frame",
+    description: "A simple faceted frame",
     type: "frame" as const,
     tier: "common" as const,
     unlockMethod: "default" as const,
@@ -150,6 +154,102 @@ export const COSMETIC_DEFINITIONS = [
     name: "Mint Background",
     description: "A fresh mint green background",
     type: "background" as const,
+    tier: "common" as const,
+    unlockMethod: "default" as const,
+  },
+  {
+    slug: "bottom_market_overalls",
+    name: "Market Overalls Bottom",
+    description: "The default lower half of the Market Buddy overalls",
+    type: "bottom" as const,
+    tier: "common" as const,
+    unlockMethod: "default" as const,
+  },
+  {
+    slug: "bottom_none",
+    name: "No Bottom",
+    description: "Removes the equipped bottom layer",
+    type: "bottom" as const,
+    tier: "common" as const,
+    unlockMethod: "default" as const,
+  },
+  {
+    slug: "top_market_overalls",
+    name: "Market Overalls Top",
+    description: "The default Market Buddy shirt and overall bib",
+    type: "top" as const,
+    tier: "common" as const,
+    unlockMethod: "default" as const,
+  },
+  {
+    slug: "top_none",
+    name: "No Top",
+    description: "Removes the equipped top layer",
+    type: "top" as const,
+    tier: "common" as const,
+    unlockMethod: "default" as const,
+  },
+  {
+    slug: "hair_none",
+    name: "No Hair",
+    description: "Leaves the head clear for hats and future hairstyles",
+    type: "hair" as const,
+    tier: "common" as const,
+    unlockMethod: "default" as const,
+  },
+  {
+    slug: "face_friendly",
+    name: "Friendly Face",
+    description: "The Market Buddy's default warm expression",
+    type: "face" as const,
+    tier: "common" as const,
+    unlockMethod: "default" as const,
+  },
+  {
+    slug: "eyes_round",
+    name: "Round Eyes",
+    description: "The Market Buddy's default bright eyes",
+    type: "eyes" as const,
+    tier: "common" as const,
+    unlockMethod: "default" as const,
+  },
+  {
+    slug: "hat_market",
+    name: "Market Hat",
+    description: "The signature explorer hat and leaf",
+    type: "hat" as const,
+    tier: "common" as const,
+    unlockMethod: "default" as const,
+  },
+  {
+    slug: "hat_none",
+    name: "No Hat",
+    description: "Removes the equipped hat layer",
+    type: "hat" as const,
+    tier: "common" as const,
+    unlockMethod: "default" as const,
+  },
+  {
+    slug: "left_hand_basket",
+    name: "Produce Basket",
+    description: "The signature canvas basket filled with market produce",
+    type: "left_hand" as const,
+    tier: "common" as const,
+    unlockMethod: "default" as const,
+  },
+  {
+    slug: "left_hand_none",
+    name: "Empty Left Hand",
+    description: "Leaves the left hand ready for a future accessory",
+    type: "left_hand" as const,
+    tier: "common" as const,
+    unlockMethod: "default" as const,
+  },
+  {
+    slug: "right_hand_none",
+    name: "Empty Right Hand",
+    description: "Leaves the right hand ready for a future accessory",
+    type: "right_hand" as const,
     tier: "common" as const,
     unlockMethod: "default" as const,
   },
@@ -441,6 +541,16 @@ export const getMyCosmetics = query({
         .query("userCosmetics")
         .withIndex("by_user", (q) => q.eq("userId", user._id))
         .collect();
+
+      const avatarLoadout = await ctx.db
+        .query("avatarLoadouts")
+        .withIndex("by_user", (q) => q.eq("userId", user._id))
+        .unique();
+      const equippedPartSlugs = new Set(
+        Object.values(avatarLoadout?.parts ?? DEFAULT_AVATAR_PARTS).filter(
+          (value): value is string => typeof value === "string",
+        ),
+      );
       
       // Use string comparison for Set since Convex IDs are objects
       const unlockedCosmeticIdStrings = new Set(userCosmetics.map((uc) => uc.cosmeticId.toString()));
@@ -454,7 +564,9 @@ export const getMyCosmetics = query({
         cosmetics: allCosmetics.map((cosmetic) => ({
           ...cosmetic,
           unlocked: unlockedCosmeticIdStrings.has(cosmetic._id.toString()) || defaultCosmeticSlugs.includes(cosmetic.slug),
-          equipped: userCosmetics.find((uc) => uc.cosmeticId.toString() === cosmetic._id.toString())?.equipped ?? false,
+          equipped: isAvatarEquipmentSlot(cosmetic.type)
+            ? equippedPartSlugs.has(cosmetic.slug)
+            : (userCosmetics.find((uc) => uc.cosmeticId.toString() === cosmetic._id.toString())?.equipped ?? false),
         })),
         unlockedCosmetics: userCosmetics,
         equipped: userCosmetics.filter((uc) => uc.equipped),
@@ -593,6 +705,14 @@ export const unequipCosmeticType = mutation({
       v.literal("background"),
       v.literal("accessory"),
       v.literal("effect"),
+      v.literal("bottom"),
+      v.literal("top"),
+      v.literal("hair"),
+      v.literal("face"),
+      v.literal("eyes"),
+      v.literal("hat"),
+      v.literal("left_hand"),
+      v.literal("right_hand"),
     ),
   },
   handler: async (ctx, { type }) => {

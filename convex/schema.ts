@@ -504,7 +504,15 @@ const schema = defineSchema({
       v.literal("frame"), // profile frame/border
       v.literal("background"), // avatar background color/pattern
       v.literal("accessory"), // hat, glasses, etc.
-      v.literal("effect") // sparkle, glow, etc.
+      v.literal("effect"), // sparkle, glow, etc.
+      v.literal("bottom"),
+      v.literal("top"),
+      v.literal("hair"),
+      v.literal("face"),
+      v.literal("eyes"),
+      v.literal("hat"),
+      v.literal("left_hand"),
+      v.literal("right_hand")
     ),
     tier: v.union(v.literal("common"), v.literal("rare"), v.literal("epic"), v.literal("legendary")),
     // Unlock method
@@ -527,6 +535,38 @@ const schema = defineSchema({
   })
     .index("by_user", ["userId"])
     .index("by_user_cosmetic", ["userId", "cosmeticId"]),
+
+  /**
+   * One versioned avatar composition per user. Part values are stable catalog
+   * slugs; colors are normalized six-digit hex strings. Keeping composition
+   * separate from SVG assets allows art packs to evolve without data changes.
+   */
+  avatarLoadouts: defineTable({
+    userId: v.id("users"),
+    schemaVersion: v.number(),
+    parts: v.object({
+      background: v.string(),
+      bottom: v.string(),
+      top: v.string(),
+      hair: v.string(),
+      face: v.string(),
+      eyes: v.string(),
+      hat: v.string(),
+      left_hand: v.string(),
+      right_hand: v.string(),
+    }),
+    colors: v.object({
+      body: v.string(),
+      eyes: v.string(),
+      hair: v.string(),
+      facial_hair: v.string(),
+      pants_primary: v.string(),
+      shirt_primary: v.string(),
+      shirt_secondary: v.string(),
+      shoes: v.string(),
+    }),
+    updatedAt: v.number(),
+  }).index("by_user", ["userId"]),
 
   // ---- contribution tracking ----
   contributionLog: defineTable({

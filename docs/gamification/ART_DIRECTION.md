@@ -63,6 +63,9 @@ that do not preview SVG.
 
 ## Avatar grammar
 
+The implementation and artist handoff rules are defined in the
+[avatar asset contract](AVATAR_ASSET_CONTRACT.md).
+
 The Aisle Scout is an original identity token built from five deterministic SVG
 layers:
 
@@ -71,6 +74,19 @@ layers:
 3. Frame
 4. Accessory
 5. Effect
+
+The permanent mascot silhouette includes the warm rounded scout, explorer hat
+and leaf, deep-green overalls, boots, produce, and canvas market basket. These
+features do not disappear when cosmetics change. The signature default uses a
+teal faceted market-token background and matching hexagonal frame.
+
+Review the mascot at full size in the dedicated
+[default avatar SVG](default-avatar.svg), or use the
+[PNG review copy](default-avatar.png) in tools that do not animate SVG.
+
+At hero sizes the scout breathes gently, blinks, and has a small leaf sway and
+background shimmer. These motions are decorative, restrained, and disabled by
+`prefers-reduced-motion`.
 
 Only one item from each cosmetic type can be equipped. All cosmetics use the
 same view box and anchor points, so a new frame, background, accessory, or

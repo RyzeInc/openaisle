@@ -4,6 +4,7 @@ import * as React from "react";
 import { cn } from "@/lib/utils";
 import { Flame, Award, Camera } from "lucide-react";
 import { Avatar } from "@/components/gamification/Avatar";
+import type { AvatarCustomization } from "@/lib/avatarCustomization";
 
 /**
  * Leaderboard Widget Props
@@ -28,6 +29,7 @@ interface LeaderboardEntry {
   screenName: string;
   avatarId: string;
   equippedCosmetics?: string[];
+  avatarCustomization?: AvatarCustomization;
   totalObservations: number;
   totalPoints: number;
   photoVerified: number;
@@ -189,7 +191,8 @@ function LeaderboardRow({ entry }: { entry: LeaderboardEntry }) {
         screenName={entry.screenName}
         avatarId={entry.avatarId}
         equippedCosmetics={entry.equippedCosmetics}
-        size={36}
+        customization={entry.avatarCustomization}
+        size={44}
       />
 
       {/* User Info */}

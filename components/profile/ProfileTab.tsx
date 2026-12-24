@@ -9,7 +9,13 @@ import { api } from "@/convex/_generated/api";
 import { Avatar, CosmeticPreview, isCosmeticSlug } from "@/components/gamification/Avatar";
 import { BadgeArt, type BadgeTier } from "@/components/gamification/BadgeArt";
 import { RewardCelebration } from "@/components/gamification/RewardCelebration";
+import AvatarStudio from "@/components/profile/AvatarStudio";
 import ScreenNamePicker from "@/components/profile/ScreenNamePicker";
+import {
+  isAvatarEquipmentSlot,
+  type AvatarColorSlot,
+  type AvatarEquipmentSlot,
+} from "@/lib/avatarCustomization";
 import { 
   ChevronRight, 
   LogOut, 
@@ -37,7 +43,11 @@ function daysSince(ts: number) {
 }
 
 type AchievementTab = "badges" | "streaks" | "cosmetics";
-type CosmeticType = "frame" | "background" | "accessory" | "effect";
+type CosmeticType =
+  | "frame"
+  | "accessory"
+  | "effect"
+  | AvatarEquipmentSlot;
 
 interface ProfileCosmetic {
   _id: Id<"avatarCosmetics">;
@@ -185,6 +195,10 @@ export default function ProfileTab() {
     api.achievements.getMyCosmetics, 
     shouldQueryAchievements ? {} : "skip"
   );
+  const avatarCustomization = useQuery(
+    api.avatarCustomization.getMine,
+    shouldQueryAchievements ? {} : "skip",
+  );
   const contributionStats = useQuery(
     api.achievements.getContributionStats, 
     shouldQueryAchievements ? {} : "skip"
@@ -195,6 +209,9 @@ export default function ProfileTab() {
   const equipCosmetic = useMutation(api.achievements.equipCosmetic);
   const unequipCosmeticType = useMutation(api.achievements.unequipCosmeticType);
   const purchaseCosmetic = useMutation(api.achievements.purchaseCosmetic);
+  const setAvatarPart = useMutation(api.avatarCustomization.setPart);
+  const setAvatarColor = useMutation(api.avatarCustomization.setColor);
+  const resetAvatar = useMutation(api.avatarCustomization.resetMine);
   
   // Achievements tab state
   const [achievementsTab, setAchievementsTab] = useState<AchievementTab>("badges");
@@ -202,6 +219,7 @@ export default function ProfileTab() {
   const [celebrationBadge, setCelebrationBadge] = useState<ProfileBadge | null>(null);
   const [pendingCosmeticSlug, setPendingCosmeticSlug] = useState<string | null>(null);
   const [cosmeticNotice, setCosmeticNotice] = useState<string | null>(null);
+  const [pendingAvatarControl, setPendingAvatarControl] = useState<string | null>(null);
 
   const profile = me?.profile;
   const stats = me?.stats;
@@ -219,11 +237,19 @@ export default function ProfileTab() {
   const [achievementsSeeded, setAchievementsSeeded] = useState(false);
   useEffect(() => {
     // If signed in and badges data loaded but empty, seed the achievements
-    if (shouldQueryAchievements && badgesData && badgesData.badges.length === 0 && !achievementsSeeded) {
+    const missingAvatarDefaults =
+      cosmeticsData !== undefined &&
+      !cosmeticsData.cosmetics.some((cosmetic) => cosmetic.slug === "top_market_overalls");
+    if (
+      shouldQueryAchievements &&
+      badgesData &&
+      (badgesData.badges.length === 0 || missingAvatarDefaults) &&
+      !achievementsSeeded
+    ) {
       setAchievementsSeeded(true);
       seedAchievements({}).catch(console.error);
     }
-  }, [shouldQueryAchievements, badgesData, achievementsSeeded, seedAchievements]);
+  }, [shouldQueryAchievements, badgesData, cosmeticsData, achievementsSeeded, seedAchievements]);
   
   // Get daily scan streak
   const dailyScanStreak = streaksData?.find(s => s.streakType === "daily_scan");
@@ -247,7 +273,11 @@ export default function ProfileTab() {
   const accessoryCosmetics = allCosmetics.filter((cosmetic) => cosmetic.type === "accessory");
   const effectCosmetics = allCosmetics.filter((cosmetic) => cosmetic.type === "effect");
   const equippedCosmeticSlugs = allCosmetics
-    .filter((cosmetic) => cosmetic.equipped)
+    .filter(
+      (cosmetic) =>
+        cosmetic.equipped &&
+        !isAvatarEquipmentSlot(cosmetic.type),
+    )
     .map((cosmetic) => cosmetic.slug);
 
   useEffect(() => {
@@ -290,6 +320,16 @@ export default function ProfileTab() {
     setCosmeticNotice(null);
 
     try {
+      if (isAvatarEquipmentSlot(cosmetic.type)) {
+        if (!cosmetic.unlocked) {
+          setCosmeticNotice(`Locked: ${cosmeticRequirement(cosmetic)}.`);
+          return;
+        }
+        await setAvatarPart({ slot: cosmetic.type, slug: cosmetic.slug });
+        setCosmeticNotice(`${cosmetic.name} equipped.`);
+        return;
+      }
+
       if (cosmetic.equipped) {
         await unequipCosmeticType({ type: cosmetic.type });
         setCosmeticNotice(`${cosmetic.name} removed.`);
@@ -320,6 +360,45 @@ export default function ProfileTab() {
       setCosmeticNotice(error instanceof Error ? error.message : "Could not update that cosmetic.");
     } finally {
       setPendingCosmeticSlug(null);
+    }
+  };
+
+  const handleAvatarPartChange = async (slot: AvatarEquipmentSlot, slug: string) => {
+    setPendingAvatarControl(slot);
+    setCosmeticNotice(null);
+    try {
+      await setAvatarPart({ slot, slug });
+      setCosmeticNotice(`${slot.replaceAll("_", " ")} updated.`);
+    } catch (error) {
+      setCosmeticNotice(error instanceof Error ? error.message : "Could not update that avatar part.");
+    } finally {
+      setPendingAvatarControl(null);
+    }
+  };
+
+  const handleAvatarColorChange = async (slot: AvatarColorSlot, value: string) => {
+    setPendingAvatarControl(slot);
+    setCosmeticNotice(null);
+    try {
+      await setAvatarColor({ slot, value });
+      setCosmeticNotice(`${slot.replaceAll("_", " ")} color updated.`);
+    } catch (error) {
+      setCosmeticNotice(error instanceof Error ? error.message : "Could not update that avatar color.");
+    } finally {
+      setPendingAvatarControl(null);
+    }
+  };
+
+  const handleAvatarReset = async () => {
+    setPendingAvatarControl("reset");
+    setCosmeticNotice(null);
+    try {
+      await resetAvatar({});
+      setCosmeticNotice("Avatar reset to the Market Buddy defaults.");
+    } catch (error) {
+      setCosmeticNotice(error instanceof Error ? error.message : "Could not reset the avatar.");
+    } finally {
+      setPendingAvatarControl(null);
     }
   };
 
@@ -356,7 +435,8 @@ export default function ProfileTab() {
                 screenName={screenName ?? ""}
                 avatarId={profile?.avatarId ?? "default"}
                 equippedCosmetics={equippedCosmeticSlugs}
-                size={72}
+                customization={avatarCustomization}
+                size={120}
               />
               <div className="min-w-0 flex-1">
                 {/* Skeleton while the profile resolves, matching the rest of the app */}
@@ -566,12 +646,13 @@ export default function ProfileTab() {
             {/* Cosmetics section */}
             {achievementsTab === "cosmetics" && (
               <div className="mt-4">
-                <div className="mb-4 flex items-center gap-4 rounded-2xl border border-black/10 bg-[#FCFAF5] p-3">
+                <div className="mb-4 flex flex-col items-center gap-3 rounded-3xl border border-black/10 bg-[#FCFAF5] p-5 text-center sm:flex-row sm:text-left">
                   <Avatar
                     screenName={screenName ?? ""}
                     avatarId={profile?.avatarId ?? "default"}
                     equippedCosmetics={equippedCosmeticSlugs}
-                    size={80}
+                    customization={avatarCustomization}
+                    size={180}
                     state="featured"
                   />
                   <div>
@@ -582,7 +663,16 @@ export default function ProfileTab() {
                   </div>
                 </div>
 
-                <div className="space-y-4">
+                <AvatarStudio
+                  customization={avatarCustomization}
+                  items={allCosmetics}
+                  pendingControl={pendingAvatarControl}
+                  onPartChange={(slot, slug) => void handleAvatarPartChange(slot, slug)}
+                  onColorChange={(slot, value) => void handleAvatarColorChange(slot, value)}
+                  onReset={() => void handleAvatarReset()}
+                />
+
+                <div className="mt-4 space-y-4">
                   <CosmeticShelf
                     label="Frames"
                     icon={<Frame className="h-4 w-4 text-black/55" />}

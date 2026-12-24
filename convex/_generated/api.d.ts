@@ -10,6 +10,7 @@
 
 import type * as achievements from "../achievements.js";
 import type * as adminQueries from "../adminQueries.js";
+import type * as avatarCustomization from "../avatarCustomization.js";
 import type * as baskets from "../baskets.js";
 import type * as datasetExport from "../datasetExport.js";
 import type * as debug from "../debug.js";
@@ -47,6 +48,7 @@ import type {
 declare const fullApi: ApiFromModules<{
   achievements: typeof achievements;
   adminQueries: typeof adminQueries;
+  avatarCustomization: typeof avatarCustomization;
   baskets: typeof baskets;
   datasetExport: typeof datasetExport;
   debug: typeof debug;

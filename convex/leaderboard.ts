@@ -1,6 +1,10 @@
 import { query } from "./_generated/server";
 import { v } from "convex/values";
 import type { Id } from "./_generated/dataModel";
+import {
+  DEFAULT_AVATAR_CUSTOMIZATION,
+  type AvatarCustomization,
+} from "../lib/avatarCustomization";
 
 /**
  * Leaderboard entry with ranking and aggregated stats
@@ -11,6 +15,7 @@ export interface LeaderboardEntry {
   screenName: string;
   avatarId: string;
   equippedCosmetics: string[];
+  avatarCustomization: AvatarCustomization;
   totalObservations: number;
   totalPoints: number;
   photoVerified: number;
@@ -165,6 +170,17 @@ export const getTopPriceContributors = query({
           equippedCosmeticRows.map((row) => ctx.db.get(row.cosmeticId)),
         )
       ).flatMap((cosmetic) => (cosmetic ? [cosmetic.slug] : []));
+      const avatarLoadout = await ctx.db
+        .query("avatarLoadouts")
+        .withIndex("by_user", (q) => q.eq("userId", userId))
+        .unique();
+      const avatarCustomization: AvatarCustomization = avatarLoadout
+        ? {
+            schemaVersion: 1,
+            parts: avatarLoadout.parts,
+            colors: avatarLoadout.colors,
+          }
+        : DEFAULT_AVATAR_CUSTOMIZATION;
 
       entries.push({
         rank: 0, // Will be set after sorting
@@ -172,6 +188,7 @@ export const getTopPriceContributors = query({
         screenName: profile.screenName,
         avatarId: profile.avatarId,
         equippedCosmetics,
+        avatarCustomization,
         totalObservations: agg.totalObservations,
         totalPoints: agg.totalPoints,
         photoVerified: agg.photoVerifiedCount,
