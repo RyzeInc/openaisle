@@ -50,3 +50,6 @@ next-env.d.ts
 # the app loads ONNX models from public/models/)
 *.pt
 filtered-en.openfoodfacts.org.products.csv
+
+# Full-size stock photo originals; the site uses the copies in public/photos
+docs/OpenAisle-free-photos/
