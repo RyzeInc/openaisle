@@ -32,7 +32,9 @@ function useComparables(): { products: ComparableProduct[]; loaded: boolean; upc
   const candidates = useMemo(
     () =>
       (top ?? [])
-        .filter((p) => p.storeCount >= 2 && p.spread > 0)
+        // Price rows can outlive their product. Those come back with no UPC, and
+        // would otherwise crowd real products out of the shortlist.
+        .filter((p) => p.upc && p.storeCount >= 2 && p.spread > 0)
         .sort((a, b) => b.spread - a.spread)
         .slice(0, 12),
     [top],

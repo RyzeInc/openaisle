@@ -74,7 +74,8 @@ export function toPriceRows(
 
 /**
  * Per-store prices for several products at once. A product is missing from the
- * result until its prices have loaded.
+ * result only until its query answers. One that no longer exists, or fails to
+ * load, comes back with no rows so callers can stop waiting.
  */
 export function usePricesByProduct(
   productIds: string[],
@@ -102,7 +103,11 @@ export function usePricesByProduct(
     if (!directory) return byProduct;
 
     for (const [id, product] of Object.entries(results)) {
-      if (!product || product instanceof Error) continue;
+      if (product === undefined) continue;
+      if (product === null || product instanceof Error) {
+        byProduct.set(id, { name: "", rows: [] });
+        continue;
+      }
       byProduct.set(id, { name: product.name, rows: toPriceRows(product.storePrices, directory) });
     }
     return byProduct;
