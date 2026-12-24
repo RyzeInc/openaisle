@@ -25,7 +25,7 @@ const STEPS = [
     n: "01",
     art: IllustrationScan,
     title: "Point your camera at the tag",
-    body: "OpenAisle reads the barcode and the printed price straight off the shelf label. The recognition runs on your phone.",
+    body: "OpenAisle reads the barcode on your phone, then reads the printed price from a photo of the shelf label. We keep saved tag photos to improve the reader.",
     note: "Works on shelf tags and receipts.",
   },
   {
@@ -33,7 +33,7 @@ const STEPS = [
     art: IllustrationRecord,
     title: "It becomes a record anyone can check",
     body: "Every scan is filed against a product at a specific store, with a timestamp. As others scan the same shelf, agreeing readings raise its confidence.",
-    note: "Think a price is wrong? You can dispute it.",
+    note: "The date on each price shows how fresh it is.",
   },
   {
     n: "03",

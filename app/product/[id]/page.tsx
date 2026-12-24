@@ -13,6 +13,7 @@ import { UnitPriceDisplay } from "@/components/ui/unit-price";
 import { ConfidenceBadge, DisputeBadge } from "@/components/prices";
 import { DisputeWarning } from "@/components/disputes";
 import { useMemo, useState, useCallback } from "react";
+import { DataCredit } from "@/components/find/DataCredit";
 
 export default function ProductDetailPage() {
   const params = useParams();
@@ -352,6 +353,8 @@ export default function ProductDetailPage() {
         </div>
       )}
       
+      <DataCredit className="px-4 pt-4" />
+
       {/* Fixed Add to Basket Bar */}
       <div className="fixed bottom-0 left-0 right-0 z-40 bg-white border-t border-zinc-200 px-4 py-4 pb-safe">
         <div className="flex items-center gap-4 max-w-3xl mx-auto">

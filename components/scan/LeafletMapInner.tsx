@@ -142,12 +142,17 @@ export function LeafletMapInner({
       center: center,
       zoom: zoom,
       zoomControl: true,
-      attributionControl: false, // Hide attribution
     });
+    // Keep the credit, drop the "Leaflet" prefix that would crowd a small map
+    map.attributionControl.setPrefix(false);
+    // Bottom right is taken by the re-center button
+    map.attributionControl.setPosition("bottomleft");
 
     // Add colorful but clean tile layer (CartoDB Voyager - like Apple Maps style)
     L.tileLayer("https://{s}.basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}{r}.png", {
-      attribution: "",
+      // Required by OpenStreetMap's and CARTO's terms
+      attribution:
+        '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors &copy; <a href="https://carto.com/attributions">CARTO</a>',
       maxZoom: 19,
       subdomains: "abcd",
       crossOrigin: "anonymous",
@@ -280,9 +285,9 @@ export function LeafletMapInner({
           font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
         }
         
-        /* Hide attribution */
-        .leaflet-attribution {
-          display: none !important;
+        .leaflet-control-attribution {
+          font-size: 9px !important;
+          background: rgba(255, 255, 255, 0.8) !important;
         }
         
         /* Style zoom controls */

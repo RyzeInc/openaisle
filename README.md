@@ -1,6 +1,24 @@
-# OpenAisle — Landing Page
+# OpenAisle
 
-This workspace contains the OpenAisle Next.js app and a landing page designed to reproduce the layout rhythm and structure of the Yuka website while remaining original in branding, copy, and assets.
+Grocery prices, logged by the people who shop there. This repository holds the public website and the app, built with Next.js, Convex and Clerk.
+
+## Public website
+
+| Route | What it is |
+|-------|------------|
+| `/` | Landing page. Leads with price search. |
+| `/find`, `/find/[id]` | Price search and one item store by store. No account needed. |
+| `/about` | Why it exists and how trust works. |
+| `/charter` | Numbered promises, and what happens to scanned photos. |
+| `/money` | Running costs, who pays, and what happens if that changes. |
+| `/credits` | Open data and photo credits. |
+
+Rules for the public pages:
+
+- Show only real records. Anything made up is labelled "Example".
+- Price verdicts (cheapest, typical, high) come from `lib/priceCompare.ts`. Prices older than 30 days get none, which the charter promises.
+- Keep the Open Food Facts and OpenStreetMap credits wherever their data appears.
+- Public pages allow pinch zoom. App screens opt out by exporting `lib/appViewport.ts` from their layout.
 
 ---
 
@@ -64,16 +82,13 @@ npm run start
 
 ## Project structure
 
-- `/app` — Next.js App Router pages (landing page at `/app/page.tsx`)
+- `/app` — Next.js App Router pages and API routes
+- `/components` — UI components (`landing/` and `find/` make up the public site)
+- `/convex` — backend schema and functions
+- `/lib` — shared logic
+- `/public/photos` — stock photos used on the public site, credited at `/credits`
 - `/ios` — Capacitor iOS project (native app wrapper)
-- `/scripts` — Helper scripts for development
-- `/components` — Reusable UI components (Nav, Hero, Features, Trust, CTA, Footer)
-- `/content/copy.ts` — Centralized copy for the landing page
-- `/reference-spec.md` — Design spec and tokens
-
-## Notes
-
-- All visual assets added are original placeholders (SVG mockups). Replace with final production assets as needed.
+- `/scripts` — helper scripts for development
 This is a [Next.js](https://nextjs.org) project bootstrapped with [`create-next-app`](https://nextjs.org/docs/app/api-reference/cli/create-next-app).
 
 

@@ -21,6 +21,7 @@ import { VoiceInputOverlay } from "@/components/ui/voice-input";
 import { FilterDrawer, FilterTrigger, FilterSection, CheckboxFilter } from "@/components/ui/filter-drawer";
 import { EmptySearchIllustration, SearchPromptIllustration } from "@/components/ui/illustrations";
 import { Barcode } from "lucide-react";
+import { DataCredit } from "@/components/find/DataCredit";
 
 // OFF search result type (matches what Convex action returns)
 interface OFFSearchProduct {
@@ -595,6 +596,11 @@ function SearchContent() {
                 />
               ))}
             </CatalogSearchResultList>
+          )}
+
+          {/* Open Food Facts attribution, wherever its products are listed */}
+          {!isLoading && (hasResults || (showOffResults && hasOffResults)) && (
+            <DataCredit className="mt-4" />
           )}
 
           {/* Initial State */}

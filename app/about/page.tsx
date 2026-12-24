@@ -1,403 +1,285 @@
-"use client";
-
+import type { Metadata } from "next";
+import Image from "next/image";
 import Link from "next/link";
-import { ArrowRight } from "lucide-react";
-import { SiteNav, SiteFooter, APP_URL } from "@/components/landing/SiteChrome";
-import {
-  HeroSearchCompare,
-  IllustrationTrust,
-  IllustrationNoBrandMoney,
-  IllustrationNoAds,
-  IllustrationPrivate,
-} from "@/components/landing/illustrations";
+import { SiteShell } from "@/components/landing/SiteShell";
+import { APP_URL } from "@/lib/site";
 
-// Real page destinations only — no same-page anchor scrolling.
-const NAV_LINKS: [string, string][] = [["Home", "/"]];
+import vegetableWall from "@/public/photos/vegetable-wall.jpg";
+import marketCouple from "@/public/photos/market-couple.jpg";
 
-function Eyebrow({ children }: { children: React.ReactNode }) {
-  return (
-    <span className="tag-label inline-flex items-center gap-2 text-[#4f6cff]">
-      <span className="h-px w-6 bg-[#4f6cff]/40" />
-      {children}
-    </span>
-  );
-}
+export const metadata: Metadata = {
+  title: "About",
+  description:
+    "Why OpenAisle exists: a grocery price is printed on the shelf, but only for the store you're standing in.",
+};
 
-/* ─────────────────────────────────────────────────────────────────────────
-   Intro — what OpenAisle is, in one sentence
-   ───────────────────────────────────────────────────────────────────────── */
+const STUDY_URL =
+  "https://www.consumerreports.org/media-room/press-releases/2025/12/instacart-ends-ai-driven-pricing-practice-following-a-joint-consumer-reports-investigation-with-groundwork-collaborative-and-more-perfect-union/";
 
 function Intro() {
   return (
-    <section className="relative overflow-hidden pt-28 pb-14 lg:pt-36 lg:pb-20">
-      <div
-        aria-hidden
-        className="pointer-events-none absolute inset-x-0 top-0 h-[480px] bg-[radial-gradient(120%_80%_at_15%_0%,#eef2ff_0%,transparent_55%),radial-gradient(90%_70%_at_95%_10%,#fef6e7_0%,transparent_60%)] dark:opacity-[0.16]"
-      />
-      <div className="relative mx-auto max-w-3xl px-5 sm:px-8">
-        <Eyebrow>About OpenAisle</Eyebrow>
-        <h1 className="mt-6 text-[2.4rem] leading-[1.08] font-bold tracking-[-0.03em] sm:text-5xl lg:text-[3.4rem]">
-          A place to find out what
-          <br className="hidden sm:block" /> groceries{" "}
-          <span className="accent-script text-[1.2em] text-[#4f6cff]">actually cost</span>
-        </h1>
-        <p className="mt-8 text-lg leading-relaxed text-zinc-600 dark:text-zinc-300">
-          OpenAisle is a community-powered platform where shoppers can search,
-          share and verify nearby grocery prices before deciding where to shop.
-        </p>
-        <p className="mt-5 text-lg leading-relaxed text-zinc-600 dark:text-zinc-300">
-          It borrows three ideas: the local network of a neighbourhood app, the
-          live listings of a marketplace, and the scan-a-product experience of a
-          label-checking app. Put together, they answer a question that is
-          weirdly hard to answer today &mdash;{" "}
-          <em className="text-zinc-900 not-italic dark:text-white">
-            &ldquo;should I buy grapes at Aldi, or are they cheaper at Publix?&rdquo;
-          </em>
+    <section className="pt-28 lg:pt-36">
+      <div className="mx-auto max-w-4xl px-5 text-center sm:px-8">
+        <h1 className="display text-5xl sm:text-6xl lg:text-7xl">Every price tag should be public.</h1>
+        <p className="mx-auto mt-6 max-w-2xl text-lg leading-relaxed text-zinc-700">
+          OpenAisle is where shoppers look up, add and check nearby grocery prices before deciding
+          where to shop.
         </p>
       </div>
-    </section>
-  );
-}
-
-/* ─────────────────────────────────────────────────────────────────────────
-   Search first
-   ───────────────────────────────────────────────────────────────────────── */
-
-function SearchFirst() {
-  return (
-    <section id="search-first" className="bg-[var(--oa-paper-deep)] py-20 lg:py-28">
-      <div className="mx-auto grid max-w-6xl items-center gap-14 px-5 sm:px-8 lg:grid-cols-2 lg:gap-16">
-        <div>
-          <Eyebrow>Search first</Eyebrow>
-          <h2 className="mt-5 text-3xl font-bold tracking-[-0.02em] sm:text-4xl">
-            You should get value before you contribute anything
-          </h2>
-          <p className="mt-5 text-lg leading-relaxed text-zinc-600 dark:text-zinc-300">
-            The most important thing you can do on OpenAisle is search. Look up
-            grapes, detergent or milk from your kitchen and compare what they
-            cost at the stores around you &mdash; without visiting a shop,
-            scanning a product, or uploading a receipt first.
-          </p>
-          <p className="mt-5 leading-relaxed text-zinc-600 dark:text-zinc-400">
-            Scanning is how the record stays current, not a toll you pay to get
-            in. Instead of checking five retailer apps or sorting through coupon
-            promotions, you compare once and then decide where the trip is
-            actually worth it.
-          </p>
-          <p className="tag-label mt-6 text-zinc-400 dark:text-zinc-500">
-            A free account is required to use the app today.
-          </p>
-        </div>
-        <div>
-          <HeroSearchCompare className="mx-auto w-full max-w-[430px]" />
-          <p className="tag-label mt-3 text-center text-zinc-400">Illustrative example</p>
+      <div className="mx-auto mt-12 max-w-6xl px-5 sm:px-8">
+        <div className="relative aspect-[4/3] overflow-hidden rounded-[2rem] sm:aspect-[21/9]">
+          <Image
+            src={vegetableWall}
+            alt="A wall of fresh vegetables arranged on store shelves"
+            fill
+            preload
+            placeholder="blur"
+            sizes="(min-width: 1200px) 1088px, 100vw"
+            className="object-cover"
+          />
         </div>
       </div>
     </section>
   );
 }
 
-/* ─────────────────────────────────────────────────────────────────────────
-   The loop
-   ───────────────────────────────────────────────────────────────────────── */
-
-function TheLoop() {
-  const loop: [string, string][] = [
-    ["Search", "Look up the item you want, from anywhere."],
-    ["Compare", "See what it costs at each store near you."],
-    ["Contribute", "Spotted a price on the shelf? Add it in seconds."],
-    ["Verify", "Others confirm it, so reliable prices rise."],
-    ["Trust", "Consistently accurate contributors carry more weight."],
-  ];
-
+function FounderLetter() {
   return (
-    <section id="loop" className="py-20 lg:py-24">
-      <div className="mx-auto max-w-6xl px-5 sm:px-8">
-        <div className="mx-auto max-w-2xl text-center">
-          <div className="flex justify-center">
-            <Eyebrow>The loop</Eyebrow>
-          </div>
-          <h2 className="mt-5 text-3xl font-bold tracking-[-0.02em] sm:text-4xl">
-            How the whole thing hangs together
-          </h2>
-          <p className="mt-4 text-zinc-600 dark:text-zinc-400">
-            One person&rsquo;s verified update improves the information available
-            to everyone nearby.
+    <section className="py-20 lg:py-28">
+      <article className="mx-auto max-w-2xl px-5 sm:px-8">
+        <h2 className="display text-4xl sm:text-5xl">It started with grapes.</h2>
+        <div className="mt-8 space-y-5 text-xl leading-relaxed text-zinc-800">
+          <p>
+            I was in Aldi, looking at grapes, and I didn&rsquo;t know if it made more sense to buy
+            them there or go to Publix, Trader Joe&rsquo;s, Fresh Market or Walmart instead. From
+            where I stood, I had no way to find out.
           </p>
+          <p>
+            A grocery price is about as public as information gets. It is printed on the shelf. But
+            each tag only tells you about the store you are already standing in.
+          </p>
+          <p>
+            So I&rsquo;m building what I wanted in that aisle: a place to look things up before you
+            even go to the store, filled in by the people who shop there. Nobody should have to scan
+            a barcode first to see what&rsquo;s fair.
+          </p>
+          <p>If you spot a price and add it, the next person gets a better answer.</p>
         </div>
+        <p className="accent-script mt-8 text-4xl text-[var(--oa-blue-strong)]">Dylan, founder</p>
+      </article>
+    </section>
+  );
+}
 
-        <ol className="mt-14 grid gap-4 sm:grid-cols-3 lg:grid-cols-5">
-          {loop.map(([name, note], i) => (
+const BORROWED = [
+  {
+    title: "Neighbors",
+    body: "The local feel of a neighborhood app, where you can share what you saw without giving your name.",
+  },
+  {
+    title: "A live market",
+    body: "The listings of a marketplace: what one item is going for, seller by seller, as it changes.",
+  },
+  {
+    title: "A scanner",
+    body: "The ease of a label-checking app: point your phone at the thing on the shelf.",
+  },
+];
+
+function ThreeIdeas() {
+  return (
+    <section className="bg-[var(--oa-paper-deep)] py-20 lg:py-28">
+      <div className="mx-auto max-w-5xl px-5 sm:px-8">
+        <h2 className="display text-center text-4xl sm:text-5xl">Three familiar things, joined up.</h2>
+        <ul className="mt-14 grid gap-5 md:grid-cols-3">
+          {BORROWED.map(({ title, body }) => (
+            <li key={title} className="shelf-tag border border-black/10 p-6 pt-8">
+              <h3 className="display text-2xl">{title}</h3>
+              <p className="mt-3 text-zinc-700">{body}</p>
+            </li>
+          ))}
+        </ul>
+      </div>
+    </section>
+  );
+}
+
+function WhyItMatters() {
+  return (
+    <section className="py-20 lg:py-28">
+      <div className="mx-auto max-w-2xl px-5 sm:px-8">
+        <h2 className="display text-4xl sm:text-5xl">The same item isn&rsquo;t always the same price.</h2>
+        <p className="mt-7 text-lg leading-relaxed text-zinc-700">
+          In December 2025, Consumer Reports, Groundwork Collaborative and More Perfect Union reported
+          that some Instacart shoppers saw prices up to 23% apart for the same item from the same
+          store at the same time. Instacart has since stopped offering that pricing tool.
+        </p>
+        <p className="mt-5 text-lg leading-relaxed text-zinc-700">
+          That was online ordering, not shelf tags. The lesson still carries: a price you can&rsquo;t
+          compare is a price you can&rsquo;t question.
+        </p>
+        <p className="mt-5 text-sm text-zinc-600">
+          Source:{" "}
+          <a href={STUDY_URL} target="_blank" rel="noreferrer" className="text-link">
+            Consumer Reports, December 2025
+          </a>
+        </p>
+      </div>
+    </section>
+  );
+}
+
+const LOOP = [
+  { name: "Search", note: "Look up an item from anywhere. No account." },
+  { name: "Compare", note: "See what it costs at each store, and how old each price is." },
+  { name: "Add", note: "Spotted a price? Scan the barcode and the shelf tag." },
+  { name: "Count", note: "Every sighting is counted and shown next to the price." },
+  { name: "Trust", note: "Shoppers with an accurate history will carry more weight.", planned: true },
+];
+
+function Loop() {
+  return (
+    <section className="bg-[#12141a] text-white">
+      <div aria-hidden className="shelf-rail border-b border-white/15" />
+      <div className="mx-auto max-w-6xl px-5 py-20 sm:px-8 lg:py-28">
+        <h2 className="display text-center text-4xl sm:text-5xl">
+          One person&rsquo;s update helps everyone nearby.
+        </h2>
+        <ol className="mt-14 grid gap-4 sm:grid-cols-2 lg:grid-cols-5">
+          {LOOP.map(({ name, note, planned }, i) => (
             <li
               key={name}
-              className="rounded-2xl border border-black/5 bg-white p-5 dark:border-white/10 dark:bg-zinc-800/60"
+              className={`rounded-2xl p-5 ${planned ? "border border-dashed border-white/30" : "bg-white/10"}`}
             >
-              <span className="price-figure text-sm text-[#4f6cff]">
-                {String(i + 1).padStart(2, "0")}
-              </span>
-              <p className="mt-2 font-bold">{name}</p>
-              <p className="mt-1.5 text-sm leading-relaxed text-zinc-600 dark:text-zinc-400">
-                {note}
-              </p>
+              <span className="price-figure text-[var(--oa-amber)]">{i + 1}</span>
+              <h3 className="display mt-3 text-2xl">{name}</h3>
+              <p className="mt-2 text-sm leading-relaxed text-zinc-300">{note}</p>
+              {planned && <p className="tag-label mt-3 text-[var(--oa-amber)]">Planned</p>}
             </li>
           ))}
         </ol>
-
-        <div className="mx-auto mt-14 max-w-3xl">
-          <p className="text-lg leading-relaxed text-zinc-600 dark:text-zinc-300">
-            At the store, a contributor can scan a barcode to identify the exact
-            product, use the camera to capture the shelf price tag, and confirm
-            the store, price and size. Optionally, scanning the receipt afterwards
-            confirms the shelf price matched what was actually charged at
-            checkout.
-          </p>
-          <p className="mt-5 leading-relaxed text-zinc-600 dark:text-zinc-400">
-            Over time those contributions build up into something no single
-            shopper could assemble alone: current prices by product and store,
-            local price differences, how prices move, and which listings have
-            enough community verification to lean on.
-          </p>
-        </div>
       </div>
     </section>
   );
 }
 
-/* ─────────────────────────────────────────────────────────────────────────
-   Trust & privacy
-   ───────────────────────────────────────────────────────────────────────── */
+const TRUST = [
+  [
+    "You stay pseudonymous",
+    "You contribute under a handle. Other shoppers see the handle, not your real name or email.",
+  ],
+  [
+    "Prices show their work",
+    "The public search puts the store, the age and the number of sightings next to each price.",
+  ],
+  [
+    "Old prices don't pass as new",
+    "Past 30 days a price is marked old and gets no verdict.",
+  ],
+  [
+    "Not built yet",
+    "Weighting prices by a contributor's track record, and a button to dispute a price you think is wrong.",
+  ],
+];
 
-function TrustAndPrivacy() {
-  const points: [string, string][] = [
-    [
-      "You stay pseudonymous",
-      "Contribute under a generated handle. Other shoppers never see your real name or email — only the quality of what you've added.",
-    ],
-    [
-      "Accuracy is measured, not claimed",
-      "Prices that later get corroborated raise your score; ones that get contradicted lower it. It's arithmetic on your track record.",
-    ],
-    [
-      "Better contributors count for more",
-      "A price from someone with a long, accurate history carries more weight than a first-ever scan — so the record self-corrects.",
-    ],
-  ];
-
+function Trust() {
   return (
-    <section id="trust" className="bg-[var(--oa-paper-deep)] py-20 lg:py-28">
-      <div className="mx-auto grid max-w-6xl items-center gap-14 px-5 sm:px-8 lg:grid-cols-2 lg:gap-16">
-        <div>
-          <Eyebrow>Trust and privacy</Eyebrow>
-          <h2 className="mt-5 text-3xl font-bold tracking-[-0.02em] sm:text-4xl">
-            Trust should come from your contributions, not your identity
-          </h2>
-          <p className="mt-5 text-lg leading-relaxed text-zinc-600 dark:text-zinc-300">
-            Receipt and rebate apps ask you to trade detailed records of your
-            shopping for a few cents back, then package that behaviour for
-            advertisers. OpenAisle is built the other way round: you contribute
-            useful information without putting your name or your habits on
-            display.
-          </p>
+    <section id="trust" className="scroll-mt-20 py-20 lg:py-28">
+      <div className="mx-auto max-w-5xl px-5 sm:px-8">
+        <h2 className="display max-w-2xl text-4xl sm:text-5xl">
+          Trust comes from what you add, not who you are.
+        </h2>
+        <dl className="mt-12 grid gap-x-12 gap-y-10 sm:grid-cols-2">
+          {TRUST.map(([title, body]) => (
+            <div key={title} className="border-t-2 border-[#12141a] pt-5">
+              <dt className="display text-2xl">{title}</dt>
+              <dd className="mt-3 leading-relaxed text-zinc-700">{body}</dd>
+            </div>
+          ))}
+        </dl>
+      </div>
+    </section>
+  );
+}
 
-          <ul className="mt-8 space-y-4">
-            {points.map(([t, d]) => (
-              <li key={t} className="flex gap-4">
-                <span className="mt-2 h-1.5 w-1.5 shrink-0 rounded-full bg-[#10b981]" />
-                <div>
-                  <p className="font-semibold">{t}</p>
-                  <p className="mt-0.5 text-sm leading-relaxed text-zinc-600 dark:text-zinc-400">
-                    {d}
-                  </p>
-                </div>
+const PLANNED = [
+  ["Local price alerts", "Hear when something you buy changes price at a store near you."],
+  ["Public dashboards", "Open views of how local prices move, free to read."],
+  ["Research access", "Ways for journalists, academics and food-equity groups to study local prices."],
+];
+
+function Vision() {
+  return (
+    <section className="bg-[var(--oa-paper-deep)] py-20 lg:py-28">
+      <div className="mx-auto grid max-w-6xl items-center gap-12 px-5 sm:px-8 lg:grid-cols-2 lg:gap-20">
+        <figure>
+          <div className="relative aspect-[4/3] overflow-hidden rounded-[2rem]">
+            <Image
+              src={marketCouple}
+              alt="Two people choosing gourds at an outdoor market"
+              fill
+              placeholder="blur"
+              sizes="(min-width: 1024px) 540px, 90vw"
+              className="object-cover"
+            />
+          </div>
+          <figcaption className="mt-3 text-xs text-zinc-600">
+            Stock photo. The people shown are not OpenAisle users.
+          </figcaption>
+        </figure>
+        <div>
+          <h2 className="display text-4xl sm:text-5xl">Where this is heading.</h2>
+          <p className="mt-5 text-lg leading-relaxed text-zinc-700">
+            One person checking the price of grapes is a small thing. A whole neighborhood doing it
+            becomes a record of what food costs where they live.
+          </p>
+          <ul className="mt-8 space-y-5">
+            {PLANNED.map(([title, body]) => (
+              <li key={title} className="rounded-2xl border border-dashed border-black/25 p-5">
+                <p className="tag-label text-[var(--oa-amber-ink)]">Planned</p>
+                <p className="mt-2 font-semibold">{title}</p>
+                <p className="mt-1 text-sm text-zinc-700">{body}</p>
               </li>
             ))}
           </ul>
         </div>
-
-        <div>
-          <IllustrationTrust className="mx-auto w-full max-w-[420px]" />
-          <p className="tag-label mt-3 text-center text-zinc-400">Illustrative example</p>
-        </div>
       </div>
     </section>
   );
 }
 
-/* ─────────────────────────────────────────────────────────────────────────
-   Independence — what OpenAisle is not
-   ───────────────────────────────────────────────────────────────────────── */
-
-function Independence() {
-  const pillars = [
-    {
-      art: IllustrationNoBrandMoney,
-      title: "Not a rebate app",
-      body: "Rebate apps pay you cents for your receipts, then sell that shopping behaviour to brands. OpenAisle pays you back in information and has nothing to resell.",
-    },
-    {
-      art: IllustrationNoAds,
-      title: "Not a coupon feed",
-      body: "No brand can buy a placement, a better rank, or a promoted price. There are no ad slots to sell, so nobody has a reason to bend the numbers.",
-    },
-    {
-      art: IllustrationPrivate,
-      title: "Not a loyalty app",
-      body: "Store apps are built to keep you inside one chain. OpenAisle exists to compare across them — including the one you usually shop at.",
-    },
-  ];
-
+function ClosingCall() {
   return (
-    <section id="independence" className="py-20 lg:py-28">
-      <div className="mx-auto max-w-6xl px-5 sm:px-8">
-        <div className="mx-auto max-w-2xl text-center">
-          <div className="flex justify-center">
-            <Eyebrow>What it isn&rsquo;t</Eyebrow>
-          </div>
-          <h2 className="mt-5 text-3xl font-bold tracking-[-0.02em] sm:text-4xl">
-            Nobody pays to be on OpenAisle
-          </h2>
-          <p className="mt-4 text-lg text-zinc-600 dark:text-zinc-300">
-            Most apps in this space make money from the people selling you
-            groceries, or from your shopping history. That&rsquo;s the conflict we
-            refuse to have.
-          </p>
-        </div>
-
-        <div className="mt-16 grid gap-10 sm:grid-cols-3 sm:gap-8">
-          {pillars.map(({ art: Art, title, body }) => (
-            <div key={title} className="text-center">
-              <Art className="mx-auto h-24 w-24" />
-              <h3 className="mt-5 text-lg font-bold">{title}</h3>
-              <p className="mx-auto mt-2.5 max-w-xs text-sm leading-relaxed text-zinc-600 dark:text-zinc-400">
-                {body}
-              </p>
-            </div>
-          ))}
-        </div>
-
-        <p className="mx-auto mt-12 max-w-2xl text-center leading-relaxed text-zinc-600 dark:text-zinc-400">
-          It isn&rsquo;t a grocery-delivery service or an inflation campaign
-          either. The reward for taking part is better information and a
-          reputation worth something &mdash; not points tied to brand promotions.
-        </p>
+    <section className="px-5 py-20 text-center sm:px-8 lg:py-28">
+      <h2 className="display mx-auto max-w-2xl text-4xl sm:text-5xl">
+        It works best where you shop.
+      </h2>
+      <p className="mx-auto mt-5 max-w-xl text-lg text-zinc-700">
+        Your area fills in when someone who shops there starts adding prices.
+      </p>
+      <div className="mt-9 flex flex-col items-center justify-center gap-3 sm:flex-row">
+        <Link href="/find" className="btn btn-primary">
+          Find a price near you
+        </Link>
+        <Link href={APP_URL} className="btn btn-quiet">
+          Add a price
+        </Link>
       </div>
     </section>
   );
 }
-
-/* ─────────────────────────────────────────────────────────────────────────
-   Where it's going
-   ───────────────────────────────────────────────────────────────────────── */
-
-function Vision() {
-  const planned: [string, string][] = [
-    ["Local price alerts", "Tell you when something you buy moves at a store near you."],
-    ["Public dashboards", "Open views of local price movement, free to read."],
-    ["Research access", "Secure data for journalists, academics and food-equity groups."],
-  ];
-
-  return (
-    <section id="vision" className="bg-[var(--oa-paper-deep)] py-20 lg:py-28">
-      <div className="mx-auto max-w-4xl px-5 text-center sm:px-8">
-        <div className="flex justify-center">
-          <Eyebrow>Where this is heading</Eyebrow>
-        </div>
-        <h2 className="mt-5 text-3xl font-bold tracking-[-0.02em] sm:text-4xl lg:text-[2.8rem]">
-          Individual price checks,{" "}
-          <span className="accent-script text-[1.2em] text-[#4f6cff]">collective transparency</span>
-        </h2>
-        <p className="mx-auto mt-6 max-w-2xl text-lg leading-relaxed text-zinc-600 dark:text-zinc-300">
-          One person checking the price of grapes is a small thing. A whole
-          neighbourhood doing it becomes a record of what food actually costs
-          where they live &mdash; how it moves, where it&rsquo;s fair, and who is
-          being charged the most for the same items.
-        </p>
-
-        <div className="mt-12 grid gap-4 text-left sm:grid-cols-3">
-          {planned.map(([t, d]) => (
-            <div
-              key={t}
-              className="rounded-2xl border border-dashed border-black/10 p-5 dark:border-white/15"
-            >
-              <p className="tag-label text-[#f5a524]">Planned</p>
-              <p className="mt-3 font-bold">{t}</p>
-              <p className="mt-1.5 text-sm leading-relaxed text-zinc-600 dark:text-zinc-400">{d}</p>
-            </div>
-          ))}
-        </div>
-
-        <p className="mt-8 text-sm text-zinc-500 dark:text-zinc-400">
-          These aren&rsquo;t in the app yet. They&rsquo;re where the price record
-          is meant to lead once enough of it exists.
-        </p>
-
-        <p className="mx-auto mt-10 max-w-2xl text-lg leading-relaxed text-zinc-600 dark:text-zinc-300">
-          The goal is a world where communities can see what is fair, share what
-          they know, and spend smarter together.
-        </p>
-      </div>
-    </section>
-  );
-}
-
-/* ─────────────────────────────────────────────────────────────────────────
-   CTA
-   ───────────────────────────────────────────────────────────────────────── */
-
-function Cta() {
-  return (
-    <section className="px-5 py-20 sm:px-8 lg:py-24">
-      <div className="relative mx-auto max-w-6xl overflow-hidden rounded-[2rem] bg-[#12141a] px-6 py-16 text-center sm:px-12 dark:bg-[#171a21]">
-        <div
-          aria-hidden
-          className="pointer-events-none absolute inset-0 bg-[radial-gradient(70%_60%_at_50%_0%,rgba(79,108,255,0.35)_0%,transparent_70%)]"
-        />
-        <div className="relative mx-auto max-w-2xl">
-          <h2 className="text-3xl font-bold tracking-[-0.02em] text-white sm:text-4xl">
-            It works best where{" "}
-            <span className="accent-script text-[1.2em] text-[#f5a524]">you</span> shop
-          </h2>
-          <p className="mt-5 text-lg leading-relaxed text-zinc-300">
-            OpenAisle is new, and the price record starts close to empty. Your
-            area fills in when someone who shops there starts checking prices.
-          </p>
-          <div className="mt-9 flex flex-col items-center justify-center gap-3 sm:flex-row">
-            <Link
-              href={APP_URL}
-              className="inline-flex items-center justify-center gap-2 rounded-full bg-white px-7 py-3.5 text-base font-semibold text-[#12141a] transition-all hover:bg-[#f5a524]"
-            >
-              Join OpenAisle
-              <ArrowRight className="h-4 w-4" />
-            </Link>
-            <Link
-              href="/"
-              className="inline-flex items-center justify-center gap-2 rounded-full border-2 border-white/20 px-7 py-3.5 text-base font-semibold text-white transition-colors hover:border-white/50"
-            >
-              Back to home
-            </Link>
-          </div>
-        </div>
-      </div>
-    </section>
-  );
-}
-
-/* ───────────────────────────────────────────────────────────────────────── */
 
 export default function AboutPage() {
   return (
-    <div className="landing min-h-screen">
-      <SiteNav links={NAV_LINKS} />
-      <main>
-        <Intro />
-        <SearchFirst />
-        <TheLoop />
-        <TrustAndPrivacy />
-        <Independence />
-        <Vision />
-        <Cta />
-      </main>
-      <SiteFooter />
-    </div>
+    <SiteShell>
+      <Intro />
+      <FounderLetter />
+      <ThreeIdeas />
+      <WhyItMatters />
+      <Loop />
+      <Trust />
+      <Vision />
+      <ClosingCall />
+    </SiteShell>
   );
 }

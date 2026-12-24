@@ -1,5 +1,5 @@
 import type { Metadata, Viewport } from "next";
-import { Geist, Geist_Mono, Caveat } from "next/font/google";
+import { Bricolage_Grotesque, Geist, Geist_Mono, Caveat } from "next/font/google";
 import "./globals.css";
 import { ClerkProvider } from "@clerk/nextjs";
 import { globalClerkAppearance } from "@/lib/clerkAppearance";
@@ -19,26 +19,36 @@ const geistMono = Geist_Mono({
   subsets: ["latin"],
 });
 
-// Handwriting accent — used sparingly on the marketing page for warmth.
+// Headline voice for the public pages.
+const display = Bricolage_Grotesque({
+  variable: "--font-display",
+  subsets: ["latin"],
+});
+
+// Handwriting accent — used sparingly on the public pages for warmth.
 const caveat = Caveat({
   variable: "--font-caveat",
   subsets: ["latin"],
   weight: ["600", "700"],
 });
 
+// Zoom stays on here so low-vision readers can enlarge the public pages. The
+// camera and app screens lock it again in their own layouts.
 export const viewport: Viewport = {
-  themeColor: "#000000",
+  themeColor: "#fdfcf9",
   width: "device-width",
   initialScale: 1,
-  maximumScale: 1,
-  userScalable: false,
   viewportFit: "cover", // iOS safe area support
   interactiveWidget: "resizes-content", // iOS Safari bottom bar handling
 };
 
 export const metadata: Metadata = {
-  title: "OpenAisle",
-  description: "Scan barcodes and shelf prices with OpenAisle.",
+  title: {
+    default: "OpenAisle: find it cheaper nearby",
+    template: "%s · OpenAisle",
+  },
+  description:
+    "Search the grocery prices shoppers have logged at stores near you, before you leave home. Free, with no account.",
   manifest: "/manifest.webmanifest",
   icons: {
     icon: "/icons/icon-192.png",
@@ -69,7 +79,7 @@ export default function RootLayout({
           {/* PWA manifest */}
           <link rel="manifest" href="/manifest.webmanifest" />
         </head>
-        <body className={`${geistSans.variable} ${geistMono.variable} ${caveat.variable} antialiased`}>
+        <body className={`${geistSans.variable} ${geistMono.variable} ${display.variable} ${caveat.variable} antialiased`}>
           <PwaRegister />
           <ConvexClientProvider>
             <ToastProvider>
