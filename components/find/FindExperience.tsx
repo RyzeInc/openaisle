@@ -2,37 +2,22 @@
 
 /**
  * Public price search. No account, no scan: type what you're after and see what
- * has been recorded, store by store.
+ * has been recorded, as a list or on a shelf.
  */
 
 import Link from "next/link";
-import { useEffect, useMemo, useState } from "react";
-import { useQuery } from "convex/react";
-import { Search } from "lucide-react";
-import { api } from "@/convex/_generated/api";
+import { useEffect, useState } from "react";
 import { ErrorBoundary } from "@/components/ui/error";
-import { TagBuddy } from "@/components/landing/drawings";
-import { ProductPhoto } from "./ComparisonCard";
-import { VerdictChip } from "./PriceVerdict";
-import { usePricesByProduct, useStoreDirectory } from "./usePrices";
-import {
-  basisSuffix,
-  comparePrices,
-  formatPrice,
-  timeAgo,
-  type Comparison,
-} from "@/lib/priceCompare";
+import { Art, Grapes } from "@/components/site/art";
 import { APP_URL } from "@/lib/site";
+import { basisSuffix, formatPrice, STALE_AFTER_DAYS, timeAgo } from "@/lib/priceCompare";
+import { PriceVerdict } from "./PriceVerdict";
+import { ProductPhoto } from "./ProductPhoto";
+import { useCatalog, type CatalogItem } from "./useCatalog";
 
 const DEBOUNCE_MS = 250;
 
-type CatalogProduct = {
-  _id: string;
-  name: string;
-  brand?: string;
-  sizeText?: string;
-  imageUrl?: string;
-};
+type View = "list" | "shelf";
 
 /** Keeps the address bar shareable without adding a history entry per letter. */
 function syncAddress(query: string) {
@@ -40,128 +25,177 @@ function syncAddress(query: string) {
   window.history.replaceState(null, "", url);
 }
 
-function ResultRow({
-  product,
-  comparison,
-  now,
-}: {
-  product: CatalogProduct;
-  /** Undefined while this product's prices are still loading. */
-  comparison?: Comparison;
-  now: number;
-}) {
-  const headline = comparison?.rows[0];
-  const storeCount = comparison?.rows.length ?? 0;
+function Row({ item, now }: { item: CatalogItem; now: number }) {
+  const price = item.comparison?.rows[0];
+  const others = (item.comparison?.rows.length ?? 0) - 1;
+  const seen = price && `seen ${timeAgo(price.observedAt, now)}`;
 
   return (
-    <li>
-      <Link
-        href={`/find/${product._id}`}
-        className="flex items-center gap-4 rounded-2xl border border-black/10 bg-white p-4 transition-colors hover:border-[var(--oa-blue-strong)]"
-      >
-        <ProductPhoto src={product.imageUrl} alt="" size={64} />
-
-        <span className="min-w-0 flex-1">
-          <span className="block font-semibold leading-snug">{product.name}</span>
-          <span className="block text-sm text-zinc-600">
-            {[product.brand, product.sizeText].filter(Boolean).join(" · ")}
-          </span>
-          {headline && (
-            <span className="mt-1 block text-sm text-zinc-600">
-              {headline.storeName}
-              {headline.street && `, ${headline.street}`} · seen {timeAgo(headline.observedAt, now)}
-              {storeCount > 1 && ` · ${storeCount} stores`}
-            </span>
-          )}
-        </span>
-
-        <span className="flex shrink-0 flex-col items-end gap-1.5 text-right">
-          {headline ? (
-            <>
-              <span className={`price-figure text-2xl ${headline.isStale ? "text-zinc-500" : ""}`}>
-                {formatPrice(headline.priceCents)}
-                <span className="text-sm">{basisSuffix(headline.basis)}</span>
+    <tr className="relative border-t border-oa-rule hover:bg-oa-mist">
+      <th scope="row" className="py-3 pr-4 text-left font-medium">
+        <span className="flex items-center gap-4">
+          <ProductPhoto src={item.imageUrl} alt="" className="size-14" />
+          <span className="min-w-0">
+            {/* The link covers the whole row. */}
+            <Link href={`/find/${item.id}`} className="leading-snug after:absolute after:inset-0">
+              {item.name}
+            </Link>
+            {item.detail && (
+              <span className="block text-base font-normal text-oa-soft">{item.detail}</span>
+            )}
+            {price && (
+              <span className="block text-base font-normal text-oa-soft min-[761px]:hidden">
+                {price.storeName}, {seen}
               </span>
-              <VerdictChip price={headline} />
-            </>
-          ) : (
-            <span className="text-sm text-zinc-500">{comparison ? "No price yet" : "…"}</span>
-          )}
+            )}
+          </span>
         </span>
-      </Link>
-    </li>
+      </th>
+      <td className="hidden py-3 pr-4 min-[761px]:table-cell">
+        {price && (
+          <>
+            {price.storeName}
+            <span className="block text-base text-oa-soft">
+              {others > 0 ? `and ${others} more ${others === 1 ? "store" : "stores"}` : price.street}
+            </span>
+          </>
+        )}
+      </td>
+      <td className="hidden py-3 pr-4 text-oa-soft min-[761px]:table-cell">
+        {price && timeAgo(price.observedAt, now)}
+      </td>
+      <td className="py-3 text-right">
+        {price ? (
+          <span className="flex flex-col items-end gap-1.5 min-[1001px]:flex-row min-[1001px]:items-center min-[1001px]:justify-end min-[1001px]:gap-4">
+            <span className="font-head text-[27px] leading-tight font-medium tabular-nums">
+              {formatPrice(price.priceCents)}
+              <span className="text-base">{basisSuffix(price.basis)}</span>
+            </span>
+            <PriceVerdict price={price} small />
+          </span>
+        ) : (
+          <span className="text-base text-oa-soft">{item.comparison ? "No price yet" : "…"}</span>
+        )}
+      </td>
+    </tr>
   );
 }
 
-function Skeleton() {
+function PriceList({ items, now }: { items: CatalogItem[]; now: number }) {
   return (
-    <ul className="space-y-3" aria-hidden>
-      {[0, 1, 2].map((i) => (
-        <li key={i} className="h-24 animate-pulse rounded-2xl bg-black/[0.05]" />
-      ))}
-    </ul>
+    <div className="site-wrap">
+      <table className="w-full border-collapse">
+        <thead className="sr-only text-base text-oa-soft min-[761px]:not-sr-only">
+          <tr className="text-left [&>th]:pb-2.5 [&>th]:font-medium">
+            <th scope="col">Item</th>
+            <th scope="col" className="hidden min-[761px]:table-cell">Store</th>
+            <th scope="col" className="hidden min-[761px]:table-cell">Last seen</th>
+            <th scope="col" className="!text-right">Price</th>
+          </tr>
+        </thead>
+        <tbody>
+          {items.map((item) => (
+            <Row key={item.id} item={item} now={now} />
+          ))}
+        </tbody>
+      </table>
+    </div>
+  );
+}
+
+function Shelf({ items }: { items: CatalogItem[] }) {
+  const priced = items.filter((item) => item.comparison?.rows.length);
+
+  return (
+    <div className="bg-oa-shelf pt-11 pb-14 text-oa-pine">
+      <ul className="site-shelves grid grid-cols-2 min-[501px]:grid-cols-3 min-[1001px]:grid-cols-6">
+        {priced.map((item) => {
+          const price = item.comparison!.rows[0];
+          return (
+            <li key={item.id}>
+              <Link href={`/find/${item.id}`} className="group flex flex-col items-center">
+                <ProductPhoto
+                  src={item.imageUrl}
+                  alt=""
+                  className="h-[150px] w-[130px] !items-end transition-transform group-hover:-translate-y-1 [&>img]:object-bottom"
+                />
+                <span className="flex h-11 justify-center">
+                  <span
+                    className={`site-tag h-[104px] w-[148px] px-2.5 py-1.5 ${
+                      price.verdict === "cheapest" ? "!bg-oa-tag" : ""
+                    }`}
+                  >
+                    <span className="line-clamp-2 text-[15px] leading-[1.15]">{item.name}</span>
+                    <span className="block text-[30px] leading-[1.1] font-semibold tracking-[-0.03em]">
+                      {(price.priceCents / 100).toFixed(2)}
+                      <span className="text-sm tracking-normal">{basisSuffix(price.basis)}</span>
+                    </span>
+                    <span className="block truncate font-site text-[13px] leading-snug">
+                      {price.isStale ? "Old price, " : ""}
+                      {price.storeName}
+                    </span>
+                  </span>
+                </span>
+                <span aria-hidden className="h-[64px]" />
+              </Link>
+            </li>
+          );
+        })}
+      </ul>
+    </div>
   );
 }
 
 function NothingFound({ query }: { query: string }) {
   return (
-    <div className="rounded-3xl border border-dashed border-black/20 px-6 py-12 text-center">
-      <TagBuddy className="mx-auto size-28" />
-      <h2 className="display mt-5 text-2xl">
-        {query ? `No one has logged “${query}” yet.` : "No prices here yet."}
-      </h2>
-      <p className="mx-auto mt-3 max-w-sm text-zinc-600">
-        {query
-          ? "Try a shorter word, or add the price next time you see it on a shelf."
-          : "Search for something you buy, or add the first price from your store."}
-      </p>
-      <Link href={APP_URL} className="btn btn-primary mt-7">
-        Add a price
-      </Link>
+    <div className="site-wrap">
+      <div className="flex flex-col items-center rounded-3xl bg-oa-mist px-6 py-14 text-center">
+        <Art box="-4 0 208 257" className="h-[180px]">
+          <Grapes mood="plain" />
+        </Art>
+        <h2 className="site-head mt-6 text-[34px]">
+          {query ? `Nobody has added “${query}” yet` : "No prices here yet"}
+        </h2>
+        <p className="mt-3 max-w-md">
+          {query
+            ? "Try a shorter word. Or scan it the next time you see it on a shelf, and the next person will find it."
+            : "Search for something you buy, or add the first price from your store."}
+        </p>
+        <Link href={APP_URL} className="site-btn mt-6 bg-oa-plum text-white">
+          Add a price
+        </Link>
+      </div>
     </div>
   );
 }
 
-function Results({ query }: { query: string }) {
-  const catalog = useQuery(api.products.searchProductsCatalog, { query, limit: 30 });
-  const directory = useStoreDirectory();
-  const ids = useMemo(() => (catalog ?? []).map((p) => p._id as string), [catalog]);
-  const prices = usePricesByProduct(ids, directory);
-  const [now] = useState(() => Date.now());
+function Results({ query, view }: { query: string; view: View }) {
+  const { items, now } = useCatalog(query);
 
-  if (catalog === undefined || directory === undefined) return <Skeleton />;
-
-  const results = catalog
-    .map((product, order) => {
-      const record = prices.get(product._id);
-      return {
-        product,
-        order,
-        comparison: record ? comparePrices(record.rows, now) : undefined,
-      };
-    })
-    // Items with a price come first; otherwise keep the search ranking.
-    .sort(
-      (a, b) =>
-        Number(!!b.comparison?.rows.length) - Number(!!a.comparison?.rows.length) ||
-        a.order - b.order,
+  if (!items) {
+    return (
+      <div aria-hidden className="site-wrap space-y-3">
+        {[0, 1, 2, 3].map((i) => (
+          <div key={i} className="h-20 animate-pulse rounded-2xl bg-oa-mist" />
+        ))}
+      </div>
     );
+  }
+  if (!items.length) return <NothingFound query={query} />;
 
-  if (!results.length) return <NothingFound query={query} />;
-
-  const priced = results.filter((r) => r.comparison?.rows.length).length;
+  const priced = items.filter((item) => item.comparison?.rows.length).length;
 
   return (
     <>
-      <p className="mb-4 text-sm text-zinc-600" aria-live="polite">
-        {results.length} {results.length === 1 ? "item" : "items"}
-        {!query && " recently added"} · {priced} with a recorded price
+      {view === "shelf" && priced > 0 ? (
+        <Shelf items={items} />
+      ) : (
+        <PriceList items={items} now={now} />
+      )}
+      <p className="site-wrap mt-5 text-base text-oa-soft" aria-live="polite">
+        {items.length} {items.length === 1 ? "item" : "items"}, {priced} with a price. After{" "}
+        {STALE_AFTER_DAYS} days a price is marked old until somebody looks again.
       </p>
-      <ul className="space-y-3">
-        {results.map(({ product, comparison }) => (
-          <ResultRow key={product._id} product={product} comparison={comparison} now={now} />
-        ))}
-      </ul>
     </>
   );
 }
@@ -169,6 +203,7 @@ function Results({ query }: { query: string }) {
 export function FindExperience({ initialQuery }: { initialQuery: string }) {
   const [input, setInput] = useState(initialQuery);
   const [query, setQuery] = useState(initialQuery.trim());
+  const [view, setView] = useState<View>("list");
 
   useEffect(() => {
     const next = input.trim();
@@ -182,54 +217,72 @@ export function FindExperience({ initialQuery }: { initialQuery: string }) {
   }, [input, query]);
 
   return (
-    <div className="mx-auto max-w-3xl px-5 pt-28 pb-20 sm:px-8 lg:pt-32 lg:pb-28">
-      <h1 className="display text-4xl sm:text-5xl">Find a price near you.</h1>
-      <p className="mt-3 text-zinc-700">
-        Prices logged by shoppers, with the store and when it was seen. No account needed.
-      </p>
-
-      <form
-        role="search"
-        onSubmit={(event) => {
-          event.preventDefault();
-          const next = input.trim();
-          setQuery(next);
-          syncAddress(next);
-        }}
-        className="mt-7 flex items-center gap-2 rounded-full border-2 border-[#12141a] bg-white py-1.5 pr-1.5 pl-4 focus-within:border-[var(--oa-blue-strong)]"
-      >
-        <Search aria-hidden className="size-5 shrink-0 text-zinc-500" />
-        <label htmlFor="find-input" className="sr-only">
-          Search grocery prices
-        </label>
-        <input
-          id="find-input"
-          type="search"
-          value={input}
-          onChange={(event) => setInput(event.target.value)}
-          autoComplete="off"
-          enterKeyHint="search"
-          placeholder="Milk, grapes, detergent…"
-          className="min-w-0 flex-1 bg-transparent py-2 text-base outline-none placeholder:text-zinc-500"
-        />
-        <button type="submit" className="btn btn-primary !px-5">
-          Search
-        </button>
-      </form>
-
-      <div className="mt-8">
-        {/* Keyed so a failed search clears as soon as the words change. */}
-        <ErrorBoundary
-          key={query}
-          fallback={
-            <p className="rounded-2xl border border-black/10 bg-white p-6 text-center text-zinc-600">
-              Prices aren&rsquo;t loading right now. Try again in a little while.
-            </p>
-          }
-        >
-          <Results query={query} />
-        </ErrorBoundary>
+    <div className="pb-[70px]">
+      <div className="site-wrap flex flex-wrap items-end justify-between gap-6 pt-[34px] pb-[30px]">
+        <h1 className="site-head site-h1 max-w-[10em]">What groceries are going for</h1>
+        <div className="w-full min-w-0 min-[761px]:w-[430px]">
+          <p className="mb-4">
+            Shoppers report these from the shelf. No store can pay to change them.
+          </p>
+          <form
+            role="search"
+            onSubmit={(event) => {
+              event.preventDefault();
+              const next = input.trim();
+              setQuery(next);
+              syncAddress(next);
+            }}
+            className="site-search border-2 border-oa-plum"
+          >
+            <label htmlFor="find-input" className="sr-only">
+              Search for an item
+            </label>
+            <input
+              id="find-input"
+              type="search"
+              value={input}
+              onChange={(event) => setInput(event.target.value)}
+              autoComplete="off"
+              enterKeyHint="search"
+              placeholder="Red grapes"
+            />
+            <button type="submit" className="site-btn bg-oa-pear text-oa-leaf">
+              Find
+            </button>
+          </form>
+        </div>
       </div>
+
+      <div className="site-wrap pb-6">
+        <div role="group" aria-label="View" className="inline-flex gap-1 rounded-[13px] bg-oa-lilac p-1">
+          {(
+            [
+              ["list", "Price list"],
+              ["shelf", "On the shelf"],
+            ] as const
+          ).map(([value, label]) => (
+            <button
+              key={value}
+              type="button"
+              aria-pressed={view === value}
+              onClick={() => setView(value)}
+              className="site-btn !min-h-[46px] !rounded-[9px] aria-pressed:bg-oa-plum aria-pressed:text-white"
+            >
+              {label}
+            </button>
+          ))}
+        </div>
+      </div>
+
+      {/* Keyed so a failed search clears as soon as the words change. */}
+      <ErrorBoundary
+        key={query}
+        fallback={
+          <p className="site-wrap">Prices aren’t loading right now. Try again in a little while.</p>
+        }
+      >
+        <Results query={query} view={view} />
+      </ErrorBoundary>
     </div>
   );
 }

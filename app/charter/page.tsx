@@ -1,79 +1,171 @@
 import type { Metadata } from "next";
-import Link from "next/link";
-import { SiteShell } from "@/components/landing/SiteShell";
+import Image from "next/image";
+import { SiteShell } from "@/components/site/SiteShell";
+
+import squash from "@/public/photos/squash-sign.webp";
 
 export const metadata: Metadata = {
-  title: "Charter",
+  title: "Our promises",
   description:
-    "What OpenAisle promises shoppers, and what happens to the barcodes and photos you scan.",
+    "What OpenAisle promises shoppers, who pays for it, and what happens to the barcodes and photos you scan.",
 };
 
-const PROMISES: { title: string; body: string }[] = [
-  {
-    title: "Looking is free.",
-    body: "You can search prices on this website without an account. You never have to scan something first to see what others have paid.",
-  },
-  {
-    title: "Nobody can buy a better spot.",
-    body: "No store or brand can pay to rank higher, to be placed in a result or to change a price. No ads, sponsored categories or boosted posts.",
-  },
-  {
-    title: "Your shopping is not our product.",
-    body: "We don’t sell your shopping data or hand it to brokers. You contribute under a handle, so other shoppers don’t see your real name or email.",
-  },
-  {
-    title: "Every price shows its work.",
-    body: "The public search shows which store a price is from and when it was seen. Past 30 days it is marked old and gets no verdict.",
-  },
-  {
-    title: "We say what we haven’t built.",
-    body: "Plans are labelled as plans. We don’t claim a legal status or a certification we don’t hold.",
-  },
-  {
-    title: "We credit what we borrow.",
-    body: "Product details, maps and photos that come from other people are named, with their licences.",
-  },
-  {
-    title: "Changes happen in the open.",
-    body: "If one of these promises changes, this page will say what changed and when.",
-  },
-];
-
-function Promises() {
+function Intro() {
   return (
-    <section className="pt-28 pb-20 lg:pt-36 lg:pb-28">
-      <div className="mx-auto max-w-3xl px-5 sm:px-8">
-        <h1 className="display text-5xl sm:text-6xl">Our charter.</h1>
-        <p className="mt-5 max-w-xl text-lg leading-relaxed text-zinc-700">
-          Seven promises to the people who use OpenAisle. Short on purpose, so you can hold us to
-          them.
-        </p>
-        <ol className="mt-12 space-y-4">
-          {PROMISES.map(({ title, body }, i) => (
-            <li key={title} className="flex gap-5 rounded-2xl border border-black/10 bg-white p-6">
-              <span className="display text-4xl text-[var(--oa-blue-strong)]" aria-hidden>
-                {i + 1}
-              </span>
-              <div>
-                <h2 className="display text-2xl">{title}</h2>
-                <p className="mt-2 leading-relaxed text-zinc-700">{body}</p>
-              </div>
-            </li>
-          ))}
-        </ol>
-        <p className="mt-8 text-sm text-zinc-600">
-          First published December 24, 2026. How it all gets paid for is on the{" "}
-          <Link href="/money" className="text-link">
-            money page
-          </Link>
-          .
-        </p>
+    <section className="bg-oa-lilac">
+      <div className="site-wrap grid grid-cols-1 items-center gap-[34px] pt-[34px] pb-[clamp(56px,7vw,88px)] min-[761px]:grid-cols-[minmax(0,1fr)_minmax(0,.86fr)] min-[761px]:gap-14">
+        <div>
+          <h1 className="site-head text-[clamp(50px,6.9vw,90px)] !leading-[.96]">
+            Every price tag should be public.
+          </h1>
+          <p className="mt-[26px] max-w-[24em] text-[21px]">
+            So we’re putting them all in one place, where anyone can look one up for free.
+          </p>
+        </div>
+        <Image
+          src={squash}
+          alt="A handwritten sign on a crate of squash, 3.50 a pound"
+          preload
+          placeholder="blur"
+          sizes="(min-width: 1240px) 520px, (min-width: 761px) 43vw, 100vw"
+          className="aspect-square w-full rounded-3xl object-cover object-[47%_50%]"
+        />
       </div>
     </section>
   );
 }
 
-const SCANS: [string, string][] = [
+/** Changing one of these means saying so on this page. That's the last promise. */
+const PROMISES: [title: string, body: string][] = [
+  [
+    "Looking is free",
+    "You can search prices on this website without an account. You never have to scan something first to see what others have paid.",
+  ],
+  [
+    "Nobody can buy a better spot",
+    "No store or brand can pay to rank higher, to be placed in a result or to change a price. No ads, sponsored categories or boosted posts.",
+  ],
+  [
+    "Your shopping is not our product",
+    "We don’t sell your shopping data or hand it to brokers. You contribute under a handle, so other shoppers don’t see your real name or email.",
+  ],
+  [
+    "Every price shows its work",
+    "The public search shows which store a price is from and when it was seen. Past 30 days it is marked old and gets no verdict.",
+  ],
+  [
+    "We say what we haven’t built",
+    "Plans are labelled as plans. We don’t claim a legal status or a certification we don’t hold.",
+  ],
+  [
+    "We credit what we borrow",
+    "Product details, maps and photos that come from other people are named, with their licences.",
+  ],
+  [
+    "Changes happen in the open",
+    "If one of these promises changes, this page will say what changed and when.",
+  ],
+];
+
+function Promises() {
+  return (
+    <section className="site-wrap grid grid-cols-1 items-start gap-x-[70px] gap-y-[30px] py-[clamp(56px,7vw,92px)] min-[761px]:grid-cols-2">
+      <div>
+        <h2 className="site-head site-h2 max-w-[9em]">What we promise, so you can hold us to it</h2>
+        <p className="mt-5 text-base text-oa-soft">First published December 24, 2026.</p>
+      </div>
+      <ol className="border-b-[1.5px] border-oa-plum">
+        {PROMISES.map(([title, body], i) => (
+          <li key={title} className="grid grid-cols-[46px_1fr] border-t-[1.5px] border-oa-plum py-5">
+            <span aria-hidden className="font-head text-3xl leading-none font-medium">
+              {i + 1}
+            </span>
+            <div>
+              <h3 className="font-head text-2xl leading-[1.15] font-medium">{title}</h3>
+              <p className="mt-1.5">{body}</p>
+            </div>
+          </li>
+        ))}
+      </ol>
+    </section>
+  );
+}
+
+const COSTS: [what: string, who: string][] = [
+  ["Website hosting", "Vercel"],
+  ["The database", "Convex"],
+  ["Sign-in", "Clerk"],
+  ["Reading tags and receipts", "Anthropic or Groq, charged by use"],
+  ["The web address", "Domain registration"],
+];
+
+function Money() {
+  return (
+    <section id="money" className="bg-oa-lime text-oa-leaf">
+      <div className="site-wrap grid grid-cols-1 items-start gap-9 py-[clamp(56px,7vw,92px)] min-[761px]:grid-cols-2 min-[761px]:gap-16">
+        <div className="space-y-3.5 text-xl">
+          <h2 className="site-head site-h2 mb-[18px]">Who pays for this?</h2>
+          <p>
+            Right now, the people building it do. OpenAisle doesn’t earn any money today, and no store or
+            brand is paying to be here.
+          </p>
+          <p>
+            Running costs grow as more people use it, so at some point it may need income. If it does,
+            this page will say so before it starts, and looking up prices will stay free.
+          </p>
+        </div>
+        <div>
+          <h3 className="site-head mb-2.5 text-[28px]">What it costs to run</h3>
+          <dl className="border-b-[1.5px] border-oa-leaf">
+            {COSTS.map(([what, who]) => (
+              <div
+                key={what}
+                className="flex flex-wrap justify-between gap-x-6 border-t-[1.5px] border-oa-leaf py-3"
+              >
+                <dt className="font-medium">{what}</dt>
+                <dd>{who}</dd>
+              </div>
+            ))}
+          </dl>
+          <p className="mt-3.5 text-[17px]">
+            We haven’t published monthly figures yet. When we do, they’ll go here.
+          </p>
+        </div>
+      </div>
+    </section>
+  );
+}
+
+const NEVER: [what: string, why: string][] = [
+  ["Paid spots", "A store can’t buy its way to the top of your search."],
+  ["Ads and boosted posts", "No banners, no sponsored aisles, nothing dressed up as a neighbor."],
+  ["Selling your data", "What you buy and look up isn’t for sale."],
+];
+
+function TurnedDown() {
+  return (
+    <section className="bg-oa-plum text-white">
+      <div className="site-wrap py-[clamp(56px,7vw,88px)]">
+        <h2 className="site-head site-h2 mb-[34px]">What we’ll turn down</h2>
+        <ul className="grid grid-cols-1 gap-[30px] min-[761px]:grid-cols-3 min-[761px]:gap-9">
+          {NEVER.map(([what, why]) => (
+            <li key={what} className="border-t-2 border-white pt-[18px]">
+              <h3 className="site-head flex items-center gap-3 text-3xl">
+                <svg aria-hidden viewBox="0 0 30 30" className="size-7 shrink-0">
+                  <path d="M5 5 L25 25 M25 5 L5 25" stroke="#f3a3b1" strokeWidth="5" strokeLinecap="round" />
+                </svg>
+                {what}
+              </h3>
+              <p className="mt-2.5 text-[19px]">{why}</p>
+            </li>
+          ))}
+        </ul>
+      </div>
+    </section>
+  );
+}
+
+const SCANS: [term: string, detail: string][] = [
   [
     "Barcodes",
     "Read on your phone. The number is sent to our server to find the product, and may be looked up in Open Food Facts and similar open databases.",
@@ -94,30 +186,30 @@ const SCANS: [string, string][] = [
 
 function Photos() {
   return (
-    <section id="photos" className="scroll-mt-20 bg-[var(--oa-paper-deep)] py-20 lg:py-28">
-      <div className="mx-auto max-w-3xl px-5 sm:px-8">
-        <h2 className="display text-4xl sm:text-5xl">What happens to what you scan.</h2>
-        <dl className="mt-10 space-y-8">
-          {SCANS.map(([term, detail]) => (
-            <div key={term} className="border-t-2 border-[#12141a] pt-4">
-              <dt className="display text-xl">{term}</dt>
-              <dd className="mt-2 leading-relaxed text-zinc-700">{detail}</dd>
-            </div>
-          ))}
-        </dl>
-        <p className="mt-8 text-sm text-zinc-600">
-          This is a plain description of how the app works today. It is not yet a full privacy
-          policy.
-        </p>
-      </div>
+    <section id="photos" className="site-wrap py-[clamp(56px,7vw,92px)]">
+      <h2 className="site-head site-h2 max-w-[12em]">What happens to what you scan</h2>
+      <dl className="mt-9 grid grid-cols-1 gap-x-[52px] gap-y-8 min-[761px]:grid-cols-2">
+        {SCANS.map(([term, detail]) => (
+          <div key={term} className="border-t-[1.5px] border-oa-plum pt-4">
+            <dt className="font-head text-2xl font-medium">{term}</dt>
+            <dd className="mt-1.5">{detail}</dd>
+          </div>
+        ))}
+      </dl>
+      <p className="mt-8 text-base text-oa-soft">
+        This is a plain description of how the app works today. It is not yet a full privacy policy.
+      </p>
     </section>
   );
 }
 
 export default function CharterPage() {
   return (
-    <SiteShell>
+    <SiteShell ground="bg-oa-lilac">
+      <Intro />
       <Promises />
+      <Money />
+      <TurnedDown />
       <Photos />
     </SiteShell>
   );

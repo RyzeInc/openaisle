@@ -1,5 +1,5 @@
 import type { Metadata } from "next";
-import { SiteShell } from "@/components/landing/SiteShell";
+import { SiteShell } from "@/components/site/SiteShell";
 
 export const metadata: Metadata = {
   title: "Credits",
@@ -8,32 +8,31 @@ export const metadata: Metadata = {
 
 function Out({ href, children }: { href: string; children: React.ReactNode }) {
   return (
-    <a href={href} target="_blank" rel="noreferrer" className="text-link">
+    <a href={href} target="_blank" rel="noreferrer" className="font-medium underline underline-offset-4">
       {children}
     </a>
   );
 }
 
 const PHOTOS: [string, string, string][] = [
-  ["Two shoppers comparing shelves", "Ninthgrid on Unsplash", "https://unsplash.com/photos/Hy4l4WV2vPc"],
-  ["Cooking at home", "Brooke Lark on Unsplash", "https://unsplash.com/photos/UX87Pz74ukY"],
-  ["Shopper with a mobility cart", "Amigo Mobility on Unsplash", "https://unsplash.com/photos/xnWM1LwY75s"],
-  ["Farmers market", "Jason Ng on Unsplash", "https://unsplash.com/photos/yGTdnZ_QWog"],
-  ["Grapes on a market stand", "Lisa Summerour on Unsplash", "https://unsplash.com/photos/Q7SXvaHyBAs"],
-  ["Grapes sorted by color", "Shalev Cohen on Unsplash", "https://unsplash.com/photos/ohteTS9PS1w"],
-  ["Produce with shelf tags", "Dillon Kydd on Unsplash", "https://unsplash.com/photos/sdGHxl9DZqw"],
-  ["Two people at a gourd market", "Land O Lakes on Unsplash", "https://unsplash.com/photos/BlXa_riHlp4"],
+  ["Two shoppers comparing shelves", "Ninthgrid", "https://unsplash.com/photos/Hy4l4WV2vPc"],
+  ["A handwritten shopping list", "Torbjørn Helgesen", "https://unsplash.com/photos/C4FbCe4L_pw"],
+  ["A shopper picking produce", "ANYA RICHTER", "https://unsplash.com/photos/dT3KPJ2bg7M"],
+  ["Paper bags of groceries", "Maria Lin Kim", "https://unsplash.com/photos/8RaUEd8zD-U"],
+  ["A busy farmers market", "Jason Ng", "https://unsplash.com/photos/yGTdnZ_QWog"],
+  ["Purple grapes in baskets", "Jeffrey Betts", "https://unsplash.com/photos/bWrLr3PSQxY"],
+  ["A handwritten squash sign", "Bovia & Co. Photography", "https://unsplash.com/photos/pQ0_zUzlHs8"],
 ];
 
 export default function CreditsPage() {
   return (
     <SiteShell>
-      <section className="pt-28 pb-20 lg:pt-36 lg:pb-28">
-        <div className="mx-auto max-w-3xl px-5 sm:px-8">
-          <h1 className="display text-5xl sm:text-6xl">Credit where it&rsquo;s due.</h1>
+      <section className="site-wrap pt-[38px] pb-[clamp(56px,7vw,92px)]">
+        <div className="max-w-3xl">
+          <h1 className="site-head site-h1">Credit where it’s due</h1>
 
-          <h2 className="display mt-14 text-3xl">Open data</h2>
-          <div className="mt-5 space-y-5 leading-relaxed text-zinc-800">
+          <h2 className="site-head mt-14 text-[32px]">Open data</h2>
+          <div className="mt-5 space-y-5">
             <p>
               Product names, brands, sizes and many product photos come from{" "}
               <Out href="https://world.openfoodfacts.org">Open Food Facts</Out> and its sister
@@ -50,16 +49,16 @@ export default function CreditsPage() {
             </p>
           </div>
 
-          <h2 className="display mt-14 text-3xl">Photographs</h2>
-          <ul className="mt-5 divide-y divide-black/10 border-y border-black/10">
+          <h2 className="site-head mt-14 text-[32px]">Photographs</h2>
+          <ul className="mt-5 divide-y divide-oa-rule border-y border-oa-rule">
             {PHOTOS.map(([what, who, href]) => (
               <li key={href} className="flex flex-col gap-1 py-4 sm:flex-row sm:justify-between sm:gap-6">
                 <span className="font-medium">{what}</span>
-                <Out href={href}>{who}</Out>
+                <Out href={href}>{who} on Unsplash</Out>
               </li>
             ))}
           </ul>
-          <p className="mt-5 text-sm text-zinc-600">
+          <p className="mt-5 text-base text-oa-soft">
             These are stock photos. No person or brand shown in them uses or endorses OpenAisle.
           </p>
         </div>

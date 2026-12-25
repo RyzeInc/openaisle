@@ -116,10 +116,36 @@ a,
   --color-popover: var(--popover);
   --color-card-foreground: var(--card-foreground);
   --color-card: var(--card);
+  /* Public site; the faces are set in components/site/fonts.ts */
+  --font-head: var(--font-gabarito), "Trebuchet MS", sans-serif;
+  --font-site: var(--font-instrument), Arial, sans-serif;
+  --font-letter: var(--font-newsreader), Georgia, serif;
   --radius-sm: calc(var(--radius) - 4px);
   --radius-md: calc(var(--radius) - 2px);
   --radius-lg: var(--radius);
   --radius-xl: calc(var(--radius) + 4px);
+}
+
+/* Public site colours. Each pale ground is paired with the dark ink that sits
+   on it. Static, so components/site/site.css can read them too. */
+@theme static {
+  --color-oa-plum: #2c2140;
+  --color-oa-soft: #5d5270;
+  --color-oa-rule: #d9d2e3;
+  --color-oa-lilac: #e9e0f5;
+  --color-oa-mist: #f3edf9;
+  --color-oa-lime: #e4f0c6;
+  --color-oa-leaf: #24310c;
+  --color-oa-pear: #c4e08a;
+  --color-oa-tag: #ffe27a;
+  --color-oa-lamp: #ffe6a3;
+  --color-oa-shelf: #e3edee;
+  --color-oa-pine: #10323b;
+  --color-oa-blush: #fbdfe2;
+  --color-oa-sky: #d9ebf8;
+  --color-oa-sea: #17324a;
+  --color-oa-dusk: #36497a;
+  --color-oa-night: #1f2b4d;
 }
 
 :root {

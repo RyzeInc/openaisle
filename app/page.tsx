@@ -1,354 +1,241 @@
 import Image from "next/image";
 import Link from "next/link";
-import { ArrowRight } from "lucide-react";
-import { SiteShell } from "@/components/landing/SiteShell";
-import {
-  DrawingNoAds,
-  DrawingNoDataSales,
-  DrawingNoPlacement,
-  Swoosh,
-} from "@/components/landing/drawings";
-import { SearchForm } from "@/components/find/SearchForm";
-import { Ledger, LiveComparison } from "@/components/find/LandingLive";
-import { VerdictChip } from "@/components/find/PriceVerdict";
+import { Gaegu } from "next/font/google";
+import { Art, Grapes, type GRAPE_COLORS, type Mood } from "@/components/site/art";
+import { HeroTags } from "@/components/site/HeroTags";
+import { PriceCount } from "@/components/site/LiveRecord";
+import { SiteShell } from "@/components/site/SiteShell";
+import { Street } from "@/components/site/Street";
+import { Scout, SearchBox, Verdict, type ScoutName, type VerdictKey } from "@/components/site/ui";
 import { APP_URL } from "@/lib/site";
 
-import shoppersComparing from "@/public/photos/shoppers-comparing.jpg";
-import cookingAtHome from "@/public/photos/cooking-at-home.jpg";
-import mobilityCart from "@/public/photos/mobility-cart.jpg";
-import farmersMarket from "@/public/photos/farmers-market.jpg";
-import grapesStand from "@/public/photos/grapes-stand.jpg";
+import friends from "@/public/photos/friends-comparing.webp";
+
+const gaegu = Gaegu({ subsets: ["latin"], weight: "700" });
 
 function Hero() {
   return (
-    <section className="overflow-hidden pt-28 pb-20 lg:pt-36 lg:pb-28">
-      <div className="mx-auto grid max-w-6xl items-center gap-14 px-5 sm:px-8 lg:grid-cols-[1.1fr_0.9fr] lg:gap-12">
-        <div>
-          <p className="accent-script text-3xl text-[var(--oa-blue-strong)]">
-            Every price tag should be public.
-          </p>
-          <h1 className="display mt-4 text-[3.25rem] sm:text-7xl lg:text-[5.25rem]">
-            Find it{" "}
-            <span className="relative inline-block">
-              cheaper
-              <Swoosh className="absolute -bottom-1 left-0 h-3 w-full" />
-            </span>{" "}
-            nearby.
-          </h1>
-          <p className="mt-6 max-w-lg text-lg leading-relaxed text-zinc-700">
-            Search the grocery prices shoppers have logged at stores around you, before you leave the
-            house. Free, and you don&rsquo;t need an account to look.
-          </p>
-
-          <div className="mt-8 max-w-xl">
-            <SearchForm />
-          </div>
-
-          <ul className="mt-8 flex flex-wrap gap-x-6 gap-y-2 text-sm font-medium text-zinc-700">
-            {["No ads", "No paid placement", "No data sales"].map((promise) => (
-              <li key={promise} className="flex items-center gap-2">
-                <span aria-hidden className="size-2 rounded-full bg-[var(--oa-green)]" />
-                {promise}
-              </li>
-            ))}
-          </ul>
-        </div>
-
-        <div className="relative mx-auto w-full max-w-md lg:max-w-none">
-          <div
-            aria-hidden
-            className="absolute inset-0 translate-x-3 translate-y-3 rounded-[2rem] bg-[var(--oa-amber)]"
-          />
-          <div className="relative aspect-square overflow-hidden rounded-[2rem]">
-            <Image
-              src={shoppersComparing}
-              alt="Two shoppers pointing at products as they compare a supermarket shelf"
-              fill
-              preload
-              placeholder="blur"
-              sizes="(min-width: 1024px) 480px, 90vw"
-              className="object-cover"
-            />
-          </div>
-
-          {/* .shelf-tag sets its own position, so the placement lives on a wrapper. */}
-          <div className="absolute -bottom-14 left-3 w-[17rem] sm:-bottom-8 sm:-left-6">
-            <figure className="shelf-tag p-4 pt-6 !shadow-xl">
-              <figcaption className="tag-label text-zinc-600">Example · grapes, per lb</figcaption>
-              <ul className="mt-3 space-y-3">
-                {(
-                  [
-                    ["$1.99", "Corner Market", "cheapest"],
-                    ["$2.99", "Main Street Grocery", "high"],
-                  ] as const
-                ).map(([price, store, verdict]) => (
-                  <li key={store} className="flex items-center justify-between gap-3">
-                    <div>
-                      <p className="price-figure text-xl">{price}</p>
-                      <p className="text-xs text-zinc-600">{store}</p>
-                    </div>
-                    <VerdictChip price={{ verdict, isStale: false }} />
-                  </li>
-                ))}
-              </ul>
-            </figure>
-          </div>
-        </div>
-      </div>
-    </section>
-  );
-}
-
-const REFUSALS = [
-  {
-    art: DrawingNoAds,
-    title: "No ads",
-    body: "No ad slots and no sponsored results.",
-  },
-  {
-    art: DrawingNoPlacement,
-    title: "No paid placement",
-    body: "No store or brand can pay to rank higher or change a price.",
-  },
-  {
-    art: DrawingNoDataSales,
-    title: "No data sales",
-    body: "We don’t sell your shopping data or hand it to brokers.",
-  },
-];
-
-function Independence() {
-  return (
-    <section className="py-20 lg:py-28">
-      <div className="mx-auto max-w-5xl px-5 text-center sm:px-8">
-        <h2 className="display text-4xl sm:text-5xl">Nobody pays to be on OpenAisle.</h2>
-        <p className="mx-auto mt-5 max-w-xl text-lg text-zinc-700">
-          No grocer or brand pays us, so there is nobody to bend the numbers for.
-        </p>
-
-        <ul className="mt-14 grid gap-12 sm:grid-cols-3 sm:gap-8">
-          {REFUSALS.map(({ art: Art, title, body }) => (
-            <li key={title}>
-              <Art className="mx-auto size-28" />
-              <h3 className="display mt-5 text-2xl">{title}</h3>
-              <p className="mx-auto mt-2 max-w-[16rem] text-zinc-700">{body}</p>
-            </li>
-          ))}
-        </ul>
-
-        <div className="mt-12 flex flex-wrap items-center justify-center gap-x-8 gap-y-4">
-          <Link href="/charter" className="btn btn-quiet">
-            Read our charter
-          </Link>
-          <Link href="/money" className="text-link">
-            Where the money comes from
-          </Link>
-        </div>
-      </div>
-    </section>
-  );
-}
-
-const LEGEND = [
-  ["cheapest", "The lowest recent price."],
-  ["typical", "Close to the middle."],
-  ["high", "More than 5% above the middle."],
-] as const;
-
-function Comparison() {
-  return (
-    <section className="bg-[var(--oa-paper-deep)] py-20 lg:py-28">
-      <div className="mx-auto grid max-w-6xl items-center gap-14 px-5 sm:px-8 lg:grid-cols-2 lg:gap-20">
-        <div>
-          <h2 className="display text-4xl sm:text-5xl">One glance tells you if it&rsquo;s a fair price.</h2>
-          <p className="mt-5 text-lg leading-relaxed text-zinc-700">
-            Same item, store by store. Each price says where it was seen, how long ago, and how often
-            it has been logged.
-          </p>
-
-          <dl className="mt-8 space-y-4">
-            {LEGEND.map(([verdict, meaning]) => (
-              <div key={verdict} className="flex items-center gap-4">
-                <dt className="w-28 shrink-0">
-                  <VerdictChip price={{ verdict, isStale: false }} />
-                </dt>
-                <dd className="text-zinc-700">{meaning}</dd>
-              </div>
-            ))}
-            <div className="flex items-center gap-4">
-              <dt className="w-28 shrink-0">
-                <VerdictChip price={{ verdict: null, isStale: true }} />
-              </dt>
-              <dd className="text-zinc-700">Over 30 days old, so it gets no verdict.</dd>
-            </div>
-          </dl>
-
-          <Link href="/find" className="btn btn-primary mt-9">
-            Find a price near you
-            <ArrowRight aria-hidden className="size-4" />
-          </Link>
-        </div>
-
-        <div className="mx-auto w-full max-w-md">
-          <LiveComparison />
-        </div>
-      </div>
-    </section>
-  );
-}
-
-const STEPS = [
-  {
-    title: "Look it up at home",
-    body: "Type grapes, detergent or milk and see what nearby stores were charging. You never have to scan something first.",
-    photo: cookingAtHome,
-    alt: "A child pouring sauce into a pan in a home kitchen while an adult helps and laughs",
-    position: "object-[30%_50%]",
-    link: ["Search now", "/find"],
-  },
-  {
-    title: "In the store, scan the tag",
-    body: "Point your phone at the barcode and the shelf tag, check the price, save it. Adding takes a free account, and it’s how shoppers give back.",
-    fine: "Barcodes are read on your phone. Tag photos are sent to our server and read by an AI service, and we keep saved ones to improve the reader.",
-    photo: mobilityCart,
-    alt: "A shopper on a mobility cart putting a loaf of bread into its basket",
-    link: ["What happens to your photos", "/charter#photos"],
-  },
-  {
-    title: "Neighbors fill in the rest",
-    body: "Other shoppers see a handle, never your real name or email. Every sighting is counted, so you can tell a price many people have logged from a single glance by one.",
-    photo: farmersMarket,
-    alt: "Shoppers buying green beans at a busy outdoor farmers market",
-    link: ["How trust works", "/about#trust"],
-  },
-];
-
-function HowItWorks() {
-  return (
-    <section className="py-20 lg:py-28">
-      <div className="mx-auto max-w-6xl px-5 sm:px-8">
-        <h2 className="display mx-auto max-w-2xl text-center text-4xl sm:text-5xl">
-          Look first. Add what you see.
-        </h2>
-
-        <ol className="mt-16 space-y-20 lg:space-y-28">
-          {STEPS.map((step, i) => (
-            <li key={step.title} className="grid items-center gap-8 lg:grid-cols-2 lg:gap-20">
-              <div className={`relative aspect-[4/3] overflow-hidden rounded-[2rem] ${i % 2 ? "lg:order-2" : ""}`}>
-                <Image
-                  src={step.photo}
-                  alt={step.alt}
-                  fill
-                  placeholder="blur"
-                  sizes="(min-width: 1024px) 540px, 90vw"
-                  className={`object-cover ${step.position ?? ""}`}
-                />
-              </div>
-              <div>
-                <span className="price-figure inline-flex size-12 items-center justify-center rounded-full bg-[var(--oa-amber)] text-lg">
-                  {i + 1}
-                </span>
-                <h3 className="display mt-5 text-3xl sm:text-4xl">{step.title}</h3>
-                <p className="mt-4 max-w-md text-lg leading-relaxed text-zinc-700">{step.body}</p>
-                {step.fine && <p className="mt-4 max-w-md text-sm text-zinc-600">{step.fine}</p>}
-                <Link href={step.link[1]} className="text-link mt-5 inline-block">
-                  {step.link[0]}
-                </Link>
-              </div>
-            </li>
-          ))}
-        </ol>
-      </div>
-    </section>
-  );
-}
-
-function LedgerSection() {
-  return (
-    <section className="bg-[#12141a] text-white">
-      <div aria-hidden className="shelf-rail border-b border-white/15" />
-      <div className="mx-auto grid max-w-6xl items-center gap-14 px-5 py-20 sm:px-8 lg:grid-cols-2 lg:gap-20 lg:py-28">
-        <div>
-          <h2 className="display text-4xl sm:text-5xl">What&rsquo;s on the record so far.</h2>
-          <p className="mt-5 max-w-md text-lg leading-relaxed text-zinc-300">
-            We&rsquo;re early, and plenty of shelves are still blank. These are the real numbers, and
-            the store you already shop at is where one new price helps most.
-          </p>
-          <Link href={APP_URL} className="btn btn-amber mt-8">
-            Add a price
-          </Link>
-        </div>
-        <Ledger />
-      </div>
-    </section>
-  );
-}
-
-function FounderNote() {
-  return (
-    <section className="py-20 lg:py-28">
-      <div className="mx-auto grid max-w-5xl items-center gap-12 px-5 sm:px-8 md:grid-cols-[0.7fr_1.3fr] md:gap-16">
-        <div className="relative mx-auto aspect-[3/4] w-full max-w-[18rem] -rotate-2 overflow-hidden rounded-2xl shadow-xl">
-          <Image
-            src={grapesStand}
-            alt="Baskets of red, green and black grapes lined up on a market stand"
-            fill
-            placeholder="blur"
-            // A landscape photo in a portrait frame: ask by height, not width.
-            sizes="576px"
-            className="object-cover"
-          />
-        </div>
-        <div>
-          <h2 className="display text-4xl sm:text-5xl">It started with grapes.</h2>
-          <blockquote className="mt-6 space-y-4 text-xl leading-relaxed text-zinc-800">
-            <p>
-              I was in Aldi, looking at grapes, and I didn&rsquo;t know if it made more sense to buy
-              them there or go to Publix, Trader Joe&rsquo;s, Fresh Market or Walmart instead. From
-              where I stood, I had no way to find out.
+    <section className="bg-oa-lilac">
+      <HeroTags />
+      <div className="bg-oa-plum text-white">
+        <div className="site-wrap grid grid-cols-1 items-center gap-x-[52px] gap-y-[22px] pt-[38px] pb-[42px] min-[761px]:grid-cols-2">
+          <h1 className="site-head site-h1">Buy the grapes here, or keep driving?</h1>
+          <div>
+            <p className="mb-4 text-[19px]">
+              You shouldn’t have to visit five stores to find out. Look it up before you go.
             </p>
-            <p>So I&rsquo;m building what I wanted in that aisle.</p>
-          </blockquote>
-          <p className="accent-script mt-5 text-3xl text-[var(--oa-blue-strong)]">Dylan, founder</p>
-          <Link href="/about" className="text-link mt-6 inline-block">
-            Read the whole story
-          </Link>
+            <SearchBox id="home-search" />
+          </div>
         </div>
       </div>
     </section>
   );
 }
 
-function ClosingCall() {
+const FACES: {
+  mood: Mood;
+  color: keyof typeof GRAPE_COLORS;
+  blob: string;
+  says: string;
+  price: string;
+  verdict: VerdictKey;
+  meaning: string;
+}[] = [
+  {
+    mood: "happy",
+    color: "green",
+    blob: "bg-oa-lime rounded-[52%_48%_46%_54%/55%_46%_54%_45%]",
+    says: "Yes, go!",
+    price: "$1.98 at Maple Market",
+    verdict: "good",
+    meaning: "Less than most stores near you",
+  },
+  {
+    mood: "plain",
+    color: "purple",
+    blob: "bg-oa-lilac rounded-[46%_54%_52%_48%/48%_56%_44%_52%]",
+    says: "Just okay",
+    price: "$2.79 at Corner Fresh",
+    verdict: "typical",
+    meaning: "About what most stores charge",
+  },
+  {
+    mood: "shocked",
+    color: "red",
+    blob: "bg-oa-blush rounded-[55%_45%_49%_51%/46%_52%_48%_54%]",
+    says: "Oh no",
+    price: "$3.99 at Big Lane",
+    verdict: "high",
+    meaning: "More than most stores near you",
+  },
+];
+
+function GoodPrice() {
   return (
-    <section className="px-5 pb-20 sm:px-8 lg:pb-28">
-      <div className="mx-auto max-w-6xl rounded-[2rem] bg-[var(--oa-amber)] px-6 py-16 text-center sm:px-12">
-        <h2 className="display mx-auto max-w-2xl text-4xl sm:text-5xl">
-          Seen a price today? Put it on the shelf for everyone.
-        </h2>
-        <div className="mt-9 flex flex-col items-center justify-center gap-3 sm:flex-row">
-          <Link href={APP_URL} className="btn btn-ink">
-            Add a price
+    <section className="site-wrap py-[clamp(64px,8vw,104px)]">
+      <h2 className="site-head site-h2 mb-[38px] text-center">Find out if it’s a good price</h2>
+      <ul className="grid grid-cols-1 gap-[30px] min-[761px]:grid-cols-3 min-[761px]:gap-9">
+        {FACES.map(({ mood, color, blob, says, price, verdict, meaning }) => (
+          <li
+            key={mood}
+            className="grid grid-cols-[150px_minmax(0,1fr)] items-center gap-4 min-[761px]:block min-[761px]:text-center"
+          >
+            <div className="relative mx-auto aspect-[300/276] w-full max-w-[300px]">
+              <div className={`absolute inset-x-[5%] top-[5%] bottom-[1%] ${blob}`} />
+              <Art
+                box="-4 0 208 257"
+                label={`Grapes with a ${mood} face`}
+                className="absolute top-[2%] left-[15%] h-[94%] w-[70%]"
+              >
+                <Grapes color={color} mood={mood} />
+              </Art>
+            </div>
+            <div>
+              <p className={`${gaegu.className} mt-3.5 mb-3 text-[42px] leading-none`}>{says}</p>
+              <p className="mb-3 font-head text-2xl leading-tight font-medium">{price}</p>
+              <Verdict kind={verdict} />
+              <p className="mt-3 text-oa-soft">{meaning}</p>
+            </div>
+          </li>
+        ))}
+      </ul>
+      <p className="mt-9 text-center text-[15px] text-oa-soft">Example prices and stores</p>
+    </section>
+  );
+}
+
+const STORY: {
+  who: ScoutName;
+  tag: string;
+  when: string;
+  title: string;
+  body: string;
+  cheaper?: boolean;
+}[] = [
+  {
+    who: "corner_lot",
+    tag: "Grapes, lb",
+    when: "8:10 in the morning",
+    title: "corner_lot scans the grapes",
+    body: "It takes a few seconds at Maple Market. The price is now public.",
+  },
+  {
+    who: "quietmaple",
+    tag: "2 neighbors agree",
+    when: "Just after lunch",
+    title: "quietmaple sees the same tag",
+    body: "Two people agree, so everyone can trust the price a little more.",
+  },
+  {
+    who: "tworowsback",
+    tag: "$2.01 less a pound",
+    when: "5:15, before dinner",
+    title: "tworowsback skips the wrong store",
+    body: "A parent across town was headed to Big Lane, where grapes are $3.99.",
+    cheaper: true,
+  },
+];
+
+function OnePriceTag() {
+  return (
+    <section className="bg-oa-shelf py-[clamp(56px,7vw,92px)] text-oa-pine">
+      <h2 className="site-wrap site-head site-h2 mb-[46px] text-center">What one price tag can do</h2>
+      <ol className="grid grid-cols-1 gap-10 min-[761px]:grid-cols-3 min-[761px]:gap-0">
+        {STORY.map(({ who, tag, when, title, body, cheaper }) => (
+          <li key={who} className="flex flex-col items-center text-center">
+            <Scout name={who} size={148} className="-mb-0.5" />
+            <div className="site-rail h-[52px] w-full">
+              <p className={`site-tag h-[84px] w-[172px] px-3 py-[9px] ${cheaper ? "!bg-oa-tag" : ""}`}>
+                <span className="block text-base leading-[1.15] whitespace-nowrap">{tag}</span>
+                <span className="block text-[40px] leading-[1.1] font-semibold tracking-[-0.03em]">1.98</span>
+              </p>
+            </div>
+            <div className="mt-9 max-w-[330px] px-[22px] pt-[22px]">
+              <p className="text-base text-[#3f5f67]">{when}</p>
+              <h3 className="site-head mt-1 mb-2 text-[27px]">{title}</h3>
+              <p>{body}</p>
+            </div>
+          </li>
+        ))}
+      </ol>
+      <div className="site-wrap mt-11 text-center">
+        <p className="site-head mb-[22px] text-[clamp(26px,2.8vw,36px)]">
+          They’ve never met. They just helped each other.
+        </p>
+        <Link href="/neighborhood" className="site-btn bg-oa-pine text-white">
+          Meet the neighbors
+        </Link>
+        <p className="mt-5 text-[15px]">Example people, prices and stores</p>
+      </div>
+    </section>
+  );
+}
+
+function KnowBeforeYouGo() {
+  return (
+    <section className="bg-oa-mist">
+      <div className="site-wrap grid grid-cols-1 items-center gap-[34px] py-[clamp(56px,7vw,96px)] min-[761px]:grid-cols-[minmax(0,1fr)_minmax(0,.86fr)] min-[761px]:gap-[72px]">
+        <div>
+          <h2 className="site-head site-h2">Know before you go</h2>
+          <p className="mt-5 mb-[30px] max-w-[25em] text-[21px]">
+            OpenAisle puts the stores near you side by side, so you can pick one before you leave the
+            house. Bring your whole list, and it adds up the total at each one.
+          </p>
+          <div className="flex flex-wrap items-center gap-x-[26px] gap-y-3.5">
+            <Link href="/basket" className="site-btn bg-oa-plum text-white">
+              Compare a basket
+            </Link>
+            <Link href="/find" className="site-link">
+              See single prices
+            </Link>
+          </div>
+        </div>
+        <Image
+          src={friends}
+          alt="Two shoppers comparing what’s on a store shelf"
+          placeholder="blur"
+          sizes="(min-width: 1240px) 510px, (min-width: 761px) 42vw, 100vw"
+          className="aspect-[4/4.5] w-full rounded-3xl object-cover object-[56%_50%]"
+        />
+      </div>
+    </section>
+  );
+}
+
+function YourStreet() {
+  return (
+    <section className="bg-oa-dusk text-white">
+      <div className="site-wrap pt-[clamp(60px,8vw,100px)] text-center">
+        <h2 className="site-head site-h1">Somebody on your street knows</h2>
+        <p className="mx-auto mt-4 mb-[26px] max-w-[32em] text-xl">
+          OpenAisle has <PriceCount /> so far. It only works if neighbors fill in the rest, and your
+          store could be next.
+        </p>
+        <div className="flex flex-wrap justify-center gap-3">
+          <Link href={APP_URL} className="site-btn bg-oa-lamp text-oa-night">
+            Add your first price
           </Link>
-          <Link href="/find" className="btn border-[1.5px] border-[#12141a] hover:bg-white">
-            Find a price first
+          <Link href="/about" className="site-btn bg-oa-night text-white">
+            Why it matters
           </Link>
         </div>
       </div>
+      <Street />
     </section>
   );
 }
 
 export default function Home() {
   return (
-    <SiteShell>
+    <SiteShell
+      ground="bg-oa-lilac"
+      note="The people, posts, prices and stores on this page are examples, apart from the count of real prices."
+    >
       <Hero />
-      <Independence />
-      <Comparison />
-      <HowItWorks />
-      <LedgerSection />
-      <FounderNote />
-      <ClosingCall />
+      <GoodPrice />
+      <OnePriceTag />
+      <KnowBeforeYouGo />
+      <YourStreet />
     </SiteShell>
   );
 }

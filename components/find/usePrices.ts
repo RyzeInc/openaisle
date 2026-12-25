@@ -148,3 +148,29 @@ export function useSightings(
     return counts;
   }, [results]);
 }
+
+/**
+ * How many items have a price at two or more stores a shopper can see.
+ * Undefined until every candidate has answered.
+ */
+export function useComparedCount(): number | undefined {
+  const top = useQuery(api.market.getTopProducts, { limit: 200 });
+  const directory = useStoreDirectory();
+
+  const ids = useMemo(
+    () =>
+      (top ?? [])
+        // Price rows can outlive their product. Those come back with no UPC.
+        .filter((p) => p.upc && p.storeCount >= 2)
+        .map((p) => p.productId),
+    [top],
+  );
+  const byProduct = usePricesByProduct(ids, directory);
+
+  if (!top || !directory || byProduct.size < ids.length) return undefined;
+  return [...byProduct.values()].filter(
+    ({ rows }) =>
+      // A chain-wide entry ("Whole Foods") may be the same place as a listed branch.
+      new Set(rows.map((r) => r.storeId).filter((id) => directory.has(id))).size >= 2,
+  ).length;
+}

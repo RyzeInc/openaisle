@@ -1,5 +1,5 @@
 import type { Metadata } from "next";
-import { SiteShell } from "@/components/landing/SiteShell";
+import { SiteShell } from "@/components/site/SiteShell";
 import { ProductComparison } from "@/components/find/ProductComparison";
 
 export const metadata: Metadata = {
@@ -11,7 +11,7 @@ export default async function FindProductPage({ params }: { params: Promise<{ id
   const { id } = await params;
 
   return (
-    <SiteShell>
+    <SiteShell ownHeader>
       <ProductComparison productId={id} />
     </SiteShell>
   );
