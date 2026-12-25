@@ -48,7 +48,7 @@ only on opacity or color.
 ## Production sizes
 
 - `32 px`: leaderboard avatar and miniature supporting badge.
-- `40 px`: cosmetic tile and compact award.
+- `40 px`: compact award.
 - `56 px`: profile achievement rail; the primary small-size validation target.
 - `96–160 px`: detail sheet and unlock celebration.
 
@@ -57,41 +57,24 @@ At 40 px, strokes should remain visually at least one device pixel and no
 essential feature may depend on a gap smaller than two device pixels.
 
 The generated [vector validation board](vector-validation.svg) renders every
-badge at 56 px, every state, avatars at 32/40/56/64 px, and every cosmetic at
-48 px. A [PNG review copy](vector-validation.png) is included for environments
+badge at 56 px, every state, avatars at 32/40/56/64 px, and every outfit at
+64 px. A [PNG review copy](vector-validation.png) is included for environments
 that do not preview SVG.
 
 ## Avatar grammar
 
-The implementation and artist handoff rules are defined in the
+Avatars are Beans: one rounded character on a 236 × 236 artboard, dressed from
+13 categories (tops, bottoms, hair, face, eyes, body, facial hair, expression,
+hats, each hand, shoes and eyewear). Seven of those can be recolored from 12
+shared swatches. An optional emerald frame sits behind the character.
+
+Every item is free to wear. The earlier unlockable frames, backgrounds,
+accessories and effects are retired; badges and streaks no longer grant them.
+
+The starting look is Market day: straw hat, overalls, boots and market tote.
+See the [default avatar SVG](default-avatar.svg) or its
+[PNG copy](default-avatar.png). How to add items is in the
 [avatar asset contract](AVATAR_ASSET_CONTRACT.md).
-
-The Aisle Scout is an original identity token built from five deterministic SVG
-layers:
-
-1. Background
-2. Base scout
-3. Frame
-4. Accessory
-5. Effect
-
-The permanent mascot silhouette includes the warm rounded scout, explorer hat
-and leaf, deep-green overalls, boots, produce, and canvas market basket. These
-features do not disappear when cosmetics change. The signature default uses a
-teal faceted market-token background and matching hexagonal frame.
-
-Review the mascot at full size in the dedicated
-[default avatar SVG](default-avatar.svg), or use the
-[PNG review copy](default-avatar.png) in tools that do not animate SVG.
-
-At hero sizes the scout breathes gently, blinks, and has a small leaf sway and
-background shimmer. These motions are decorative, restrained, and disabled by
-`prefers-reduced-motion`.
-
-Only one item from each cosmetic type can be equipped. All cosmetics use the
-same view box and anchor points, so a new frame, background, accessory, or
-effect can be added without editing the base avatar. The avatar remains
-recognizable at leaderboard size even when optional layers are absent.
 
 ## Accessibility and motion
 

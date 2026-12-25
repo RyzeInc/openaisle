@@ -1,10 +1,8 @@
 import { query } from "./_generated/server";
 import { v } from "convex/values";
 import type { Id } from "./_generated/dataModel";
-import {
-  DEFAULT_AVATAR_CUSTOMIZATION,
-  type AvatarCustomization,
-} from "../lib/avatarCustomization";
+import type { BeanAvatarData } from "../lib/beanAvatar";
+import { loadAvatar } from "./lib/avatars";
 
 /**
  * Leaderboard entry with ranking and aggregated stats
@@ -14,8 +12,7 @@ export interface LeaderboardEntry {
   userId: Id<"users">;
   screenName: string;
   avatarId: string;
-  equippedCosmetics: string[];
-  avatarCustomization: AvatarCustomization;
+  avatar: BeanAvatarData;
   totalObservations: number;
   totalPoints: number;
   photoVerified: number;
@@ -159,36 +156,12 @@ export const getTopPriceContributors = query({
         .withIndex("by_userId", (q) => q.eq("userId", userId))
         .unique();
 
-      const equippedCosmeticRows = (
-        await ctx.db
-          .query("userCosmetics")
-          .withIndex("by_user", (q) => q.eq("userId", userId))
-          .collect()
-      ).filter((cosmetic) => cosmetic.equipped);
-      const equippedCosmetics = (
-        await Promise.all(
-          equippedCosmeticRows.map((row) => ctx.db.get(row.cosmeticId)),
-        )
-      ).flatMap((cosmetic) => (cosmetic ? [cosmetic.slug] : []));
-      const avatarLoadout = await ctx.db
-        .query("avatarLoadouts")
-        .withIndex("by_user", (q) => q.eq("userId", userId))
-        .unique();
-      const avatarCustomization: AvatarCustomization = avatarLoadout
-        ? {
-            schemaVersion: 1,
-            parts: avatarLoadout.parts,
-            colors: avatarLoadout.colors,
-          }
-        : DEFAULT_AVATAR_CUSTOMIZATION;
-
       entries.push({
         rank: 0, // Will be set after sorting
         userId,
         screenName: profile.screenName,
         avatarId: profile.avatarId,
-        equippedCosmetics,
-        avatarCustomization,
+        avatar: await loadAvatar(ctx, userId),
         totalObservations: agg.totalObservations,
         totalPoints: agg.totalPoints,
         photoVerified: agg.photoVerifiedCount,

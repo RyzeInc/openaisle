@@ -1,5 +1,6 @@
 import { defineSchema, defineTable } from "convex/server";
 import { v } from "convex/values";
+import { beanAvatarFields } from "./lib/avatars";
 
 /**
  * OpenAisle data model — Market Architecture
@@ -496,6 +497,8 @@ const schema = defineSchema({
     .index("by_user", ["userId"])
     .index("by_user_type", ["userId", "streakType"]),
 
+  // avatarCosmetics and userCosmetics belong to the retired unlockable cosmetics.
+  // Nothing reads or writes them; they stay so existing rows still validate.
   avatarCosmetics: defineTable({
     slug: v.string(), // "crown_gold", "halo_green", etc.
     name: v.string(),
@@ -537,36 +540,47 @@ const schema = defineSchema({
     .index("by_user_cosmetic", ["userId", "cosmeticId"]),
 
   /**
-   * One versioned avatar composition per user. Part values are stable catalog
-   * slugs; colors are normalized six-digit hex strings. Keeping composition
-   * separate from SVG assets allows art packs to evolve without data changes.
+   * One avatar per user. Version 2 is a Bean look: each number is a position in
+   * the catalog lists in lib/beanAvatar.ts. Version 1 is the retired format. It
+   * is converted when read; once avatarCustomization:migrateLegacy has run
+   * everywhere, version 1 can be dropped from this union.
    */
-  avatarLoadouts: defineTable({
-    userId: v.id("users"),
-    schemaVersion: v.number(),
-    parts: v.object({
-      background: v.string(),
-      bottom: v.string(),
-      top: v.string(),
-      hair: v.string(),
-      face: v.string(),
-      eyes: v.string(),
-      hat: v.string(),
-      left_hand: v.string(),
-      right_hand: v.string(),
-    }),
-    colors: v.object({
-      body: v.string(),
-      eyes: v.string(),
-      hair: v.string(),
-      facial_hair: v.string(),
-      pants_primary: v.string(),
-      shirt_primary: v.string(),
-      shirt_secondary: v.string(),
-      shoes: v.string(),
-    }),
-    updatedAt: v.number(),
-  }).index("by_user", ["userId"]),
+  avatarLoadouts: defineTable(
+    v.union(
+      v.object({
+        userId: v.id("users"),
+        schemaVersion: v.literal(2),
+        ...beanAvatarFields,
+        updatedAt: v.number(),
+      }),
+      v.object({
+        userId: v.id("users"),
+        schemaVersion: v.literal(1),
+        parts: v.object({
+          background: v.string(),
+          bottom: v.string(),
+          top: v.string(),
+          hair: v.string(),
+          face: v.string(),
+          eyes: v.string(),
+          hat: v.string(),
+          left_hand: v.string(),
+          right_hand: v.string(),
+        }),
+        colors: v.object({
+          body: v.string(),
+          eyes: v.string(),
+          hair: v.string(),
+          facial_hair: v.string(),
+          pants_primary: v.string(),
+          shirt_primary: v.string(),
+          shirt_secondary: v.string(),
+          shoes: v.string(),
+        }),
+        updatedAt: v.number(),
+      })
+    )
+  ).index("by_user", ["userId"]),
 
   // ---- contribution tracking ----
   contributionLog: defineTable({

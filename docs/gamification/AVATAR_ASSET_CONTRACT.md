@@ -1,68 +1,37 @@
 # OpenAisle avatar asset contract
 
-This contract lets independently produced vector parts compose into one avatar
-without changing user data or the editor. The temporary Market Buddy SVG is the
-fallback implementation; final artwork may replace it slot by slot.
+| What | Where |
+| --- | --- |
+| Item names, swatches, outfits, saved format | `lib/beanAvatar.ts` |
+| Artwork and layer order | `components/gamification/BeanAvatar.tsx` |
+| Avatar at any size in the app | `components/gamification/Avatar.tsx` |
+| Editor | `components/profile/AvatarStudio.tsx` |
+| Saving and loading | `convex/avatarCustomization.ts`, `convex/lib/avatars.ts` |
 
-## Canvas and delivery
+## Saved looks
 
-- Deliver true SVG paths on a `0 0 100 100` view box.
-- Do not embed PNG, WebP, external fonts, scripts, or remote URLs.
-- Keep each submission in one named `<g>` with
-  `data-avatar-slot="…"` and `data-avatar-part="…"`.
-- Use round joins where possible and validate at 44, 120, and 180 px.
-- Keep essential facial features inside `x=25…75`, `y=25…58`.
-- Keep hand-held items inside `x=14…86`, `y=42…91` unless an intentional
-  oversized collectible has been approved.
+A look stores each choice as its position in the `BEAN_PARTS` lists, and each
+color as its position in `BEAN_SWATCHES`. **Only ever add to the end of those
+lists.** Reordering or removing an entry changes avatars people already saved.
 
-## Equipment slots
+## Adding an item
 
-The renderer equips exactly one slug per slot:
+1. Add its name to the end of its category in `BEAN_PARTS`.
+2. Draw it in `BeanAvatar.tsx` under the matching category function, at the same
+   index. Use true SVG paths on the 236 × 236 artboard, with no embedded images,
+   fonts or remote URLs.
+3. For recolorable items, use the color passed in and `tint()` for its shades.
+4. For hats, add a matching brim line in `hairstyle()` so hair tucks under it.
+5. Run `npx jest gamificationArt`. It checks that every item draws something and
+   that gradients and clips resolve.
 
-1. `background`
-2. `bottom`
-3. `top`
-4. `hair`
-5. `face`
-6. `eyes`
-7. `hat`
-8. `left_hand`
-9. `right_hand`
+The public site's example shoppers are exported from this art. Rerun
+`scripts/render-scouts.tsx` after changing it.
 
-Slugs use lowercase snake case prefixed by their slot, for example
-`hair_wavy_short`, `top_market_hoodie`, or `right_hand_price_scanner`.
-Removal choices use `<slot>_none`.
+## The retired format
 
-## Color channels
-
-Artwork may consume these exact six-digit hex channels:
-
-- `body`
-- `eyes`
-- `hair`
-- `facial_hair`
-- `pants_primary`
-- `shirt_primary`
-- `shirt_secondary`
-- `shoes`
-
-Do not bake a selectable color into every path. Put recolorable paths in a
-group marked `data-avatar-color="channel_name"`; highlights and shadows may use
-fixed neutral overlays.
-
-## Registration checklist
-
-For every accepted part:
-
-1. Add its metadata to `AVATAR_PART_MANIFEST` in
-   `lib/avatarCustomization.ts`.
-2. Add the same slug and slot to `COSMETIC_DEFINITIONS` in
-   `convex/achievements.ts`, including its unlock method.
-3. Add its SVG group to the matching renderer slot in
-   `components/gamification/Avatar.tsx`.
-4. Add a catalog preview and validate that no `<image>` or raster data appears.
-5. Run the gamification vector tests at 44, 120, and 180 px.
-
-User loadouts store only stable slugs and colors. Artwork can therefore be
-refined later as long as its slug, slot, view box, and color-channel contract
-stay unchanged.
+Avatars saved before Bean (`schemaVersion: 1`) convert to the closest look when
+read. `npx convex run avatarCustomization:migrateLegacy` rewrites them. After it
+has run on every deployment, version 1 can be removed from `convex/schema.ts`
+along with `fromLegacyAvatar`. The `avatarCosmetics` and `userCosmetics` tables
+are unused and kept only so existing rows still validate.

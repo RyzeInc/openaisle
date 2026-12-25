@@ -1,12 +1,11 @@
 // convex/lib/contributions.ts
 //
 // The single contribution/award engine: points, contributionLog rows, daily
-// streak, badge unlocks, and the cosmetics those badges unlock.
+// streak and badge unlocks.
 //
 // This replaces the two divergent implementations that existed before — the
 // unreachable write path in convex/achievements.ts and the reimplementation
-// inlined in convex/scans.ts, which never unlocked cosmetics and only covered
-// 7 of the badge slugs.
+// inlined in convex/scans.ts, which only covered 7 of the badge slugs.
 //
 // Plain async functions only: nothing here is callable Convex API.
 
@@ -116,7 +115,6 @@ async function updateDailyStreak(
       updatedAt: now,
     });
     await patchStreakDays(ctx, userId, 1, now);
-    await unlockCosmeticsForStreak(ctx, userId, 1, now);
     return;
   }
 
@@ -133,7 +131,6 @@ async function updateDailyStreak(
     updatedAt: now,
   });
   await patchStreakDays(ctx, userId, currentStreak, now);
-  await unlockCosmeticsForStreak(ctx, userId, currentStreak, now);
 }
 
 async function patchStreakDays(
@@ -147,62 +144,6 @@ async function patchStreakDays(
     .withIndex("by_userId", (q) => q.eq("userId", userId))
     .first();
   if (stats) await ctx.db.patch(stats._id, { streakDays, updatedAt: now });
-}
-
-async function grantCosmetic(
-  ctx: MutationCtx,
-  userId: Id<"users">,
-  cosmeticId: Id<"avatarCosmetics">,
-  now: number
-): Promise<void> {
-  const existing = await ctx.db
-    .query("userCosmetics")
-    .withIndex("by_user_cosmetic", (q) =>
-      q.eq("userId", userId).eq("cosmeticId", cosmeticId)
-    )
-    .first();
-
-  if (existing) return;
-
-  await ctx.db.insert("userCosmetics", {
-    userId,
-    cosmeticId,
-    unlockedAt: now,
-    equipped: false,
-  });
-}
-
-async function unlockCosmeticsForBadge(
-  ctx: MutationCtx,
-  userId: Id<"users">,
-  badgeSlug: string,
-  now: number
-): Promise<void> {
-  const cosmetics = await ctx.db.query("avatarCosmetics").collect();
-
-  for (const cosmetic of cosmetics) {
-    if (cosmetic.unlockMethod === "badge" && cosmetic.unlockRequirement === badgeSlug) {
-      await grantCosmetic(ctx, userId, cosmetic._id, now);
-    }
-  }
-}
-
-async function unlockCosmeticsForStreak(
-  ctx: MutationCtx,
-  userId: Id<"users">,
-  streakDays: number,
-  now: number
-): Promise<void> {
-  const cosmetics = await ctx.db.query("avatarCosmetics").collect();
-
-  for (const cosmetic of cosmetics) {
-    if (cosmetic.unlockMethod !== "streak" || !cosmetic.unlockRequirement) continue;
-
-    const required = Number.parseInt(cosmetic.unlockRequirement, 10);
-    if (Number.isFinite(required) && streakDays >= required) {
-      await grantCosmetic(ctx, userId, cosmetic._id, now);
-    }
-  }
 }
 
 async function countDistinctStores(
@@ -287,7 +228,6 @@ export async function checkAndAwardBadges(
     });
 
     await addPoints(ctx, userId, badge.pointsAwarded, now, false);
-    await unlockCosmeticsForBadge(ctx, userId, badge.slug, now);
   }
 }
 

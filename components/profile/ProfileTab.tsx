@@ -6,16 +6,12 @@ import { SignedIn, SignedOut, SignInButton, useClerk, useAuth } from "@clerk/nex
 import { useQuery, useMutation } from "convex/react";
 import type { Id } from "@/convex/_generated/dataModel";
 import { api } from "@/convex/_generated/api";
-import { Avatar, CosmeticPreview, isCosmeticSlug } from "@/components/gamification/Avatar";
+import { Avatar } from "@/components/gamification/Avatar";
 import { BadgeArt, type BadgeTier } from "@/components/gamification/BadgeArt";
 import { RewardCelebration } from "@/components/gamification/RewardCelebration";
 import AvatarStudio from "@/components/profile/AvatarStudio";
 import ScreenNamePicker from "@/components/profile/ScreenNamePicker";
-import {
-  isAvatarEquipmentSlot,
-  type AvatarColorSlot,
-  type AvatarEquipmentSlot,
-} from "@/lib/avatarCustomization";
+import type { BeanAvatarData } from "@/lib/beanAvatar";
 import { 
   ChevronRight, 
   LogOut, 
@@ -42,26 +38,7 @@ function daysSince(ts: number) {
   return Math.max(0, d);
 }
 
-type AchievementTab = "badges" | "streaks" | "cosmetics";
-type CosmeticType =
-  | "frame"
-  | "accessory"
-  | "effect"
-  | AvatarEquipmentSlot;
-
-interface ProfileCosmetic {
-  _id: Id<"avatarCosmetics">;
-  slug: string;
-  name: string;
-  description: string;
-  type: CosmeticType;
-  tier: "common" | "rare" | "epic" | "legendary";
-  unlockMethod: "badge" | "streak" | "points" | "default";
-  unlockRequirement?: string;
-  unlocked: boolean;
-  equipped: boolean;
-}
-
+type AchievementTab = "badges" | "streaks" | "avatar";
 interface ProfileBadge {
   slug: string;
   name: string;
@@ -88,92 +65,6 @@ const EMPTY_BADGE_SLUGS = [
   "helpful_neighbor",
 ] as const;
 
-function cosmeticRequirement(cosmetic: ProfileCosmetic) {
-  if (cosmetic.unlockMethod === "default") return "Available from the start";
-  if (cosmetic.unlockMethod === "points") {
-    return `${cosmetic.unlockRequirement ?? "0"} points`;
-  }
-  if (cosmetic.unlockMethod === "streak") {
-    return `${cosmetic.unlockRequirement ?? "0"}-day streak`;
-  }
-  return `Earn ${cosmetic.unlockRequirement?.replaceAll("_", " ") ?? "its badge"}`;
-}
-
-function CosmeticShelf({
-  label,
-  icon,
-  cosmetics,
-  pendingSlug,
-  onSelect,
-}: {
-  label: string;
-  icon: ReactNode;
-  cosmetics: ProfileCosmetic[];
-  pendingSlug: string | null;
-  onSelect: (cosmetic: ProfileCosmetic) => void;
-}) {
-  return (
-    <section>
-      <div className="mb-2 flex items-center gap-2">
-        {icon}
-        <span className="text-xs font-semibold text-black/70">{label}</span>
-      </div>
-      <div className="flex gap-2 overflow-x-auto pb-1">
-        {cosmetics.map((cosmetic) => {
-          const cosmeticSlug = isCosmeticSlug(cosmetic.slug) ? cosmetic.slug : null;
-          const requirement = cosmeticRequirement(cosmetic);
-          const isPending = pendingSlug === cosmetic.slug;
-          const title = cosmetic.equipped
-            ? `${cosmetic.name}, equipped. Activate to remove.`
-            : cosmetic.unlocked
-              ? `${cosmetic.name}. Activate to equip.`
-              : `${cosmetic.name}, locked: ${requirement}`;
-
-          return (
-            <button
-              key={cosmetic._id}
-              type="button"
-              onClick={() => onSelect(cosmetic)}
-              disabled={pendingSlug !== null}
-              aria-label={title}
-              aria-pressed={cosmetic.equipped}
-              title={title}
-              className={`relative grid h-14 w-14 shrink-0 place-items-center rounded-2xl border bg-white/80 transition ${
-                cosmetic.equipped
-                  ? "border-emerald-600 ring-2 ring-emerald-500/25"
-                  : cosmetic.unlocked
-                    ? "border-black/15 hover:-translate-y-0.5 hover:border-black/30"
-                    : "border-black/10 opacity-60"
-              } ${isPending ? "animate-pulse" : ""}`}
-            >
-              {cosmeticSlug ? (
-                <CosmeticPreview
-                  slug={cosmeticSlug}
-                  size={48}
-                  locked={!cosmetic.unlocked}
-                  selected={cosmetic.equipped}
-                />
-              ) : (
-                <Sparkles className="h-5 w-5 text-black/30" />
-              )}
-              {cosmetic.equipped && (
-                <span className="absolute -right-1 -top-1 grid h-5 w-5 place-items-center rounded-full bg-emerald-700 text-white shadow-sm">
-                  <Check className="h-3 w-3" strokeWidth={3} />
-                </span>
-              )}
-              {!cosmetic.unlocked && (
-                <span className="absolute bottom-0.5 right-0.5 grid h-5 w-5 place-items-center rounded-full border border-black/10 bg-white text-black/60">
-                  <LockKeyhole className="h-3 w-3" />
-                </span>
-              )}
-            </button>
-          );
-        })}
-      </div>
-    </section>
-  );
-}
-
 export default function ProfileTab() {
   const { signOut } = useClerk();
   const { isSignedIn, isLoaded } = useAuth();
@@ -191,11 +82,7 @@ export default function ProfileTab() {
     api.achievements.getMyStreaks, 
     shouldQueryAchievements ? {} : "skip"
   );
-  const cosmeticsData = useQuery(
-    api.achievements.getMyCosmetics, 
-    shouldQueryAchievements ? {} : "skip"
-  );
-  const avatarCustomization = useQuery(
+  const avatar = useQuery(
     api.avatarCustomization.getMine,
     shouldQueryAchievements ? {} : "skip",
   );
@@ -206,20 +93,16 @@ export default function ProfileTab() {
   
   // Achievements seed mutation (for initial setup only)
   const seedAchievements = useMutation(api.achievements.seedAllAchievements);
-  const equipCosmetic = useMutation(api.achievements.equipCosmetic);
-  const unequipCosmeticType = useMutation(api.achievements.unequipCosmeticType);
-  const purchaseCosmetic = useMutation(api.achievements.purchaseCosmetic);
-  const setAvatarPart = useMutation(api.avatarCustomization.setPart);
-  const setAvatarColor = useMutation(api.avatarCustomization.setColor);
-  const resetAvatar = useMutation(api.avatarCustomization.resetMine);
+  const saveAvatar = useMutation(api.avatarCustomization.setMine).withOptimisticUpdate(
+    (store, saved) => store.setQuery(api.avatarCustomization.getMine, {}, saved),
+  );
   
   // Achievements tab state
   const [achievementsTab, setAchievementsTab] = useState<AchievementTab>("badges");
   const [selectedBadgeSlug, setSelectedBadgeSlug] = useState<string | null>(null);
   const [celebrationBadge, setCelebrationBadge] = useState<ProfileBadge | null>(null);
-  const [pendingCosmeticSlug, setPendingCosmeticSlug] = useState<string | null>(null);
-  const [cosmeticNotice, setCosmeticNotice] = useState<string | null>(null);
-  const [pendingAvatarControl, setPendingAvatarControl] = useState<string | null>(null);
+  const [studioOpen, setStudioOpen] = useState(false);
+  const [avatarError, setAvatarError] = useState(false);
 
   const profile = me?.profile;
   const stats = me?.stats;
@@ -237,19 +120,16 @@ export default function ProfileTab() {
   const [achievementsSeeded, setAchievementsSeeded] = useState(false);
   useEffect(() => {
     // If signed in and badges data loaded but empty, seed the achievements
-    const missingAvatarDefaults =
-      cosmeticsData !== undefined &&
-      !cosmeticsData.cosmetics.some((cosmetic) => cosmetic.slug === "top_market_overalls");
     if (
       shouldQueryAchievements &&
       badgesData &&
-      (badgesData.badges.length === 0 || missingAvatarDefaults) &&
+      badgesData.badges.length === 0 &&
       !achievementsSeeded
     ) {
       setAchievementsSeeded(true);
       seedAchievements({}).catch(console.error);
     }
-  }, [shouldQueryAchievements, badgesData, cosmeticsData, achievementsSeeded, seedAchievements]);
+  }, [shouldQueryAchievements, badgesData, achievementsSeeded, seedAchievements]);
   
   // Get daily scan streak
   const dailyScanStreak = streaksData?.find(s => s.streakType === "daily_scan");
@@ -266,20 +146,6 @@ export default function ProfileTab() {
     newestUnlockedBadge ??
     lockedBadges[0];
   
-  // Get cosmetics by type
-  const allCosmetics = (cosmeticsData?.cosmetics ?? []) as ProfileCosmetic[];
-  const frameCosmetics = allCosmetics.filter((cosmetic) => cosmetic.type === "frame");
-  const backgroundCosmetics = allCosmetics.filter((cosmetic) => cosmetic.type === "background");
-  const accessoryCosmetics = allCosmetics.filter((cosmetic) => cosmetic.type === "accessory");
-  const effectCosmetics = allCosmetics.filter((cosmetic) => cosmetic.type === "effect");
-  const equippedCosmeticSlugs = allCosmetics
-    .filter(
-      (cosmetic) =>
-        cosmetic.equipped &&
-        !isAvatarEquipmentSlot(cosmetic.type),
-    )
-    .map((cosmetic) => cosmetic.slug);
-
   useEffect(() => {
     if (!selectedBadgeSlug && newestUnlockedBadge) {
       setSelectedBadgeSlug(newestUnlockedBadge.slug);
@@ -313,92 +179,13 @@ export default function ProfileTab() {
     window.localStorage.setItem(storageKey, JSON.stringify(currentSlugs));
   }, [profile?._id, unlockedBadges]);
 
-  const handleCosmeticSelection = async (cosmetic: ProfileCosmetic) => {
-    if (pendingCosmeticSlug) return;
-
-    setPendingCosmeticSlug(cosmetic.slug);
-    setCosmeticNotice(null);
-
+  const handleAvatarSave = async (next: BeanAvatarData) => {
     try {
-      if (isAvatarEquipmentSlot(cosmetic.type)) {
-        if (!cosmetic.unlocked) {
-          setCosmeticNotice(`Locked: ${cosmeticRequirement(cosmetic)}.`);
-          return;
-        }
-        await setAvatarPart({ slot: cosmetic.type, slug: cosmetic.slug });
-        setCosmeticNotice(`${cosmetic.name} equipped.`);
-        return;
-      }
-
-      if (cosmetic.equipped) {
-        await unequipCosmeticType({ type: cosmetic.type });
-        setCosmeticNotice(`${cosmetic.name} removed.`);
-        return;
-      }
-
-      if (cosmetic.unlocked) {
-        await equipCosmetic({ cosmeticId: cosmetic._id });
-        setCosmeticNotice(`${cosmetic.name} equipped.`);
-        return;
-      }
-
-      if (cosmetic.unlockMethod !== "points") {
-        setCosmeticNotice(`Locked: ${cosmeticRequirement(cosmetic)}.`);
-        return;
-      }
-
-      const cost = Number.parseInt(cosmetic.unlockRequirement ?? "0", 10);
-      if ((stats?.communityPoints ?? 0) < cost) {
-        setCosmeticNotice(`You need ${fmtInt(cost)} points to unlock ${cosmetic.name}.`);
-        return;
-      }
-
-      await purchaseCosmetic({ cosmeticId: cosmetic._id });
-      await equipCosmetic({ cosmeticId: cosmetic._id });
-      setCosmeticNotice(`${cosmetic.name} unlocked and equipped.`);
+      await saveAvatar(next);
+      setAvatarError(false);
     } catch (error) {
-      setCosmeticNotice(error instanceof Error ? error.message : "Could not update that cosmetic.");
-    } finally {
-      setPendingCosmeticSlug(null);
-    }
-  };
-
-  const handleAvatarPartChange = async (slot: AvatarEquipmentSlot, slug: string) => {
-    setPendingAvatarControl(slot);
-    setCosmeticNotice(null);
-    try {
-      await setAvatarPart({ slot, slug });
-      setCosmeticNotice(`${slot.replaceAll("_", " ")} updated.`);
-    } catch (error) {
-      setCosmeticNotice(error instanceof Error ? error.message : "Could not update that avatar part.");
-    } finally {
-      setPendingAvatarControl(null);
-    }
-  };
-
-  const handleAvatarColorChange = async (slot: AvatarColorSlot, value: string) => {
-    setPendingAvatarControl(slot);
-    setCosmeticNotice(null);
-    try {
-      await setAvatarColor({ slot, value });
-      setCosmeticNotice(`${slot.replaceAll("_", " ")} color updated.`);
-    } catch (error) {
-      setCosmeticNotice(error instanceof Error ? error.message : "Could not update that avatar color.");
-    } finally {
-      setPendingAvatarControl(null);
-    }
-  };
-
-  const handleAvatarReset = async () => {
-    setPendingAvatarControl("reset");
-    setCosmeticNotice(null);
-    try {
-      await resetAvatar({});
-      setCosmeticNotice("Avatar reset to the Market Buddy defaults.");
-    } catch (error) {
-      setCosmeticNotice(error instanceof Error ? error.message : "Could not reset the avatar.");
-    } finally {
-      setPendingAvatarControl(null);
+      setAvatarError(true);
+      throw error;
     }
   };
 
@@ -433,9 +220,7 @@ export default function ProfileTab() {
             <div className="flex items-center gap-4">
               <Avatar
                 screenName={screenName ?? ""}
-                avatarId={profile?.avatarId ?? "default"}
-                equippedCosmetics={equippedCosmeticSlugs}
-                customization={avatarCustomization}
+                avatar={avatar}
                 size={120}
               />
               <div className="min-w-0 flex-1">
@@ -489,7 +274,7 @@ export default function ProfileTab() {
 
             {/* Achievements tabs */}
             <div className="mt-3 flex gap-2">
-              {(["badges", "streaks", "cosmetics"] as const).map((tab) => (
+              {(["badges", "streaks", "avatar"] as const).map((tab) => (
                 <button
                   key={tab}
                   onClick={() => setAchievementsTab(tab)}
@@ -638,82 +423,33 @@ export default function ProfileTab() {
                 </div>
                 
                 <div className="mt-3 text-xs text-black/55">
-                  Scan prices daily to build your streak and unlock rewards!
+                  Scan prices daily to build your streak and unlock badges!
                 </div>
               </div>
             )}
             
-            {/* Cosmetics section */}
-            {achievementsTab === "cosmetics" && (
-              <div className="mt-4">
-                <div className="mb-4 flex flex-col items-center gap-3 rounded-3xl border border-black/10 bg-[#FCFAF5] p-5 text-center sm:flex-row sm:text-left">
-                  <Avatar
-                    screenName={screenName ?? ""}
-                    avatarId={profile?.avatarId ?? "default"}
-                    equippedCosmetics={equippedCosmeticSlugs}
-                    customization={avatarCustomization}
-                    size={180}
-                    state="featured"
-                  />
-                  <div>
-                    <div className="text-sm font-bold text-black">Your Aisle Scout</div>
-                    <p className="mt-1 text-xs leading-relaxed text-black/55">
-                      Choose a background, frame, accessory, and effect. Tap an equipped item to remove it.
-                    </p>
-                  </div>
-                </div>
-
-                <AvatarStudio
-                  customization={avatarCustomization}
-                  items={allCosmetics}
-                  pendingControl={pendingAvatarControl}
-                  onPartChange={(slot, slug) => void handleAvatarPartChange(slot, slug)}
-                  onColorChange={(slot, value) => void handleAvatarColorChange(slot, value)}
-                  onReset={() => void handleAvatarReset()}
-                />
-
-                <div className="mt-4 space-y-4">
-                  <CosmeticShelf
-                    label="Frames"
-                    icon={<Frame className="h-4 w-4 text-black/55" />}
-                    cosmetics={frameCosmetics}
-                    pendingSlug={pendingCosmeticSlug}
-                    onSelect={(cosmetic) => void handleCosmeticSelection(cosmetic)}
-                  />
-                  <CosmeticShelf
-                    label="Backgrounds"
-                    icon={<Palette className="h-4 w-4 text-black/55" />}
-                    cosmetics={backgroundCosmetics}
-                    pendingSlug={pendingCosmeticSlug}
-                    onSelect={(cosmetic) => void handleCosmeticSelection(cosmetic)}
-                  />
-                  <CosmeticShelf
-                    label="Accessories"
-                    icon={<Crown className="h-4 w-4 text-black/55" />}
-                    cosmetics={accessoryCosmetics}
-                    pendingSlug={pendingCosmeticSlug}
-                    onSelect={(cosmetic) => void handleCosmeticSelection(cosmetic)}
-                  />
-                  <CosmeticShelf
-                    label="Effects"
-                    icon={<Sparkles className="h-4 w-4 text-black/55" />}
-                    cosmetics={effectCosmetics}
-                    pendingSlug={pendingCosmeticSlug}
-                    onSelect={(cosmetic) => void handleCosmeticSelection(cosmetic)}
-                  />
-                </div>
-
-                {cosmeticNotice && (
-                  <div
-                    role="status"
-                    className="mt-4 rounded-xl border border-black/10 bg-white/75 px-3 py-2 text-xs text-black/65"
+            {/* Avatar section */}
+            {achievementsTab === "avatar" && (
+              <div className="mt-4 flex flex-col items-center gap-4 rounded-3xl border border-black/10 bg-[#FCFAF5] p-5 text-center sm:flex-row sm:text-left">
+                <Avatar screenName={screenName ?? ""} avatar={avatar} size={180} />
+                <div>
+                  <div className="text-sm font-bold text-black">Your Aisle Scout</div>
+                  <p className="mt-1 text-xs leading-relaxed text-black/55">
+                    Pick an outfit or mix your own. Every item is free to wear, and your look shows on the leaderboard.
+                  </p>
+                  <button
+                    type="button"
+                    onClick={() => setStudioOpen(true)}
+                    disabled={!avatar}
+                    className="mt-3 rounded-2xl bg-black px-4 py-2.5 text-xs font-semibold text-white disabled:opacity-50"
                   >
-                    {cosmeticNotice}
-                  </div>
-                )}
-
-                <div className="mt-4 text-xs text-black/55">
-                  Earn badges and streaks—or spend contribution points—to unlock more.
+                    Open avatar studio
+                  </button>
+                  {avatarError && (
+                    <p role="alert" className="mt-2 text-xs text-red-700">
+                      Your last change didn’t save. Open the studio and try again.
+                    </p>
+                  )}
                 </div>
               </div>
             )}
@@ -823,6 +559,10 @@ export default function ProfileTab() {
           onClose={() => setPickerOpen(false)}
         />
       </SignedIn>
+
+      {studioOpen && avatar && (
+        <AvatarStudio avatar={avatar} onSave={handleAvatarSave} onClose={() => setStudioOpen(false)} />
+      )}
 
       {celebrationBadge && (
         <RewardCelebration

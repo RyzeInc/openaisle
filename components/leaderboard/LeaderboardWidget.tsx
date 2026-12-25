@@ -4,7 +4,7 @@ import * as React from "react";
 import { cn } from "@/lib/utils";
 import { Flame, Award, Camera } from "lucide-react";
 import { Avatar } from "@/components/gamification/Avatar";
-import type { AvatarCustomization } from "@/lib/avatarCustomization";
+import type { BeanAvatarData } from "@/lib/beanAvatar";
 
 /**
  * Leaderboard Widget Props
@@ -28,8 +28,8 @@ interface LeaderboardEntry {
   userId: string;
   screenName: string;
   avatarId: string;
-  equippedCosmetics?: string[];
-  avatarCustomization?: AvatarCustomization;
+  /** Missing from responses cached before Bean avatars. */
+  avatar?: BeanAvatarData;
   totalObservations: number;
   totalPoints: number;
   photoVerified: number;
@@ -189,9 +189,7 @@ function LeaderboardRow({ entry }: { entry: LeaderboardEntry }) {
       {/* User Avatar */}
       <Avatar
         screenName={entry.screenName}
-        avatarId={entry.avatarId}
-        equippedCosmetics={entry.equippedCosmetics}
-        customization={entry.avatarCustomization}
+        avatar={entry.avatar}
         size={44}
       />
 
@@ -265,7 +263,7 @@ function ErrorState() {
  *
  * Displays:
  * - Rank badge (1-10 with colors, >10 as number)
- * - Layered Aisle Scout avatar with equipped cosmetics
+ * - Each person's Bean avatar
  * - Screen name and observation count
  * - Weekly streak (with flame icon)
  * - Photo-verified count (with camera icon)

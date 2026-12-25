@@ -10,12 +10,7 @@ const outputPath = path.resolve(
 );
 
 const markup = renderToStaticMarkup(
-  <Avatar
-    screenName="OpenAisle Market Buddy"
-    avatarId="default"
-    size={720}
-    ariaLabel="OpenAisle Market Buddy default avatar"
-  />,
+  <Avatar screenName="OpenAisle" size={720} />,
 );
 
 async function main() {

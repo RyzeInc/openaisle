@@ -8,11 +8,8 @@ import {
   BadgeArt,
   type BadgeState,
 } from "../components/gamification/BadgeArt";
-import {
-  Avatar,
-  COSMETIC_SLUGS,
-  CosmeticPreview,
-} from "../components/gamification/Avatar";
+import { Avatar } from "../components/gamification/Avatar";
+import { BEAN_OUTFITS } from "../lib/beanAvatar";
 
 const WIDTH = 1536;
 const HEIGHT = 1024;
@@ -42,7 +39,7 @@ const labels: string[] = [
   label("ALL BADGES · 56 PX", 56, 92, { size: 12, weight: 800, anchor: "start" }),
   label("STATE GRAMMAR", 56, 292, { size: 12, weight: 800, anchor: "start" }),
   label("AVATAR SCALE", 56, 506, { size: 12, weight: 800, anchor: "start" }),
-  label("COSMETIC REGISTRY · 48 PX", 56, 720, { size: 12, weight: 800, anchor: "start" }),
+  label("OUTFITS · 64 PX", 56, 720, { size: 12, weight: 800, anchor: "start" }),
 ];
 
 const composites: string[] = [];
@@ -97,8 +94,6 @@ states.forEach((state, index) => {
       renderToStaticMarkup(
         <Avatar
           screenName="Sunny Huckle Sprout"
-          avatarId="default"
-          equippedCosmetics={["bg_mint", "frame_gold", "accessory_crown", "effect_sparkle"]}
           size={size}
         />,
       ),
@@ -109,19 +104,19 @@ states.forEach((state, index) => {
   labels.push(label(`${size} PX`, x + 36, 650, { size: 12 }));
 });
 
-COSMETIC_SLUGS.forEach((slug, index) => {
+BEAN_OUTFITS.forEach(([name, look], index) => {
   const x = 54 + (index % 8) * 178;
   const y = 750 + Math.floor(index / 8) * 116;
   composites.push(
     placeSvg(
       renderToStaticMarkup(
-        <CosmeticPreview slug={slug} size={48} />,
+        <Avatar screenName={name} avatar={{ look, frame: true }} size={64} />,
       ),
-      x + 49,
-      y + 4,
+      x + 41,
+      y,
     ),
   );
-  labels.push(label(slug.replaceAll("_", " "), x + 73, y + 78, { size: 11 }));
+  labels.push(label(name, x + 73, y + 78, { size: 11 }));
 });
 
 const baseSvg = `

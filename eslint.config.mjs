@@ -18,6 +18,7 @@ const eslintConfig = defineConfig([
     "convex/_generated/**",
     "ios/**",
     "hello-ngrok/**",
+    "docs/**", // design handoffs and reference material
     "jest.config.js", // CommonJS Jest config (require/module.exports by design)
   ]),
   {
