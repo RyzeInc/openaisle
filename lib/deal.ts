@@ -5,6 +5,7 @@
 
 import { isStale } from "./priceCompare";
 import type { ShelfLabelData } from "./scanner/types";
+import { unitLabel } from "./units";
 
 /** The terms of a deal, saved with the price. Cents, like every saved price. */
 export interface Promotion {
@@ -183,5 +184,5 @@ export function describeDeal(price: PricedWithDeal, now = Date.now()): { text: s
 /** "$5.00 each" or "$2.50/lb". */
 export function formatDealPrice(dealCents: number, basis?: string | null): string {
   const amount = `$${(dealCents / 100).toFixed(2)}`;
-  return !basis || basis === "each" ? `${amount} each` : `${amount}/${basis.replace("_", " ")}`;
+  return !basis || basis === "each" ? `${amount} each` : `${amount}/${unitLabel(basis)}`;
 }

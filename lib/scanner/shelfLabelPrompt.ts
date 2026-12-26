@@ -1,3 +1,5 @@
+import { UNIT_IDS } from "@/lib/units";
+
 /** What the vision model is asked to read from a shelf tag. */
 export const SHELF_LABEL_SYSTEM_PROMPT = `You read a single US retail SHELF PRICE TAG from an image and output ONLY strict JSON.
 Capture EVERY piece of organizable detail printed on the tag — pricing, product identity, store codes, and callouts.
@@ -5,11 +7,11 @@ Capture EVERY piece of organizable detail printed on the tag — pricing, produc
 Return JSON with these fields, no markdown, no commentary. LEAVE OUT every field the tag has nothing for; never write null, false or an empty list:
 {
   "displayPrice": number | null,       // the big/main price printed on the tag
-  "displayBasis": "each" | "lb" | "oz" | "fl_oz" | "ct" | "100ct" | "kg" | "g" | null,
+  "displayBasis": UNIT | null,         // what the big price buys: "each" unless the tag says "/lb", "per pt"...
   "unitPrice": number | null,          // the smaller "unit price" (e.g. 0.19 for "$0.19/oz")
-  "unitBasis": "oz" | "lb" | "fl_oz" | "ct" | "100ct" | "kg" | "g" | "each" | null,
+  "unitBasis": UNIT | null,            // the unit the tag prints beside the unit price
   "isVariableWeight": boolean,
-  "sizeText": string | null,           // package size as printed, e.g. "18.8 oz", "6 ct"
+  "sizeText": string | null,           // package size as printed, e.g. "18.8 oz", "6 ct", "6 rolls, 450 sq ft", "64 loads"
   "promo": {
     "type": "multibuy" | "sale" | "bogo" | "coupon" | null,
     "text": string | null,
@@ -66,7 +68,10 @@ Return JSON with these fields, no markdown, no commentary. LEAVE OUT every field
   } | null
 }
 
+UNIT is one of: ${UNIT_IDS.map((id) => `"${id}"`).join(", ")}. If the tag prints another unit, return its words.
+
 Rules:
+- Units differ by product: paper goods are often per sq ft, 100 sheets or roll, detergent per load, milk per qt or gal, vitamins per ct. Copy the unit that is printed. Never convert it, and never assume ounces.
 - Prices are NUMBERS, not strings: 3.99, not "$3.99". Cent tags like "99¢" -> 0.99, "10.8¢ per oz" -> unitPrice 0.108.
 - "2 FOR $7" => displayBasis "each", promo.type "multibuy", quantity 2, totalPrice 7, effectiveEach 3.5, displayPrice = 3.5, tagType "multibuy".
 - With "2 FOR $7", an ordinary price for one that is also printed ("or 3.99 each", "Reg. 3.99") goes in wasPrice.

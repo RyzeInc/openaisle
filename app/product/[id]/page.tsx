@@ -9,7 +9,8 @@ import { useToast } from "@/components/ui/toast";
 import { ArrowLeft, Heart, Share2, AlertTriangle } from "lucide-react";
 import { SkeletonProductDetail } from "@/components/ui/skeleton";
 import { ProductImage, ProductImageGallery } from "@/components/ui/product-image";
-import { UnitPriceDisplay } from "@/components/ui/unit-price";
+import { formatUnitPrice } from "@/lib/priceBasisInference";
+import { parsePackageSize } from "@/lib/scanner/packageSize";
 import { ConfidenceBadge, DisputeBadge } from "@/components/prices";
 import { DisputeWarning } from "@/components/disputes";
 import { useMemo, useState, useCallback } from "react";
@@ -69,6 +70,8 @@ export default function ProductDetailPage() {
       chainName: string;
       priceCents: number;
       observedAt: number;
+      unitPriceCents?: number;
+      unitBasis?: string;
     } & PricedWithDeal>();
     
     for (const obs of priceObservations) {
@@ -82,6 +85,8 @@ export default function ProductDetailPage() {
             chainName: store.chainName,
             priceCents: obs.priceCents,
             priceBasis: obs.priceBasis,
+            unitPriceCents: obs.unitPriceCents,
+            unitBasis: obs.unitBasis,
             promotionText: obs.promotionText,
             promotionEffectiveCents: obs.promotionEffectiveCents,
             promotion: obs.promotion,
@@ -191,7 +196,13 @@ export default function ProductDetailPage() {
     : [];
   
   // Parse size for unit price
-  const productSize = product.size ? parseSize(product.size) : null;
+  const productSize = parsePackageSize(product.size);
+  const unitPrice =
+    selectedStorePrice?.unitPriceCents && selectedStorePrice.unitBasis
+      ? formatUnitPrice(selectedStorePrice.unitPriceCents, selectedStorePrice.unitBasis)
+      : productSize && productSize.min === productSize.max && selectedStorePrice?.priceBasis === "each"
+        ? formatUnitPrice(selectedStorePrice.priceCents / productSize.min, productSize.unit)
+        : null;
   
   return (
     <div className="app-shell bg-white overflow-auto pb-32">
@@ -250,20 +261,8 @@ export default function ProductDetailPage() {
         </h1>
         
         {/* Size & Unit Price */}
-        {product.size && (
-          <div className="flex items-center gap-3 text-sm text-zinc-500">
-            <span>{product.size}</span>
-            {productSize && selectedPrice && (
-              <>
-                <span>·</span>
-                <UnitPriceDisplay
-                  priceCents={selectedPrice}
-                  size={productSize}
-                  variant="compact"
-                />
-              </>
-            )}
-          </div>
+        {(product.size || unitPrice) && (
+          <p className="text-sm text-zinc-500">{[product.size, unitPrice].filter(Boolean).join(" · ")}</p>
         )}
         
         {/* Price */}
@@ -401,28 +400,4 @@ export default function ProductDetailPage() {
       </div>
     </div>
   );
-}
-
-// Helper to parse size string into structured format
-function parseSize(sizeStr: string): { value: number; unit: "oz" | "lb" | "g" | "kg" | "ml" | "l" | "fl_oz" | "gal" | "ct" | "each" } | null {
-  const patterns = [
-    { regex: /(\d+(?:\.\d+)?)\s*oz/i, unit: "oz" as const },
-    { regex: /(\d+(?:\.\d+)?)\s*lb/i, unit: "lb" as const },
-    { regex: /(\d+(?:\.\d+)?)\s*g(?:ram)?s?/i, unit: "g" as const },
-    { regex: /(\d+(?:\.\d+)?)\s*kg/i, unit: "kg" as const },
-    { regex: /(\d+(?:\.\d+)?)\s*ml/i, unit: "ml" as const },
-    { regex: /(\d+(?:\.\d+)?)\s*l(?:iter)?s?/i, unit: "l" as const },
-    { regex: /(\d+(?:\.\d+)?)\s*fl\.?\s*oz/i, unit: "fl_oz" as const },
-    { regex: /(\d+(?:\.\d+)?)\s*gal/i, unit: "gal" as const },
-    { regex: /(\d+(?:\.\d+)?)\s*(?:ct|count|pk|pack)/i, unit: "ct" as const },
-  ];
-  
-  for (const { regex, unit } of patterns) {
-    const match = sizeStr.match(regex);
-    if (match) {
-      return { value: parseFloat(match[1]), unit };
-    }
-  }
-  
-  return null;
 }

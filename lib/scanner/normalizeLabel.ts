@@ -1,4 +1,6 @@
 import { repairUnitPriceMagnitude } from "@/lib/priceBasisInference";
+import { convertUnit, readUnit } from "@/lib/units";
+import { parsePackageSize } from "./packageSize";
 import type { ShelfLabelData } from "./types";
 
 function coerceNumber(v: unknown): number | null {
@@ -71,11 +73,16 @@ export function normalizeLabel(raw: Record<string, unknown>): ShelfLabelData {
     Array.isArray(v) ? v.filter((x): x is string => typeof x === "string" && x.length > 0) : [];
 
   const displayPrice = coerceNumber(raw.displayPrice);
-  const unitBasis = str(raw.unitBasis);
+  // A unit we don't know is kept as printed, never swapped for another.
+  const unit = (v: unknown) => readUnit(str(v)) ?? str(v)?.toLowerCase() ?? null;
+  const unitBasis = unit(raw.unitBasis);
+  const size = parsePackageSize(str(raw.sizeText), { packCount: coerceNumber(raw.packCount), unit: unitBasis });
+  const amount = size && unitBasis && size.min === size.max ? convertUnit(size.min, size.unit, unitBasis) : null;
   const { unitPrice, corrected } = repairUnitPriceMagnitude(
     displayPrice,
     coerceNumber(raw.unitPrice),
     unitBasis,
+    amount,
   );
   if (corrected) {
     console.warn(
@@ -86,7 +93,7 @@ export function normalizeLabel(raw: Record<string, unknown>): ShelfLabelData {
 
   return {
     displayPrice,
-    displayBasis: str(raw.displayBasis),
+    displayBasis: unit(raw.displayBasis),
     unitPrice,
     unitBasis,
     isVariableWeight: raw.isVariableWeight === true,

@@ -204,7 +204,7 @@ interface BasisSelectorProps {
   onClose: () => void;
 }
 
-const ALL_BASES: PriceBasis[] = ["each", "lb", "oz", "fl_oz", "gal", "ct"];
+const ALL_BASES: PriceBasis[] = ["each", "lb", "oz", "fl_oz", "pt", "qt", "gal", "ct", "dozen"];
 
 function BasisSelector({ value, onChange, onClose }: BasisSelectorProps) {
   return (

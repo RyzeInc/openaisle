@@ -30,10 +30,10 @@ import {
 import { ProductPickerSheet } from "@/components/scan/ProductPickerSheet";
 import { ScanCard, type ScanCardProps } from "@/components/scan/ScanCard";
 import { FocusFrame, RoundButton } from "@/components/scan/ScanViewfinder";
-import { basisLabels } from "@/components/ui/price-basis-chip";
 import { DealLine } from "@/components/ui/deal-line";
 
 import {
+  formatPriceBasis,
   formatUnitPrice,
   inferPriceBasis,
   shelfLabelToInferred,
@@ -2302,7 +2302,7 @@ export default function ScanTab() {
             ? {
                 amount: `$${(priceData.priceCents / 100).toFixed(2)}`,
                 detail: [
-                  basisLabels[priceData.priceBasis],
+                  formatPriceBasis(priceData.priceBasis),
                   priceData.unitPriceCents &&
                     priceData.unitBasis &&
                     formatUnitPrice(priceData.unitPriceCents, priceData.unitBasis),

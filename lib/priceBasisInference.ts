@@ -9,8 +9,9 @@ import { labelDealText, labelPrices, labelPromotion, type Promotion } from "./de
 import { parsePackageSize } from "./scanner/packageSize";
 import { tagDetailsFromLabel } from "./scanner/tagDetails";
 import type { ShelfLabelData } from "./scanner/types";
+import { convertUnit, readUnit, unitLabel, type UnitId } from "./units";
 
-export type PriceBasis = "each" | "lb" | "oz" | "100ct" | "fl_oz" | "gal" | "ct" | "kg" | "g";
+export type PriceBasis = UnitId;
 
 export interface InferredPriceData {
   /** What one costs without any deal, in cents */
@@ -196,37 +197,14 @@ function hasExplicitEachIndicator(text: string): boolean {
  * Normalize unit strings to consistent format
  */
 function normalizeUnit(unit: string): string {
-  const normalized = unit.toLowerCase().replace(/\s+/g, "_").replace(/\.$/, "");
-  const mapping: Record<string, string> = {
-    "oz": "oz",
-    "lb": "lb",
-    "fl_oz": "fl_oz",
-    "100_ct": "100ct",
-    "ct": "ct",
-    "g": "g",
-    "kg": "kg",
-    "gal": "gal",
-    "gallon": "gal",
-  };
-  return mapping[normalized] || normalized;
+  return readUnit(unit) ?? unit.toLowerCase();
 }
 
 /**
- * Format price basis for display (e.g., "Each", "Per lb", "Per oz")
+ * Format price basis for display (e.g., "Each", "Per lb", "Per sq ft")
  */
 export function formatPriceBasis(basis: PriceBasis): string {
-  const labels: Record<PriceBasis, string> = {
-    each: "Each",
-    lb: "Per lb",
-    oz: "Per oz",
-    fl_oz: "Per fl oz",
-    gal: "Per gal",
-    ct: "Per ct",
-    "100ct": "Per 100 ct",
-    kg: "Per kg",
-    g: "Per g",
-  };
-  return labels[basis] || basis;
+  return basis === "each" ? "Each" : `Per ${unitLabel(basis)}`;
 }
 
 /**
@@ -234,18 +212,14 @@ export function formatPriceBasis(basis: PriceBasis): string {
  */
 export function formatUnitPrice(cents: number, unit: string): string {
   if (cents < 100) {
-    return `${cents.toFixed(cents % 1 === 0 ? 0 : 2)}¢/${unit.replace("_", " ")}`;
+    return `${cents.toFixed(cents % 1 === 0 ? 0 : 2)}¢/${unitLabel(unit)}`;
   }
-  return `$${(cents / 100).toFixed(2)}/${unit.replace("_", " ")}`;
+  return `$${(cents / 100).toFixed(2)}/${unitLabel(unit)}`;
 }
-
-const VALID_BASES: PriceBasis[] = ["each", "lb", "oz", "100ct", "fl_oz", "gal", "ct", "kg", "g"];
 
 /** Coerce a vision-model basis string to a known PriceBasis (defaults to "each"). */
 function toPriceBasis(basis: string | null | undefined): PriceBasis {
-  if (!basis) return "each";
-  const normalized = basis.toLowerCase().replace(/\s+/g, "_").replace(/\.$/, "") as PriceBasis;
-  return VALID_BASES.includes(normalized) ? normalized : "each";
+  return readUnit(basis) ?? "each";
 }
 
 function numberConfidenceToLevel(confidence: number): "high" | "medium" | "low" {
@@ -267,10 +241,11 @@ export function shelfLabelToInferred(label: ShelfLabelData): InferredPriceData |
   const size = parsePackageSize(label.sizeText, {
     alternatives: label.sizeAlternatives,
     packCount: label.packCount,
+    unit: label.unitBasis,
   });
-  // "SAVE 4.99 LB" on "4 lbs or more" gives a price per pound without a "/lb".
-  const soldLoose = label.displayPrice == null && size?.unit === "lb" && size.max === undefined;
-  const priceBasis = toPriceBasis(label.displayBasis ?? label.savingsBasis ?? (soldLoose ? "lb" : null));
+  // "4 lbs or more" has no one price: it's weighed, whatever the reader made of a faint "LB".
+  const weighed = size?.unit === "lb" && size.max === undefined;
+  const priceBasis = weighed ? "lb" : toPriceBasis(label.displayPrice == null ? label.savingsBasis : label.displayBasis);
   const reasons: string[] = [`Read "${priceBasis}" price from tag`];
 
   const result: InferredPriceData = {
@@ -330,10 +305,9 @@ function unitPrices(
   const basis = label.unitBasis ?? undefined;
   if (deal === undefined) return { regular: roundUnitPrice(printed), basis };
 
-  // Tags write "oz" for liquids too, so those two count as the same unit here.
-  const sameUnit = oneSize && basis && oneSize.unit.replace("fl_", "") === basis.replace("fl_", "");
-  const forDeal = sameUnit
-    ? Math.abs(printed * oneSize.min - deal) < Math.abs(printed * oneSize.min - priceCents)
+  const amount = oneSize && basis ? convertUnit(oneSize.min, oneSize.unit, basis) : null;
+  const forDeal = amount
+    ? Math.abs(printed * amount - deal) < Math.abs(printed * amount - priceCents)
     : Math.round((label.displayPrice ?? 0) * 100) === deal;
   return forDeal
     ? { regular: roundUnitPrice((printed * priceCents) / deal), deal: roundUnitPrice(printed), basis }
@@ -346,7 +320,7 @@ function unitPrices(
  * legitimately has a per-lb price above its shelf price (8 oz at $3.99 is
  * $7.98/lb), so the correction below would corrupt those.
  */
-const SUB_UNIT_BASES = new Set(["oz", "fl_oz", "g", "ml"]);
+const SUB_UNIT_BASES = new Set(["oz", "fl_oz", "g", "ml", "ct", "sheet", "roll", "load", "serving", "sq_ft", "ft"]);
 
 /**
  * Repair cents-read-as-dollars on a shelf-tag unit price.
@@ -364,7 +338,14 @@ export function repairUnitPriceMagnitude(
   displayPrice: number | null,
   unitPrice: number | null,
   unitBasis: string | null,
+  /** How much is in the package, in `unitBasis`, when the tag says. */
+  amount?: number | null,
 ): { unitPrice: number | null; corrected: boolean } {
+  // 240 tablets at $12.99 are 5.4¢ each, so "5.4 per ct" can't be dollars.
+  if (displayPrice && unitPrice && amount) {
+    const timesTooHigh = (unitPrice * amount) / displayPrice;
+    if (timesTooHigh > 50 && timesTooHigh < 200) return { unitPrice: unitPrice / 100, corrected: true };
+  }
   if (
     displayPrice == null ||
     unitPrice == null ||

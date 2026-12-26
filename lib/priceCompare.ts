@@ -8,6 +8,7 @@
  */
 
 import type { Promotion } from "./deal";
+import { unitLabel } from "./units";
 
 /** Past this age a price is shown as old and left out of verdicts. */
 export const STALE_AFTER_DAYS = 30;
@@ -183,7 +184,7 @@ export function formatPrice(cents: number): string {
 
 /** "/lb" and friends; nothing for per-item prices. */
 export function basisSuffix(basis?: string): string {
-  return !basis || basis === "each" ? "" : `/${basis}`;
+  return !basis || basis === "each" ? "" : `/${unitLabel(basis)}`;
 }
 
 export function timeAgo(observedAt: number, now: number): string {

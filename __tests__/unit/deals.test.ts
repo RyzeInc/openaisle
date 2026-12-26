@@ -1,9 +1,10 @@
 import readings from '../fixtures/shelfTagReadings.json'
 import { describeDeal, formatDealPrice, labelPrices, readTagDate } from '@/lib/deal'
-import { inferredToShelfLabel, shelfLabelToInferred } from '@/lib/priceBasisInference'
+import { formatUnitPrice, inferredToShelfLabel, shelfLabelToInferred } from '@/lib/priceBasisInference'
 import { SHELF_LABEL_SYSTEM_PROMPT } from '@/lib/scanner/shelfLabelPrompt'
 import { normalizeLabel } from '@/lib/scanner/normalizeLabel'
 import { parsePackageSize } from '@/lib/scanner/packageSize'
+import { convertUnit, readUnit, UNIT_IDS, unitLabel } from '@/lib/units'
 import { diffShelfLabels } from '@/lib/training/recordTrainingData'
 
 const label = (raw: object) => normalizeLabel(raw as Record<string, unknown>)
@@ -120,6 +121,11 @@ describe('package sizes', () => {
     ['1 gallon', { min: 1, max: 1, unit: 'gal' }],
     ['12 ct', { min: 12, max: 12, unit: 'ct' }],
     ['500 g', { min: 500, max: 500, unit: 'g' }],
+    ['64 loads', { min: 64, max: 64, unit: 'load' }],
+    ['120 sheets', { min: 120, max: 120, unit: 'sheet' }],
+    ['75 sq. ft.', { min: 75, max: 75, unit: 'sq_ft' }],
+    ['1 dozen', { min: 1, max: 1, unit: 'dozen' }],
+    ['90 tablets', { min: 90, max: 90, unit: 'ct' }],
     ['2 L', { min: 2, max: 2, unit: 'l' }],
   ])('%s', (text, size) => expect(parsePackageSize(text)).toEqual(size))
   it('leaves words alone', () => {
@@ -130,4 +136,47 @@ describe('package sizes', () => {
 
 it('asks for every field the cleanup keeps', () => {
   for (const field of Object.keys(label({}))) expect(SHELF_LABEL_SYSTEM_PROMPT).toContain(`"${field}"`)
+})
+
+describe('things not sold by the ounce', () => {
+  it.each([
+    // printed on the tag, unit price in cents, unit, shown as
+    [{ displayPrice: 12.99, unitPrice: 0.0289, unitBasis: 'per sq ft', sizeText: '6 rolls, 450 sq ft' }, 2.89, 'sq_ft', '2.89¢/sq ft'],
+    [{ displayPrice: 11.99, unitPrice: 0.187, unitBasis: 'LOAD', sizeText: '64 loads' }, 18.7, 'load', '18.70¢/load'],
+    [{ displayPrice: 3.99, unitPrice: 1, unitBasis: 'qt', sizeText: '1 gallon' }, 100, 'qt', '$1.00/qt'],
+    [{ displayPrice: 9.99, unitPrice: 11.1, unitBasis: '100 CT', sizeText: '90 tablets' }, 1110, '100ct', '$11.10/100 ct'],
+    [{ displayPrice: 4.99, unitPrice: 0.42, unitBasis: 'dose', sizeText: '12 doses' }, 42, 'dose', '42¢/dose'],
+    // No unit price printed: worked out in the package's own unit
+    [{ displayPrice: 5.0, sizeText: '20 lb' }, 25, 'lb', '25¢/lb'],
+    [{ displayPrice: 6.0, sizeText: '12 rolls' }, 50, 'roll', '50¢/roll'],
+  ])('%j', (raw, cents, unit, shown) => {
+    const result = read({ displayBasis: 'each', confidence: 0.9, ...raw })
+    expect(result).toMatchObject({ unitPriceCents: cents, unitBasis: unit, priceBasis: 'each' })
+    expect(formatUnitPrice(result.unitPriceCents!, result.unitBasis!)).toBe(shown)
+  })
+
+  it('keeps the unit the big price is for', () => {
+    expect(read({ displayPrice: 3.5, displayBasis: 'per pint' }).priceBasis).toBe('pt')
+    expect(read({ ...readings.chicken, displayBasis: 'each', savingsBasis: 'each' }).priceBasis).toBe('lb')
+    expect(read({ displayPrice: 1.99, displayBasis: 'bunch' }).priceBasis).toBe('each')
+  })
+  it('knows cents from dollars by the size of the package', () => {
+    expect(read({ displayPrice: 12.99, unitPrice: 5.41, unitBasis: 'ct', sizeText: '240 ct' }).unitPriceCents).toBe(5.41)
+  })
+  it('matches a sale to its unit price across units', () => {
+    const promo = { type: 'multibuy', text: '2 for $7', quantity: 2, totalPrice: 7 }
+    const milk = read({ displayPrice: 3.5, wasPrice: 4.5, promo, unitPrice: 0.875, unitBasis: 'qt', sizeText: '1 gal' })
+    expect(milk).toMatchObject({ unitPriceCents: 112.5, promotion: { unitPriceCents: 87.5 } })
+  })
+  it('converts only what can be converted', () => {
+    expect(convertUnit(1, 'gal', 'qt')).toBe(4)
+    expect(convertUnit(46, 'oz', 'fl_oz')).toBe(46)
+    expect(convertUnit(6, 'roll', 'sq_ft')).toBeNull()
+  })
+  it('recognizes every unit by its own name, and offers each to the reader', () => {
+    for (const id of UNIT_IDS) {
+      expect(readUnit(unitLabel(id))).toBe(id)
+      expect(SHELF_LABEL_SYSTEM_PROMPT).toContain(`"${id}"`)
+    }
+  })
 })
