@@ -29,13 +29,21 @@ describe('receipt date', () => {
 })
 
 describe('discounts and weights', () => {
-  it('saves the regular price when the discount was for members', () => {
+  it('saves the regular price and the member price beside it', () => {
     const item = line({ regularPrice: 7.29, discountLabel: 'Savings with Prime' })
     expect(isMemberPrice(item)).toBe(true)
-    expect(receiptUnitPrice(item)).toEqual({ priceCents: 729, priceBasis: 'each' })
+    expect(receiptUnitPrice(item)).toEqual({
+      priceCents: 729, priceBasis: 'each', promotionText: 'Savings with Prime', promotionEffectiveCents: 510,
+    })
+    const two = line({ quantity: 2, unitPrice: 5.1, totalPrice: 10.2, regularPrice: 14.58, discountLabel: 'Savings with Prime' })
+    expect(receiptUnitPrice(two)).toMatchObject({ priceCents: 729, promotionEffectiveCents: 510 })
+  })
+  it('works out a member price per pound', () => {
+    const fish = line({ quantity: 0.5, unit: 'lb', unitPrice: 20, totalPrice: 8, regularPrice: 10, discountLabel: 'Prime member deal' })
+    expect(receiptUnitPrice(fish)).toMatchObject({ priceCents: 2000, priceBasis: 'lb', promotionEffectiveCents: 1600 })
   })
   it('saves the sale price when everyone gets it', () => {
-    expect(receiptUnitPrice(line({ regularPrice: 7.29, discountLabel: 'You saved' }))!.priceCents).toBe(510)
+    expect(receiptUnitPrice(line({ regularPrice: 7.29, discountLabel: 'You saved' }))!).toEqual({ priceCents: 510, priceBasis: 'each' })
   })
   it('drops a "regular" price that is not higher', () => {
     expect(line({ regularPrice: 5.1, discountLabel: 'Prime' }).regularPrice).toBeNull()

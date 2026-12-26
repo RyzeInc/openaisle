@@ -21,7 +21,7 @@ export function ReceiptPriceDetail({ item, className }: { item: ReceiptItem; cla
             {item.discountLabel || "On sale"} (-${(item.regularPrice - item.totalPrice).toFixed(2)})
           </span>{" "}
           Reg. ${item.regularPrice.toFixed(2)}
-          {isMemberPrice(item) && ", saved as the store's price"}
+          {isMemberPrice(item) && ". Both prices are saved."}
         </p>
       )}
     </div>
