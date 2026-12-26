@@ -38,7 +38,7 @@ const priceBasisChipVariants = cva(
   }
 );
 
-const basisLabels: Record<PriceBasis, string> = {
+export const basisLabels: Record<PriceBasis, string> = {
   each: "Each",
   lb: "Per lb",
   oz: "Per oz",

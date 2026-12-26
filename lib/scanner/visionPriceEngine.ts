@@ -112,11 +112,11 @@ export class VisionPriceEngine implements ScannerEngine {
     const startTime = performance.now();
 
     try {
-      // What's in the focus box, plus some room for a tag that overflows it.
+      // What's in the focus box, plus a little room for a tag that overflows it.
       const frame = { w: vw, h: vh };
       const focus = this.getFocusElement?.();
       const box = (focus && elementRectInVideo(focus, video)) || { x: 0, y: vh * 0.3, w: vw, h: vh * 0.4 };
-      const ctx = grabFrame(video, padRect(box, 0.12, 0.5, frame), TAG_IMAGE_MAX_EDGE, canvas);
+      const ctx = grabFrame(video, padRect(box, 0.06, 0.1, frame), TAG_IMAGE_MAX_EDGE, canvas);
       if (!ctx) throw new Error("Failed to create canvas context");
       const imageData = ctx.getImageData(0, 0, canvas.width, canvas.height);
       this.lastCapturedImageData = imageData;

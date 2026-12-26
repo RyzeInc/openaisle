@@ -1,6 +1,7 @@
 // lib/scanner/types.ts
 
 import type { LightingProfile } from "./lowLightOptimizations";
+import type { BarcodeOutline } from "./barcodeOutline";
 
 export type ScanKind = "barcode" | "price" | "failed-price-extraction" | "empty-ocr" | "error";
 
@@ -215,6 +216,8 @@ export interface ScanResult {
   boundingBox?: BoundingBox;
   /** Where a barcode was found, in camera-frame pixels */
   frameRect?: { x: number; y: number; w: number; h: number };
+  /** The barcode's full outline, tilt included, in camera-frame pixels */
+  outline?: BarcodeOutline;
   /** Processing latency for this frame in ms */
   latencyMs?: number;
   /** Lighting conditions detected during preprocessing */

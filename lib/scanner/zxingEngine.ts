@@ -6,13 +6,16 @@
 
 import type { ScanResult, ScannerEngine, ScannerStartOptions } from "./types";
 import type { BrowserMultiFormatReader } from "@zxing/browser";
-import { elementRectInVideo, grabFrame, padRect, type Rect } from "./focusBox";
+import { clampRect, elementRectInVideo, grabFrame, padRect, type Rect } from "./focusBox";
+import { traceBarcode, type BarcodeOutline } from "./barcodeOutline";
 import { openRearCamera } from "./rearCamera";
 import { expandUpcE } from "../barcodeUtils";
 
 /** Pause between attempts. Keeps the preview smooth and the phone cool. */
 const SCAN_INTERVAL_MS = 80;
 const MAX_DECODE_EDGE = 1200;
+/** Plenty for drawing an outline, and quick to look through. */
+const OUTLINE_EDGE = 600;
 /** BarcodeFormat.UPC_E. The library is loaded on demand, so its enum isn't at hand. */
 const UPC_E = 15;
 
@@ -43,6 +46,7 @@ export class ZXingBarcodeEngine implements ScannerEngine {
   private starting: Promise<void> | null = null;
   private timer: number | null = null;
   private canvas: HTMLCanvasElement | null = null;
+  private outlineCanvas: HTMLCanvasElement | null = null;
   /** Bumped by stop(), so a start still in progress knows it was cancelled. */
   private session = 0;
 
@@ -106,17 +110,28 @@ export class ZXingBarcodeEngine implements ScannerEngine {
     const frame = { w: video.videoWidth, h: video.videoHeight };
     const focus = getFocusElement?.();
     const box = focus ? elementRectInVideo(focus, video) : null;
+    if (!box) {
+      this.decodeArea(video, { x: 0, y: 0, ...frame });
+      return;
+    }
+    // The box is wide enough to hold part of the next tag too, and the decoder
+    // would take whichever is leftmost. So the middle gets first go.
+    if (this.decodeArea(video, padRect(box, -0.18, 0, frame))) return;
     // A little slack, so a barcode touching the edge of the box still counts.
-    const area: Rect = box ? padRect(box, 0.05, 0.15, frame) : { x: 0, y: 0, ...frame };
+    this.decodeArea(video, padRect(box, 0.05, 0.05, frame));
+  }
 
+  /** Look for a barcode in one part of the picture. True if one was found. */
+  private decodeArea(video: HTMLVideoElement, area: Rect): boolean {
     this.canvas ??= document.createElement("canvas");
-    if (!grabFrame(video, area, MAX_DECODE_EDGE, this.canvas)) return;
+    const ctx = grabFrame(video, area, MAX_DECODE_EDGE, this.canvas);
+    if (!ctx || !this.reader) return false;
 
     let result;
     try {
       result = this.reader.decodeFromCanvas(this.canvas);
     } catch {
-      return; // No barcode in this frame, which is the usual case.
+      return false; // No barcode in this frame, which is the usual case.
     }
 
     const scale = area.w / this.canvas.width;
@@ -137,7 +152,39 @@ export class ZXingBarcodeEngine implements ScannerEngine {
           }
         : undefined,
     };
+    // Two points on one row is an ordinary barcode, read left to right.
+    if (scan.frameRect && points.length === 2 && Math.abs(ys[0] - ys[1]) < 1) {
+      scan.outline = this.outline(video, scan.frameRect);
+    }
     this.resultHandlers.forEach((h) => h(scan));
+    return true;
+  }
+
+  /** Looks past the focus box, since the bars may run on outside it. */
+  private outline(video: HTMLVideoElement, line: Rect): BarcodeOutline | undefined {
+    const around = clampRect(
+      { x: line.x - line.w * 0.3, y: line.y - line.w, w: line.w * 1.6, h: line.w * 2 },
+      { w: video.videoWidth, h: video.videoHeight },
+    );
+    this.outlineCanvas ??= document.createElement("canvas");
+    const ctx = grabFrame(video, around, OUTLINE_EDGE, this.outlineCanvas);
+    if (!ctx) return undefined;
+    const { width, height } = this.outlineCanvas;
+    const scale = around.w / width;
+    const x0 = (line.x - around.x) / scale;
+    const o = traceBarcode(
+      ctx.getImageData(0, 0, width, height),
+      x0,
+      x0 + line.w / scale,
+      Math.round((line.y - around.y) / scale),
+    );
+    return {
+      cx: around.x + o.cx * scale,
+      cy: around.y + o.cy * scale,
+      w: o.w * scale,
+      h: o.h * scale,
+      angle: o.angle,
+    };
   }
 
   stop(): void {

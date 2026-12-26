@@ -14,8 +14,26 @@
 
 let audioContext: AudioContext | null = null;
 
+const MUTE_KEY = "openaisle:scan-muted";
+
+export function isSoundMuted(): boolean {
+  try {
+    return window.localStorage.getItem(MUTE_KEY) === "1";
+  } catch {
+    return false;
+  }
+}
+
+export function setSoundMuted(muted: boolean): void {
+  try {
+    window.localStorage.setItem(MUTE_KEY, muted ? "1" : "0");
+  } catch {
+    // Private browsing: the choice just isn't remembered.
+  }
+}
+
 function getAudioContext(): AudioContext | null {
-  if (typeof window === "undefined") return null;
+  if (typeof window === "undefined" || isSoundMuted()) return null;
   
   if (!audioContext) {
     const AudioCtx = window.AudioContext || (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;

@@ -316,8 +316,7 @@ export function UpdatePriceSheet({
   };
 
   /**
-   * Escape closes the sheet. Without this (and the backdrop and X below) the
-   * only way out of the confirm step was to go through with the save.
+   * Escape closes the sheet, back to the scan card.
    */
   React.useEffect(() => {
     if (!isOpen) return;
@@ -339,7 +338,7 @@ export function UpdatePriceSheet({
 
   return (
     <>
-      {/* Tapping outside abandons the scan — same as Cancel. */}
+      {/* Tapping outside goes back to the scan card, keeping any edits. */}
       <div
         className="fixed inset-0 z-40 bg-black/40"
         onClick={() => !isSaving && onClose()}
@@ -365,7 +364,7 @@ export function UpdatePriceSheet({
           type="button"
           onClick={onClose}
           disabled={isSaving}
-          aria-label="Cancel and discard this scan"
+          aria-label="Close details"
           className="absolute right-3 top-2 flex size-11 items-center justify-center rounded-full text-black/50 hover:text-black hover:bg-black/5 disabled:opacity-40 transition-colors"
         >
           <X className="size-5" />

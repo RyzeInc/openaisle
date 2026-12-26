@@ -3,7 +3,6 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
 
 import React, { useCallback, useEffect, useMemo, useReducer, useRef, useState } from "react";
-import Image from "next/image";
 import { useMutation, useQuery, useConvex } from "convex/react";
 import { api } from "@/convex/_generated/api";
 import type { Id } from "@/convex/_generated/dataModel";
@@ -29,6 +28,9 @@ import {
   type StoreInfo,
 } from "@/components/scan/UpdatePriceSheet";
 import { ProductPickerSheet } from "@/components/scan/ProductPickerSheet";
+import { ScanCard, type ScanCardProps } from "@/components/scan/ScanCard";
+import { FocusFrame, RoundButton } from "@/components/scan/ScanViewfinder";
+import { basisLabels } from "@/components/ui/price-basis-chip";
 
 import {
   inferPriceBasis,
@@ -39,7 +41,7 @@ import {
   type InferredPriceData,
 } from "@/lib/priceBasisInference";
 
-import { RotateCcw, Flashlight, FlashlightOff, Camera, X, Loader2, Keyboard, Receipt, ScanBarcode, ImagePlus, Scan, Check } from "lucide-react";
+import { RotateCcw, Flashlight, FlashlightOff, Camera, X, Keyboard, Receipt, ScanBarcode, ImagePlus, Scan, Check, Plus, Volume2, VolumeX } from "lucide-react";
 
 import { StoreMapSelect, type StoreOption } from "@/components/scan/StoreMapSelect";
 import { ManualProductEntry } from "@/components/scan/ManualProductEntry";
@@ -74,6 +76,8 @@ import {
   playPriceLockSound,
   playSaveSuccessSound,
   triggerHaptic,
+  isSoundMuted,
+  setSoundMuted,
 } from "@/lib/audioFeedback";
 import { getCameraTroubleshooting } from "@/lib/cameraTroubleshooting";
 import { lockToPortrait, unlockOrientation } from "@/lib/orientation";
@@ -114,6 +118,15 @@ type ScanPhase =
   | "processingReceipt"
   | "reviewingReceipt"
   | "reviewingReceiptItem";
+
+/** A barcode is looked for, or followed, in these. */
+const DECODING_PHASES: ReadonlySet<ScanPhase> = new Set([
+  "scanningBarcode",
+  "lookingUpProduct",
+  "productNotFound",
+  "scanningPrice",
+  "confirm",
+]);
 
 interface ScanState {
   phase: ScanPhase;
@@ -317,6 +330,11 @@ const PRICE_STABILITY_MS = 100;
 /** Below this, an automatic read is dropped and the shopper takes the photo. */
 const AUTO_READ_MIN_CONFIDENCE = 0.6;
 
+/** A barcode just saved or closed is ignored until it's been out of view this long. */
+const RESCAN_AFTER_MS = 1500;
+/** The outline disappears once the barcode hasn't been seen for this long. */
+const OUTLINE_LINGER_MS = 450;
+
 /** A price read started from the same frame the barcode was found in. */
 interface AutoRead {
   barcode: string;
@@ -427,7 +445,6 @@ export default function ScanTab() {
   const priceEngineRef = useRef<ScannerEngine | null>(null);
 
   const [cameraError, setCameraError] = useState<string | null>(null);
-  const [liveBarcode, setLiveBarcode] = useState<string | null>(null);
   /** Why the code in view isn't usable — shown instead of a bare "(invalid)". */
   const [barcodeHint, setBarcodeHint] = useState<string | null>(null);
   /** Set when scanning has run a while with nothing locked, so we can offer a way out. */
@@ -442,21 +459,43 @@ export default function ScanTab() {
   const [useCaptureButton, setUseCaptureButton] = useState(false);
   const [isCapturing, setIsCapturing] = useState(false);
 
-  // visual feedback for barcode detection
-  const [barcodePing, setBarcodePing] = useState(false);
-  const [barcodeBox, setBarcodeBox] = useState<{ x: number; y: number; w: number; h: number } | null>(null);
+  /** The outline that follows the barcode. Moved directly, many times a second. */
+  const outlineRef = useRef<HTMLDivElement | null>(null);
+  const outlineTimerRef = useRef<number | undefined>(undefined);
+  const hintTimerRef = useRef<number | undefined>(undefined);
+
+  /** The full price sheet, opened from the card. */
+  const [detailsOpen, setDetailsOpen] = useState(false);
+  /** The form for a product we don't have, opened from the card. */
+  const [addingProduct, setAddingProduct] = useState(false);
+  /** Why the last tap on the camera button got no price. */
+  const [readError, setReadError] = useState<string | null>(null);
+  const [muted, setMuted] = useState(false);
+  useEffect(() => setMuted(isSoundMuted()), []);
+
+  /** The barcode on the card, and when the camera last saw it. */
+  const cardBarcodeRef = useRef<string | undefined>(undefined);
+  const lastSeenRef = useRef<{ value: string; at: number } | null>(null);
+  /** The barcode just finished with, so the card doesn't pop straight back up. */
+  const doneBarcodeRef = useRef<{ value: string; at: number } | null>(null);
 
   const videoTrackRef = useRef<MediaStreamTrack | null>(null);
   const [torchAvailable, setTorchAvailable] = useState(false);
   const [torchOn, setTorchOn] = useState(false);
 
   const phaseRef = useRef<ScanPhase>(state.phase);
+  /** Something is covering the camera, so there's nothing worth scanning. */
+  const cameraCoveredRef = useRef(false);
+  useEffect(() => {
+    cameraCoveredRef.current = detailsOpen || addingProduct || showManualBarcodeEntry;
+  }, [detailsOpen, addingProduct, showManualBarcodeEntry]);
   useEffect(() => {
     phaseRef.current = state.phase;
-    if (state.phase !== "scanningBarcode") {
-      setLiveBarcode(null);
-      setBarcodeBox(null);
-    }
+    cardBarcodeRef.current = state.barcode;
+    setReadError(null);
+    if (state.phase !== "scanningBarcode") setBarcodeHint(null);
+    if (state.phase !== "confirm") setDetailsOpen(false);
+    if (state.phase !== "productNotFound") setAddingProduct(false);
     // Clear OCR debug when not in price scanning phase
     if (state.phase !== "scanningPrice") {
       setOcrDebugText(null);
@@ -471,7 +510,7 @@ export default function ScanTab() {
       setShowManualBarcodeEntry(false);
       resetProductLookup();
     }
-  }, [state.phase, resetProductLookup]);
+  }, [state.phase, state.barcode, resetProductLookup]);
 
   /**
    * A camera that never locks a barcode is indistinguishable from a frozen one.
@@ -487,6 +526,7 @@ export default function ScanTab() {
   // Product lookup effect - triggers when barcode is locked
   useEffect(() => {
     if (state.phase !== "lookingUpProduct" || !state.barcode) return;
+    let cancelled = false;
 
     const doLookup = async () => {
       // First check our database via the Convex query (reactive)
@@ -494,6 +534,8 @@ export default function ScanTab() {
       // we use the lookupProduct function which checks both DB and OFF
       
       const result = await lookupProduct(state.barcode!);
+      // The card was closed meanwhile; this answer isn't for the next barcode.
+      if (cancelled) return;
       
       if (result.status === "found" && result.product) {
         dispatch({ type: "PRODUCT_FOUND", product: result.product });
@@ -504,6 +546,9 @@ export default function ScanTab() {
     };
 
     doLookup();
+    return () => {
+      cancelled = true;
+    };
   }, [state.phase, state.barcode, lookupProduct]);
 
   const lastBarcodeValueRef = useRef<string | null>(null);
@@ -536,47 +581,81 @@ export default function ScanTab() {
     autoReadRef.current = { barcode, image, result: readShelfLabel(image, { upc: barcode }) };
   }, []);
 
+  /** Put the outline around the barcode, wherever it is on screen right now. */
+  const showOutline = useCallback((outline: ScanResult["outline"]) => {
+    const el = outlineRef.current;
+    const video = videoRef.current;
+    if (!el || !video?.videoWidth || !outline) return;
+    const { cx, cy, w, h, angle } = outline;
+    const at = videoRectToDisplay(
+      { x: cx, y: cy, w, h },
+      { w: video.clientWidth, h: video.clientHeight },
+      { w: video.videoWidth, h: video.videoHeight },
+    );
+    const width = at.w + 20;
+    const height = at.h + 16;
+    // Jump to a new barcode, glide along with one already outlined.
+    el.style.transitionDuration = el.style.opacity === "1" ? "90ms" : "0ms";
+    el.style.width = `${width}px`;
+    el.style.height = `${height}px`;
+    el.style.transform = `translate(${at.x - width / 2}px, ${at.y - height / 2}px) rotate(${angle}rad)`;
+    el.style.opacity = "1";
+    window.clearTimeout(outlineTimerRef.current);
+    outlineTimerRef.current = window.setTimeout(() => {
+      el.style.opacity = "0";
+    }, OUTLINE_LINGER_MS);
+  }, []);
+
+  const showBarcodeHint = useCallback((hint: string) => {
+    setBarcodeHint(hint);
+    window.clearTimeout(hintTimerRef.current);
+    hintTimerRef.current = window.setTimeout(() => setBarcodeHint(null), RESCAN_AFTER_MS);
+  }, []);
+
   const handleBarcodeResult = useCallback((result: ScanResult) => {
     if (result.kind !== "barcode") return;
-    if (phaseRef.current !== "scanningBarcode") return;
 
     const value = result.value;
+    const now = Date.now();
+
+    // With a card up, the camera only keeps the outline on that barcode.
+    if (phaseRef.current !== "scanningBarcode") {
+      if (value !== cardBarcodeRef.current) return;
+      lastSeenRef.current = { value, at: now };
+      showOutline(result.outline);
+      return;
+    }
 
     // Validate barcode format and check digit
     // Tags also carry QR links and in-store codes; those aren't products.
     const validation = validateBarcode(value);
     if (!/^\d+$/.test(value) || !validation.isValid || !validation.checkDigitValid) {
-      // Show what we read plus why it was rejected, so the shopper knows
-      // whether to re-aim or to type the number in by hand.
-      setLiveBarcode(value);
-      setBarcodeHint(
+      // Say why it was rejected, so the shopper knows whether to re-aim or to
+      // type the number in by hand.
+      showBarcodeHint(
         validation.error === "Empty barcode"
           ? "Couldn't read the digits. Hold steady with the bars in the box."
-          : "That code didn't check out. Re-scan, or enter the number by hand."
+          : "That code didn't check out. Try again, or type the barcode."
       );
+      return;
+    }
+
+    lastSeenRef.current = { value, at: now };
+
+    const done = doneBarcodeRef.current;
+    if (done?.value === value && now - done.at < RESCAN_AFTER_MS) {
+      done.at = now;
+      setScanSeemsStuck(false);
+      showBarcodeHint("Already scanned. Move away to scan it again.");
       return;
     }
 
     // Use normalized barcode for consistent DB lookups
     const normalized = normalizeBarcode(value);
 
-    setLiveBarcode(value);
     setBarcodeHint(null);
     setScanSeemsStuck(false);
-
-    setBarcodePing(true);
-    window.setTimeout(() => setBarcodePing(false), 150);
-
-    const video = videoRef.current;
-    if (result.frameRect && video?.videoWidth) {
-      setBarcodeBox(
-        videoRectToDisplay(
-          result.frameRect,
-          { w: video.clientWidth, h: video.clientHeight },
-          { w: video.videoWidth, h: video.videoHeight },
-        ),
-      );
-    }
+    showOutline(result.outline);
 
     // Faster lock: second identical read locks immediately
     if (lastBarcodeValueRef.current === value) {
@@ -593,7 +672,7 @@ export default function ScanTab() {
       lastBarcodeValueRef.current = value;
       lastBarcodeSeenAtRef.current = Date.now();
     }
-  }, [startAutoRead]);
+  }, [startAutoRead, showOutline, showBarcodeHint]);
 
   const handlePriceResult = useCallback((result: ScanResult) => {
     // Always capture for ML training (even failed scans) if we have imageData
@@ -621,13 +700,7 @@ export default function ScanTab() {
 
     // Surface any failure to the user — no more silent failures.
     if (result.error) {
-      if (phaseRef.current === "scanningPrice") {
-        addToast({
-          type: result.kind === "error" ? "error" : "info",
-          title: result.kind === "error" ? "Couldn't scan the tag" : "No price found",
-          message: result.error,
-        });
-      }
+      if (phaseRef.current === "scanningPrice") setReadError(result.error);
       return;
     }
 
@@ -1160,7 +1233,7 @@ export default function ScanTab() {
           videoElement: videoRef.current,
           kind: "barcode",
           getFocusElement: () => focusBoxRef.current,
-          shouldDecode: () => phaseRef.current === "scanningBarcode",
+          shouldDecode: () => !cameraCoveredRef.current && DECODING_PHASES.has(phaseRef.current),
         });
 
         initTorchFromVideo();
@@ -1245,6 +1318,7 @@ export default function ScanTab() {
     
     setIsCapturing(true);
     
+    setReadError(null);
     // Haptic feedback for button press
     triggerHaptic("light");
     
@@ -1291,21 +1365,18 @@ export default function ScanTab() {
     lastBarcodeSeenAtRef.current = null;
     lastPriceValueRef.current = null;
     lastPriceSeenAtRef.current = null;
-    setLiveBarcode(null);
-    setBarcodeBox(null);
     setEditedPriceCents(null);
     setEditedPriceBasis(null);
     setIsStoreBrand(false);
   };
 
   const resetAll = () => {
+    if (lastSeenRef.current?.value === state.barcode) doneBarcodeRef.current = lastSeenRef.current;
     dispatch({ type: "RESET" });
     lastBarcodeValueRef.current = null;
     lastBarcodeSeenAtRef.current = null;
     lastPriceValueRef.current = null;
     lastPriceSeenAtRef.current = null;
-    setLiveBarcode(null);
-    setBarcodeBox(null);
     setEditedPriceCents(null);
     setEditedPriceBasis(null);
     setIsStoreBrand(false);
@@ -1351,8 +1422,6 @@ export default function ScanTab() {
     lastBarcodeSeenAtRef.current = null;
     lastPriceValueRef.current = null;
     lastPriceSeenAtRef.current = null;
-    setLiveBarcode(null);
-    setBarcodeBox(null);
   };
 
   // ---------- Manual barcode entry handler ----------
@@ -1914,21 +1983,7 @@ export default function ScanTab() {
       case "storeSelect":
         return "Select a store to start scanning";
       case "scanningBarcode":
-        return "Fit the shelf tag in the box, barcode showing. Hold about 6–8 inches away.";
-      case "lookingUpProduct":
-        return "Looking up product...";
-      case "productNotFound":
-        return "Product not found. Add it manually.";
-      case "scanningPrice":
-        // Different text for capture button mode vs continuous scanning
-        if (useCaptureButton) {
-          return isCapturing || isAutoReading
-            ? "Reading price..." 
-            : "Put the whole shelf tag in the box, then tap the camera button.";
-        }
-        return "Now scan the price on the shelf tag.";
-      case "confirm":
-        return "Review and save the price.";
+        return "Fit the shelf tag in the box, about 6–8 inches away";
       // Receipt phases
       case "scanningReceipt":
         if (capturedReceiptImage) return "Review your capture";
@@ -1949,25 +2004,82 @@ export default function ScanTab() {
       default:
         return "";
     }
-  }, [state.phase, useCaptureButton, isCapturing, isAutoReading, capturedReceiptImage, isReceiptCapturing, receiptAutoMode, receiptDetection]);
+  }, [state.phase, capturedReceiptImage, isReceiptCapturing, receiptAutoMode, receiptDetection]);
 
-  const frameLabel = useMemo(() => {
-    if (state.phase === "scanningBarcode") return "Shelf tag or barcode";
-    if (state.phase === "lookingUpProduct") return "Looking up...";
-    if (state.phase === "scanningReceipt") return receiptAutoMode ? "Receipt Scan • Auto" : "Receipt Scan";
-    if (state.phase === "processingReceipt") return "Processing";
-    if (state.phase === "reviewingReceipt" || state.phase === "reviewingReceiptItem") return "Receipt Items";
-    return "Price on shelf tag";
-  }, [state.phase, receiptAutoMode]);
+  const toggleSound = () => {
+    setSoundMuted(!muted);
+    setMuted(!muted);
+    if (muted) playBarcodeLockSound(); // Now on, so let them hear it.
+  };
 
-  const frameBorderClasses = useMemo(() => {
-    if (state.phase === "scanningBarcode") return "border-green-400";
-    if (state.phase === "lookingUpProduct") return "border-yellow-400";
-    if (state.phase === "scanningPrice") return "border-blue-400";
-    if (state.phase === "confirm") return "border-emerald-400";
-    if (state.phase === "scanningReceipt") return "border-green-400";
-    return "border-white/20";
-  }, [state.phase]);
+  // ---------- The card over the camera ----------
+  const card = ((): ScanCardProps | null => {
+    const product = {
+      title: productMatch?.name ?? "",
+      subtitle: [productMatch?.brand, productMatch?.sizeText].filter(Boolean).join(" · ") || undefined,
+      imageUrl: productMatch?.imageUrl,
+      loading: false,
+      onDismiss: resetAll,
+    };
+    switch (state.phase) {
+      case "lookingUpProduct":
+        return { loading: true, title: "Looking up product", onDismiss: resetAll };
+      case "productNotFound":
+        return {
+          ...product,
+          title: productGuess?.name || "New product",
+          subtitle: productGuess?.brand || `Barcode ${state.barcode}`,
+          message: "Not in OpenAisle yet.",
+          action: { label: "Add this product", icon: <Plus />, onClick: () => setAddingProduct(true) },
+        };
+      case "scanningPrice": {
+        const busy = isCapturing || isAutoReading;
+        return {
+          ...product,
+          message: busy ? "Looking for the price…" : readError ?? "Now fit its shelf tag in the box.",
+          action: useCaptureButton
+            ? {
+                label: busy ? "Reading price…" : readError ? "Try again" : "Read the price",
+                icon: <Camera />,
+                busy,
+                onClick: () => void handleCapturePrice(),
+              }
+            : undefined,
+        };
+      }
+      case "confirm": {
+        const known = priceData.priceCents > 0;
+        // An edit on the sheet settles any doubt about what was read.
+        const sure = known && (state.inferredPrice?.confidence === "high" || editedPriceCents !== null || editedPriceBasis !== null);
+        const openDetails = () => setDetailsOpen(true);
+        return {
+          ...product,
+          price: known
+            ? {
+                amount: `$${(priceData.priceCents / 100).toFixed(2)}`,
+                detail: priceData.promotionText || basisLabels[priceData.priceBasis],
+                sure,
+              }
+            : undefined,
+          message: known ? undefined : "Couldn't read the price.",
+          action: sure
+            ? { label: "Save price", icon: <Check />, busy: isSaving, onClick: () => void handleSavePrice() }
+            : { label: known ? "Check the price" : "Type the price", onClick: openDetails },
+          onOpen: openDetails,
+        };
+      }
+      default:
+        return null;
+    }
+  })();
+
+  const inReceipt =
+    state.phase === "scanningReceipt" ||
+    state.phase === "processingReceipt" ||
+    state.phase === "reviewingReceipt" ||
+    state.phase === "reviewingReceiptItem";
+  const storeName =
+    (currentStore?.chainName !== "Unknown" && currentStore?.chainName) || currentStore?.name || "Store";
 
   // Handle manual product submission
   const handleManualProductSubmit = useCallback((product: {
@@ -2001,7 +2113,7 @@ export default function ScanTab() {
       )}
 
       {/* Manual Product Entry - shown when product not found */}
-      {state.phase === "productNotFound" && state.barcode && (
+      {state.phase === "productNotFound" && addingProduct && state.barcode && (
         <ManualProductEntry
           barcode={state.normalizedBarcode ?? state.barcode}
           onSubmit={handleManualProductSubmit}
@@ -2086,8 +2198,8 @@ export default function ScanTab() {
       )}
 
       {/* Camera View - shown during active scanning (not during manual entry) */}
-      {state.phase !== "storeSelect" && state.phase !== "productNotFound" && (
-        <main className="h-screen w-screen overflow-hidden bg-black text-white relative">
+      {state.phase !== "storeSelect" && !(state.phase === "productNotFound" && addingProduct) && (
+        <main className="relative h-full w-full overflow-hidden bg-black text-white">
           {/* Fullscreen camera */}
           <video ref={videoRef} className="absolute inset-0 w-full h-full object-cover bg-black" autoPlay muted playsInline />
 
@@ -2222,79 +2334,43 @@ export default function ScanTab() {
             </div>
           )}
 
-          {/* Product lookup loading overlay */}
-          {state.phase === "lookingUpProduct" && (
-            <div className="absolute inset-0 bg-black/70 flex items-center justify-center z-20">
-              <div className="bg-white/10 backdrop-blur-lg rounded-3xl p-8 flex flex-col items-center gap-4">
-                <Loader2 className="size-10 text-white animate-spin" />
-                <div className="text-center">
-                  <p className="text-white font-medium">Looking up product...</p>
-                  <p className="text-white/60 text-sm mt-1">Barcode: {state.barcode}</p>
-                </div>
-              </div>
-            </div>
+          {!inReceipt && (
+            <>
+              <div className="pointer-events-none absolute inset-0 bg-black/20" />
+              <FocusFrame ref={focusBoxRef} />
+              <div
+                ref={outlineRef}
+                aria-hidden
+                className="pointer-events-none absolute left-0 top-0 rounded-lg border-[3px] border-white/75 opacity-0 transition-[transform,width,height,opacity] ease-linear"
+              />
+            </>
           )}
 
-          {/* Top overlay - clean, minimal */}
-          <div className="absolute top-0 inset-x-0 z-10 flex items-start justify-between px-4 pb-3 pt-[calc(env(safe-area-inset-top)+0.75rem)] pointer-events-none">
-            <div className="flex flex-col gap-2 pointer-events-auto">
-              {/* Store chip with end trip option */}
-              <button
-                type="button"
-                onClick={endTrip}
-                className="bg-black/60 backdrop-blur-sm rounded-xl px-3 py-2 flex items-center gap-2 hover:bg-black/70 transition-colors"
-              >
-                <span className="text-sm font-semibold">{(currentStore?.chainName !== "Unknown" && currentStore?.chainName) || currentStore?.name || "Store"}</span>
-                <X className="size-3.5 text-white/60" />
-              </button>
+          {/* Top controls: flashlight, store, sound */}
+          <div className="absolute inset-x-0 top-0 z-10 flex items-center justify-between gap-3 px-4 pt-[calc(env(safe-area-inset-top)+0.75rem)]">
+            {torchAvailable ? (
+              <RoundButton on={torchOn} onClick={toggleTorch} aria-label="Flashlight" aria-pressed={torchOn}>
+                {torchOn ? <Flashlight /> : <FlashlightOff />}
+              </RoundButton>
+            ) : (
+              <span className="size-11 shrink-0" />
+            )}
 
-              <div className="flex gap-2">
-                {state.phase !== "scanningBarcode" && state.phase !== "lookingUpProduct" && state.phase !== "scanningReceipt" && state.phase !== "processingReceipt" && state.phase !== "reviewingReceipt" && state.phase !== "reviewingReceiptItem" && (
-                  <button
-                    type="button"
-                    onClick={backToBarcode}
-                    className="px-3 py-2 rounded-xl bg-black/60 backdrop-blur-sm border border-white/15 text-xs hover:bg-white/10 transition-colors"
-                  >
-                    ← Back
-                  </button>
-                )}
-                <button
-                  type="button"
-                  onClick={resetAll}
-                  className="p-2 rounded-xl bg-black/60 backdrop-blur-sm border border-white/15 hover:bg-white/10 transition-colors"
-                  aria-label="Reset"
-                >
-                  <RotateCcw className="size-4" />
-                </button>
-              </div>
-            </div>
+            <button
+              type="button"
+              onClick={endTrip}
+              aria-label={`${storeName}. Change store`}
+              className="flex h-11 min-w-0 items-center gap-2 rounded-full bg-black/45 px-4 backdrop-blur-md"
+            >
+              <span className="truncate text-sm font-semibold">{storeName}</span>
+              <X className="size-3.5 shrink-0 text-white/60" />
+            </button>
 
-            <div className="flex items-center gap-2 pointer-events-auto">
-              {state.phase === "scanningBarcode" && liveBarcode && (
-                <div className="px-3 py-1.5 rounded-lg bg-black/70 backdrop-blur-sm text-xs font-mono">
-                  {liveBarcode}
-                </div>
-              )}
-              {state.phase === "scanningBarcode" && barcodeHint && (
-                <div
-                  role="status"
-                  className="px-3 py-1.5 rounded-lg bg-[#f5a524] text-[11px] font-medium text-[#42290a] max-w-[220px]"
-                >
-                  {barcodeHint}
-                </div>
-              )}
-
-              {/* Receipt scan button - switches to receipt scanning mode */}
-              {state.phase === "scanningBarcode" && (
-                <button
-                  type="button"
-                  onClick={() => dispatch({ type: "SWITCH_TO_RECEIPT" })}
-                  className="p-2 rounded-xl bg-black/50 backdrop-blur-sm border border-white/20 hover:bg-white/10 transition-colors"
-                  aria-label="Scan receipt"
-                  title="Scan receipt for multiple prices"
-                >
-                  <Receipt className="size-5 text-white/70" />
-                </button>
+            <div className="flex shrink-0 items-center gap-2">
+              {!inReceipt && (
+                <RoundButton onClick={toggleSound} aria-label="Sound" aria-pressed={!muted}>
+                  {muted ? <VolumeX /> : <Volume2 />}
+                </RoundButton>
               )}
 
               {/* Barcode scan button - switches back from receipt mode */}
@@ -2363,82 +2439,55 @@ export default function ScanTab() {
                 </button>
               )}
 
-              {/* Manual barcode entry button - subtle icon */}
-              {state.phase === "scanningBarcode" && (
-                <button
-                  type="button"
-                  onClick={() => setShowManualBarcodeEntry(true)}
-                  className="p-2 rounded-xl bg-black/50 backdrop-blur-sm border border-white/20 hover:bg-white/10 transition-colors"
-                  aria-label="Enter barcode manually"
-                  title="Enter barcode manually"
-                >
-                  <Keyboard className="size-5 text-white/70" />
-                </button>
-              )}
-
-              {torchAvailable && (
-                <button
-                  type="button"
-                  onClick={toggleTorch}
-                  className="p-2 rounded-xl bg-black/70 backdrop-blur-sm border border-white/30 hover:bg-white/10 transition-colors"
-                  aria-label="Toggle flashlight"
-                >
-                  {torchOn ? <Flashlight className="size-5 text-yellow-400" /> : <FlashlightOff className="size-5" />}
-                </button>
-              )}
             </div>
           </div>
 
-      {/* Frame label + status - modern pill style */}
-      <div className="absolute inset-x-0 z-10 top-[calc(env(safe-area-inset-top)+6rem)] px-4 flex flex-col items-center pointer-events-none">
-        <span className="text-xs uppercase tracking-wider text-white/90 bg-black/60 backdrop-blur-sm px-4 py-1.5 rounded-full mb-3 font-medium">
-          {frameLabel}
-        </span>
-        <p className="text-sm text-white/80 text-center bg-black/50 backdrop-blur-sm px-4 py-2 rounded-2xl max-w-xs">
-          {statusText}
-        </p>
-      </div>
-
-      {/* Central framing box - different sizes for barcode vs price (hidden during receipt scanning) */}
-      {state.phase !== "scanningReceipt" && state.phase !== "processingReceipt" && state.phase !== "reviewingReceipt" && state.phase !== "reviewingReceiptItem" && (
-        <div className="absolute inset-0 pointer-events-none">
-          {/* Sits below centre, leaving the shelf above the tag in view. */}
-          <div
-            ref={focusBoxRef}
-            className={`absolute left-1/2 top-[56%] -translate-x-1/2 -translate-y-1/2 w-[86%] max-w-[380px] h-40 rounded-2xl border-2 shadow-[0_0_0_100vmax_rgba(0,0,0,0.35)] ${
-              barcodePing && state.phase === "scanningBarcode" ? "border-green-300" : frameBorderClasses
-            }`}
-          />
-
-          {state.phase === "scanningBarcode" && barcodeBox && (
-            <div
-              className="absolute h-1 -translate-y-1/2 rounded-full bg-green-300"
-              style={{
-                left: barcodeBox.x,
-                top: barcodeBox.y + barcodeBox.h / 2,
-                width: barcodeBox.w,
-              }}
-            />
+          {/* Receipt label + status */}
+          {inReceipt && (
+            <div className="pointer-events-none absolute inset-x-0 top-[calc(env(safe-area-inset-top)+5rem)] z-10 flex flex-col items-center px-4">
+              <span className="mb-3 rounded-full bg-black/60 px-4 py-1.5 text-xs font-medium uppercase tracking-wider text-white/90 backdrop-blur-sm">
+                {receiptAutoMode ? "Receipt Scan • Auto" : "Receipt Scan"}
+              </span>
+              <p className="max-w-xs rounded-2xl bg-black/50 px-4 py-2 text-center text-sm text-white/80 backdrop-blur-sm">
+                {statusText}
+              </p>
+            </div>
           )}
 
-          {/* Below the box, so it never covers the tag being read. */}
-          {state.phase === "scanningPrice" && useCaptureButton && (
-            <button
-              type="button"
-              onClick={handleCapturePrice}
-              disabled={isCapturing || isAutoReading}
-              className="absolute left-1/2 top-[calc(56%+6rem)] flex size-16 -translate-x-1/2 items-center justify-center rounded-full border-4 border-white bg-white/25 pointer-events-auto transition-transform active:scale-95 disabled:bg-blue-500/80"
-              aria-label="Capture price"
-            >
-              {isCapturing || isAutoReading ? (
-                <Loader2 className="size-7 text-white animate-spin" />
-              ) : (
-                <Camera className="size-7 text-white" />
-              )}
-            </button>
+          {/* Below the box while nothing is scanned yet */}
+          {state.phase === "scanningBarcode" && !cameraError && (
+            <>
+              <div className="absolute inset-x-0 top-[62%] flex justify-center px-6">
+                {barcodeHint ? (
+                  <p role="status" className="text-balance rounded-2xl bg-[#f5a524] px-4 py-2 text-center text-sm font-medium text-[#42290a]">
+                    {barcodeHint}
+                  </p>
+                ) : (
+                  <p role="status" className="text-balance rounded-2xl bg-black/45 px-4 py-2 text-center text-sm backdrop-blur-md">
+                    {scanSeemsStuck
+                      ? "Still looking. Pull back until the bars look sharp, or type the barcode below."
+                      : statusText}
+                  </p>
+                )}
+              </div>
+              <div className="absolute inset-x-0 bottom-5 flex justify-center gap-3 px-4">
+                <button
+                  type="button"
+                  onClick={() => dispatch({ type: "SWITCH_TO_RECEIPT" })}
+                  className="flex h-12 items-center gap-2 rounded-full bg-black/45 px-5 text-sm font-medium backdrop-blur-md"
+                >
+                  <Receipt className="size-5" /> Scan a receipt
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setShowManualBarcodeEntry(true)}
+                  className="flex h-12 items-center gap-2 rounded-full bg-black/45 px-5 text-sm font-medium backdrop-blur-md"
+                >
+                  <Keyboard className="size-5" /> Type barcode
+                </button>
+              </div>
+            </>
           )}
-        </div>
-      )}
 
       {/* Receipt framing guide - shown when no document detected and not showing captured image */}
       {state.phase === "scanningReceipt" && !capturedReceiptImage && (!receiptAutoMode || !receiptDetection?.detected) && (
@@ -2520,39 +2569,12 @@ export default function ScanTab() {
         </div>
       )}
 
-      {/* Locked barcode indicator during price scan - shows product info */}
-      {state.phase === "scanningPrice" && state.barcode && (
-        <div className="absolute bottom-32 inset-x-0 flex justify-center pointer-events-none px-4">
-          <div className="bg-emerald-500/90 backdrop-blur-sm text-white px-4 py-3 rounded-2xl flex items-center gap-3 text-sm font-medium max-w-sm">
-            {/* Product image thumbnail if available */}
-            {state.product?.imageUrl && (
-              <Image 
-                src={state.product.imageUrl} 
-                alt="Product thumbnail" 
-                width={40}
-                height={40}
-                className="rounded-lg bg-white/20 object-cover flex-shrink-0"
-              />
-            )}
-            <div className="flex-1 min-w-0">
-              <div className="flex items-center gap-2">
-                <span className="size-2 bg-white rounded-full animate-pulse flex-shrink-0" />
-                <span className="truncate">
-                  {state.product?.name || `UPC: ${state.barcode}`}
-                </span>
-              </div>
-              {state.product?.brand && (
-                <p className="text-xs text-white/70 truncate mt-0.5">{state.product.brand}</p>
-              )}
-            </div>
-          </div>
-        </div>
-      )}
+      {card && !detailsOpen && <ScanCard key={state.barcode} {...card} />}
 
       {/* Update Price Sheet - modern bottom sheet */}
       <UpdatePriceSheet
-        isOpen={state.phase === "confirm"}
-        onClose={resetAll}
+        isOpen={state.phase === "confirm" && detailsOpen}
+        onClose={() => setDetailsOpen(false)}
         product={productMatch}
         priceData={priceData}
         store={currentStore}
@@ -2608,29 +2630,6 @@ export default function ScanTab() {
           });
         }}
       />
-
-      {/* Nothing locking on — reassure that the camera is alive, offer a way out */}
-          {state.phase === "scanningBarcode" && scanSeemsStuck && !cameraError && (
-            <div className="absolute inset-x-0 top-40 px-4">
-              <div
-                role="status"
-                className="mx-auto max-w-sm rounded-2xl bg-black/75 backdrop-blur-sm px-4 py-3 text-sm text-white"
-              >
-                <p className="font-medium">Still looking for a barcode…</p>
-                <p className="mt-1 text-white/70">
-                  Pull back until the bars look sharp. Very close up, the camera
-                  can’t focus.
-                </p>
-                <button
-                  type="button"
-                  onClick={() => setShowManualBarcodeEntry(true)}
-                  className="mt-3 w-full rounded-xl bg-white/15 px-3 py-2.5 text-sm font-medium hover:bg-white/25 transition-colors"
-                >
-                  Enter the barcode by hand
-                </button>
-              </div>
-            </div>
-          )}
 
       {/* Camera error with troubleshooting steps */}
           {cameraError && (
