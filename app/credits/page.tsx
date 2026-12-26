@@ -44,7 +44,7 @@ export default function CreditsPage() {
               built by volunteers, and you can add to it too.
             </p>
             <p>
-              Store locations come from{" "}
+              Store locations and map data come from{" "}
               <Out href="https://www.openstreetmap.org/copyright">OpenStreetMap contributors</Out>.
               The map comes from{" "}
               <Out href="https://openfreemap.org">OpenFreeMap</Out>, built on{" "}

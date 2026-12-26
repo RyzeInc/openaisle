@@ -197,9 +197,23 @@ export function LeafletMapInner({
       console.warn("Couldn't draw the background map", error);
     }
 
+    // The credit shows as the map opens, then gets out of the way. OpenStreetMap
+    // allows that as long as it can still be found: Profile > Map and data credits.
+    const hideCredit = () =>
+      map.attributionControl.getContainer()?.classList.add("oa-credit-done");
+    const creditTimer = window.setTimeout(hideCredit, 5000);
+    map.once("dragstart zoomstart", hideCredit);
+
+    // The store list takes space from the map as it opens and gives it back as it
+    // closes. Leaflet only watches the window, so tell it, without moving the map
+    const resize = new ResizeObserver(() => map.invalidateSize({ pan: false }));
+    resize.observe(mapContainerRef.current);
+
     mapRef.current = map;
 
     return () => {
+      resize.disconnect();
+      window.clearTimeout(creditTimer);
       map.remove();
       mapRef.current = null;
     };
@@ -238,6 +252,11 @@ export function LeafletMapInner({
       marker.bindPopup(createStorePopup(store, () => onSelectStore(store.id)), {
         closeButton: false,
         className: "store-popup",
+        // The map pans so the popup opens below what covers the top: the search
+        // bar, plus the location notice when there's no location
+        autoPanPaddingTopLeft: [16, userLocation ? 110 : 200],
+        // Leaves the pin showing under its popup
+        autoPanPaddingBottomRight: [16, 50],
       });
 
       marker.on("click", () => {
@@ -247,7 +266,7 @@ export function LeafletMapInner({
       marker.addTo(map);
       currentMarkers.set(store.id, marker);
     });
-  }, [stores, selectedStoreId, nearestStoreId, onPinClick, onSelectStore]);
+  }, [stores, selectedStoreId, nearestStoreId, userLocation, onPinClick, onSelectStore]);
 
   // Update user location marker
   useEffect(() => {
@@ -277,6 +296,8 @@ export function LeafletMapInner({
     if (!selectedStoreId) return;
     const marker = markersRef.current.get(selectedStoreId);
     if (marker) {
+      // The list has only just opened, and the popup's pan has to allow for it
+      mapRef.current?.invalidateSize({ pan: false });
       marker.openPopup();
     }
   }, [selectedStoreId]);
@@ -293,6 +314,12 @@ export function LeafletMapInner({
         .leaflet-control-attribution {
           font-size: 9px !important;
           background: rgba(255, 255, 255, 0.8) !important;
+          transition: opacity 0.4s, visibility 0.4s;
+        }
+
+        .leaflet-control-attribution.oa-credit-done {
+          opacity: 0;
+          visibility: hidden;
         }
         
         /* Style zoom controls */

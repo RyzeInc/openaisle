@@ -562,6 +562,14 @@ export default function ProfileTab() {
 
 
         </SignedIn>
+
+        {/* The map's own credit fades after a few seconds, so it has to be findable here */}
+        <Link
+          href="/credits"
+          className="mt-4 block py-2 text-center text-xs text-black/50 underline underline-offset-4"
+        >
+          Map and data credits
+        </Link>
       </div>
 
       <SignedIn>
