@@ -7,7 +7,7 @@ import {
 } from "@/components/gamification/BadgeArt";
 import { Avatar } from "@/components/gamification/Avatar";
 import { BeanAvatar } from "@/components/gamification/BeanAvatar";
-import { BEAN_OUTFITS, BEAN_PARTS, BEAN_SLOTS, makeLook } from "@/lib/beanAvatar";
+import { BEAN_BACKGROUNDS, BEAN_OUTFITS, BEAN_PARTS, BEAN_SLOTS, makeLook } from "@/lib/beanAvatar";
 
 const EXPECTED_BADGES = [
   "first_scan",
@@ -71,10 +71,20 @@ describe("gamification vector art", () => {
     }
   });
 
-  test.each(BEAN_OUTFITS.map(([name, look]) => ({ name, look })))(
+  test("every background draws something of its own", () => {
+    const drawings = BEAN_BACKGROUNDS.map((_, background) =>
+      renderToStaticMarkup(<BeanAvatar background={background} />),
+    );
+    expect(new Set(drawings).size).toBe(BEAN_BACKGROUNDS.length);
+  });
+
+  test.each([
+    ...BEAN_OUTFITS.map(([name, look]) => ({ name, look, background: 1 })),
+    ...BEAN_BACKGROUNDS.map((name, background) => ({ name, look: makeLook({}), background })),
+  ])(
     "$name only points at gradients and clips it defines",
-    ({ look }) => {
-      const markup = renderToStaticMarkup(<BeanAvatar look={look} badge />);
+    ({ look, background }) => {
+      const markup = renderToStaticMarkup(<BeanAvatar look={look} background={background} />);
       const defined = new Set(Array.from(markup.matchAll(/ id="([^"]+)"/g), (match) => match[1]));
       const used = Array.from(markup.matchAll(/url\(#([^)]+)\)/g), (match) => match[1]);
 

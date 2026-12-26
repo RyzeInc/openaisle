@@ -11,7 +11,7 @@ import { BadgeArt, type BadgeTier } from "@/components/gamification/BadgeArt";
 import { RewardCelebration } from "@/components/gamification/RewardCelebration";
 import AvatarStudio from "@/components/profile/AvatarStudio";
 import ScreenNamePicker from "@/components/profile/ScreenNamePicker";
-import type { BeanAvatarData } from "@/lib/beanAvatar";
+import { savedBackground, type BeanAvatarData } from "@/lib/beanAvatar";
 import { 
   ChevronRight, 
   LogOut, 
@@ -94,7 +94,11 @@ export default function ProfileTab() {
   // Achievements seed mutation (for initial setup only)
   const seedAchievements = useMutation(api.achievements.seedAllAchievements);
   const saveAvatar = useMutation(api.avatarCustomization.setMine).withOptimisticUpdate(
-    (store, saved) => store.setQuery(api.avatarCustomization.getMine, {}, saved),
+    (store, saved) =>
+      store.setQuery(api.avatarCustomization.getMine, {}, {
+        look: saved.look,
+        background: savedBackground(saved),
+      }),
   );
   
   // Achievements tab state
@@ -134,17 +138,22 @@ export default function ProfileTab() {
   // Get daily scan streak
   const dailyScanStreak = streaksData?.find(s => s.streakType === "daily_scan");
   
-  // Get unlocked badges (up to 5 for display)
   const allBadges = (badgesData?.badges ?? []) as ProfileBadge[];
   const unlockedBadges = allBadges.filter((badge) => badge.unlocked);
-  const lockedBadges = allBadges.filter((badge) => !badge.unlocked);
-  const newestUnlockedBadge = [...unlockedBadges].sort(
+  const earnedStreaks = new Set(
+    unlockedBadges.filter((badge) => badge.category === "streak").map((badge) => badge.slug),
+  );
+  // Streaks have their own tab, so the Badges tab leaves them out.
+  const patches = allBadges.filter((badge) => badge.category !== "streak");
+  const earnedPatches = patches.filter((badge) => badge.unlocked);
+  const lockedPatches = patches.filter((badge) => !badge.unlocked);
+  const newestUnlockedBadge = [...earnedPatches].sort(
     (a, b) => (b.unlockedAt ?? 0) - (a.unlockedAt ?? 0),
   )[0];
   const selectedBadge =
-    allBadges.find((badge) => badge.slug === selectedBadgeSlug) ??
+    patches.find((badge) => badge.slug === selectedBadgeSlug) ??
     newestUnlockedBadge ??
-    lockedBadges[0];
+    lockedPatches[0];
   
   useEffect(() => {
     if (!selectedBadgeSlug && newestUnlockedBadge) {
@@ -293,8 +302,8 @@ export default function ProfileTab() {
             {achievementsTab === "badges" && (
               <div className="mt-4">
                 <div className="flex gap-2.5 overflow-x-auto px-0.5 pb-2 pt-1">
-                  {allBadges.length > 0
-                    ? allBadges.map((badge) => {
+                  {patches.length > 0
+                    ? patches.map((badge) => {
                         const selected = selectedBadge?.slug === badge.slug;
                         const state = badge.unlocked
                           ? selected
@@ -359,8 +368,8 @@ export default function ProfileTab() {
                 )}
 
                 <div className="mt-3 text-xs text-black/55">
-                  {unlockedBadges.length > 0
-                    ? `${unlockedBadges.length} earned · ${lockedBadges.length} left to discover`
+                  {earnedPatches.length > 0
+                    ? `${earnedPatches.length} earned · ${lockedPatches.length} left to discover`
                     : "Scan prices to earn your first badge!"}
                 </div>
               </div>
@@ -398,7 +407,10 @@ export default function ProfileTab() {
                 
                 <div className="mt-3 grid grid-cols-3 gap-2">
                   {STREAK_MILESTONES.map((milestone) => {
-                    const earned = (dailyScanStreak?.currentStreak ?? 0) >= milestone.days;
+                    // A streak that has since ended still counts as earned.
+                    const earned =
+                      earnedStreaks.has(milestone.slug) ||
+                      (dailyScanStreak?.longestStreak ?? 0) >= milestone.days;
                     return (
                       <div
                         key={milestone.slug}
@@ -435,7 +447,7 @@ export default function ProfileTab() {
                 <div>
                   <div className="text-sm font-bold text-black">Your Aisle Scout</div>
                   <p className="mt-1 text-xs leading-relaxed text-black/55">
-                    Pick an outfit or mix your own. Every item is free to wear, and your look shows on the leaderboard.
+                    Pick an outfit and a background, or mix your own. Everything is free to use, and your look shows on the leaderboard.
                   </p>
                   <button
                     type="button"

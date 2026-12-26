@@ -1,4 +1,4 @@
-import { DEFAULT_BEAN_AVATAR, isValidLook } from "../lib/beanAvatar";
+import { DEFAULT_BEAN_AVATAR, isValidAvatar, savedBackground } from "../lib/beanAvatar";
 import { internalMutation, mutation, query, type QueryCtx } from "./_generated/server";
 import { beanAvatarFields, findLoadout, loadAvatar, readLoadout } from "./lib/avatars";
 
@@ -21,16 +21,16 @@ export const getMine = query({
 
 export const setMine = mutation({
   args: beanAvatarFields,
-  handler: async (ctx, { look, frame }) => {
+  handler: async (ctx, args) => {
     const user = await currentUser(ctx);
     if (!user) throw new Error("Not authenticated");
-    if (!isValidLook(look)) throw new Error("That avatar uses an item that doesn't exist");
+    const avatar = { look: args.look, background: savedBackground(args) };
+    if (!isValidAvatar(avatar)) throw new Error("That avatar uses an item that doesn't exist");
 
     const loadout = {
       userId: user._id,
       schemaVersion: 2 as const,
-      look,
-      frame,
+      ...avatar,
       updatedAt: Date.now(),
     };
     const existing = await findLoadout(ctx, user._id);

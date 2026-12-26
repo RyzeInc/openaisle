@@ -15,11 +15,11 @@ export function Avatar({
   size?: number;
   className?: string;
 }) {
-  const { look, frame } = avatar ?? DEFAULT_BEAN_AVATAR;
+  const { look, background } = avatar ?? DEFAULT_BEAN_AVATAR;
   return (
     <BeanAvatar
       look={look}
-      badge={frame}
+      background={background}
       size={size}
       grain={size >= 96}
       label={`${screenName.trim() || "OpenAisle member"}'s avatar`}

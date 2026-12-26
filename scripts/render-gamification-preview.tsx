@@ -1,7 +1,7 @@
 import { mkdir, writeFile } from "node:fs/promises";
 import path from "node:path";
 import React from "react";
-import { renderToStaticMarkup } from "react-dom/server";
+import { renderToStaticMarkup as render } from "react-dom/server";
 
 import {
   BADGE_ART_REGISTRY,
@@ -10,6 +10,10 @@ import {
 } from "../components/gamification/BadgeArt";
 import { Avatar } from "../components/gamification/Avatar";
 import { BEAN_OUTFITS } from "../lib/beanAvatar";
+
+/** Each picture is rendered alone, so ids need a prefix to stay unique on the board. */
+let pictures = 0;
+const renderToStaticMarkup = (art: React.ReactElement) => render(art, { identifierPrefix: `p${pictures++}` });
 
 const WIDTH = 1536;
 const HEIGHT = 1024;
@@ -110,7 +114,7 @@ BEAN_OUTFITS.forEach(([name, look], index) => {
   composites.push(
     placeSvg(
       renderToStaticMarkup(
-        <Avatar screenName={name} avatar={{ look, frame: true }} size={64} />,
+        <Avatar screenName={name} avatar={{ look, background: index + 2 }} size={64} />,
       ),
       x + 41,
       y,

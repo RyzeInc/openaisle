@@ -65,10 +65,31 @@ export const BEAN_SKINS = ["#f1d3a2", "#f39699", "#8bd8b4", "#93a7ea", "#ae6742"
 
 export type BeanLook = Record<BeanSlot, number> & { dyes: Record<BeanDye, number> };
 
-/** What is saved for a person: the look, and whether the emerald frame is on. */
+/** What sits behind the character. Append-only, like the part lists. */
+export const BEAN_BACKGROUNDS = [
+  "None", "Emerald gem",
+  "Market stall", "Grocery aisle", "Orchard", "Farm hills", "Beach day", "City night", "Rainy day", "Kitchen",
+  "Gingham", "Citrus", "Awning stripes", "Polka dots", "Checkerboard", "Confetti", "Sunburst",
+  "Butter", "Sky", "Blush", "Lavender", "Charcoal",
+] as const;
+export type BeanBackground = (typeof BEAN_BACKGROUNDS)[number];
+
+const DEFAULT_BACKGROUND = BEAN_BACKGROUNDS.indexOf("Market stall");
+
+/** What is saved for a person. `background` is a position in BEAN_BACKGROUNDS. */
 export interface BeanAvatarData {
   look: BeanLook;
-  frame: boolean;
+  background: number;
+}
+
+/**
+ * The background for a saved avatar. Before backgrounds, people could only turn
+ * the emerald frame on or off, and those avatars keep what they had.
+ */
+export function savedBackground(saved: { background?: number; frame?: boolean }) {
+  if (saved.background !== undefined) return saved.background;
+  if (saved.frame === undefined) return DEFAULT_BACKGROUND;
+  return BEAN_BACKGROUNDS.indexOf(saved.frame ? "Emerald gem" : "None");
 }
 
 export const BARE_LOOK: BeanLook = {
@@ -110,7 +131,7 @@ export const BEAN_CLASSICS: readonly BeanLook[] = Array.from({ length: 80 }, (_,
   );
 });
 
-export const DEFAULT_BEAN_AVATAR: BeanAvatarData = { look: MARKET_DAY, frame: true };
+export const DEFAULT_BEAN_AVATAR: BeanAvatarData = { look: MARKET_DAY, background: DEFAULT_BACKGROUND };
 
 /** These original pieces are drawn in fixed colors, so their dye has no effect. */
 export function hasFixedColor(slot: BeanSlot, choice: number) {
@@ -127,10 +148,11 @@ export function sameLook(a: BeanLook, b: BeanLook) {
 }
 
 /** True when every choice exists in the catalog. */
-export function isValidLook(look: BeanLook) {
+export function isValidAvatar({ look, background }: BeanAvatarData) {
   const inList = (index: number, length: number) =>
     Number.isInteger(index) && index >= 0 && index < length;
   return (
+    inList(background, BEAN_BACKGROUNDS.length) &&
     BEAN_SLOTS.every((slot) => inList(look[slot], BEAN_PARTS[slot].length)) &&
     BEAN_DYE_SLOTS.every((slot) => inList(look.dyes[slot], BEAN_SWATCHES.length))
   );
@@ -167,7 +189,7 @@ export function fromLegacyAvatar({ parts, colors }: LegacyAvatar): BeanAvatarDat
   const plainBoots = colors.shoes.toUpperCase() === "#65472F";
 
   return {
-    frame: true,
+    background: DEFAULT_BACKGROUND,
     look: makeLook(
       {
         body: nearest(colors.body, BEAN_SKINS),

@@ -14,21 +14,28 @@ workout figures, alien mascots, or antenna silhouettes.
 | [B — Market Patches](concepts/market-patches.png) | Friendly embroidered market patches | Personality, social energy, avatar play | Texture must be simplified in production SVG |
 | [C — Signal Relics](concepts/signal-relics.png) | Faceted resin community-data tokens | Premium milestones, data contribution | Most visually intense beside the quiet mobile UI |
 
-Direction A is the production default. Its rendering is deterministic SVG; the
-concept PNG is a mood and material reference, not an asset source.
+Each direction has one job:
 
-## Badge grammar
-
-Every badge is assembled from the same semantic layers:
-
-| Layer | Meaning | Rule |
+| What | Style | Code |
 | --- | --- | --- |
-| Silhouette | Reward category | Contribution uses a clipped shelf tag, streak uses a rising tab, community uses a friendly notched token, and milestone uses a directional shield. |
-| Central glyph | Earned behavior | The glyph depicts the action, not the tier. It stays stable as an achievement family progresses. |
-| Outer rail | Tier | Bronze, silver, gold, and platinum change the rail material and contrast. Tier is never communicated by color alone. |
-| Corner marks | Rarity/progression | One through four rivets/notches add a countable non-color cue without competing with the glyph. |
-| Accent | Category | Emerald is contribution, amber is streak, violet is community, and indigo is milestone. |
-| Motion | Moment, not status | Receipt-dash confetti and a short lift appear only during an unlock or featured treatment. |
+| Badges | B, Market Patches | `PatchArt.tsx` |
+| Streaks | A, Aisle Enamel | `EnamelArt.tsx` |
+| Avatar character | C, Signal Relics | `BeanAvatar.tsx` |
+
+C's gems are not used for rewards. The emerald gem survives only as one of the
+avatar backgrounds. All of it is SVG; the concept PNGs are references.
+
+## Badge patches
+
+Every patch has a silhouette of its own, so it can be told apart without color:
+sticker edge, thread border, felt field, running stitch, one central picture and
+a small charm. The picture shows what was done. Tier appears as text beside it.
+
+## Streak enamels
+
+Every streak is the same shelf tag. The metal rim is the tier, and the marks count
+the days: three bars, seven bars, or a month of thirty dots. The last stretch is
+green.
 
 ## States
 
@@ -66,12 +73,15 @@ that do not preview SVG.
 Avatars are Beans: one rounded character on a 236 × 236 artboard, dressed from
 13 categories (tops, bottoms, hair, face, eyes, body, facial hair, expression,
 hats, each hand, shoes and eyewear). Seven of those can be recolored from 12
-shared swatches. An optional emerald frame sits behind the character.
+shared swatches. Behind it goes one of
+22 backgrounds: scenes, patterns, plain colors, the emerald gem, or nothing.
+They come in several shapes, so avatars don't all read as badges.
 
 Every item is free to wear. The earlier unlockable frames, backgrounds,
 accessories and effects are retired; badges and streaks no longer grant them.
 
-The starting look is Market day: straw hat, overalls, boots and market tote.
+The starting look is Market day: straw hat, overalls, boots and market tote,
+in front of a market stall.
 See the [default avatar SVG](default-avatar.svg) or its
 [PNG copy](default-avatar.png). How to add items is in the
 [avatar asset contract](AVATAR_ASSET_CONTRACT.md).

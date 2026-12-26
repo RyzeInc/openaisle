@@ -3,6 +3,7 @@ import { v } from "convex/values";
 import {
   DEFAULT_BEAN_AVATAR,
   fromLegacyAvatar,
+  savedBackground,
   type BeanAvatarData,
 } from "../../lib/beanAvatar";
 import type { Doc, Id } from "../_generated/dataModel";
@@ -34,13 +35,16 @@ export const beanAvatarFields = {
       glasses: v.number(),
     }),
   }),
-  frame: v.boolean(),
+  background: v.optional(v.number()),
+  // The on/off emerald frame that came before backgrounds. Avatars saved with it
+  // are still stored, and pages opened before the change still send it.
+  frame: v.optional(v.boolean()),
 };
 
 export function readLoadout(loadout: Doc<"avatarLoadouts"> | null): BeanAvatarData {
   if (!loadout) return DEFAULT_BEAN_AVATAR;
   if (loadout.schemaVersion === 1) return fromLegacyAvatar(loadout);
-  return { look: loadout.look, frame: loadout.frame };
+  return { look: loadout.look, background: savedBackground(loadout) };
 }
 
 export function findLoadout(ctx: QueryCtx, userId: Id<"users">) {

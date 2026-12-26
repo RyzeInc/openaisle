@@ -4,7 +4,9 @@
 
 import * as React from "react";
 
-import { BARE_LOOK, BEAN_SKINS, BEAN_SWATCHES, type BeanDye, type BeanLook } from "@/lib/beanAvatar";
+import { BARE_LOOK, BEAN_BACKGROUNDS, BEAN_SKINS, BEAN_SWATCHES, type BeanDye, type BeanLook } from "@/lib/beanAvatar";
+
+import { BeanBackdrop } from "./BeanBackdrop";
 
 /**
  * The Bean avatar artwork: geometry, layer order, recoloring and the automatic
@@ -27,8 +29,8 @@ const palette = {
 };
 export interface BeanAvatarProps {
   look?: BeanLook;
-  /** Draw the emerald frame behind the character. */
-  badge?: boolean;
+  /** Position in BEAN_BACKGROUNDS. Defaults to none. */
+  background?: number;
   /** SVG viewBox, for close-ups of one part. */
   view?: string;
   size?: number | string;
@@ -40,7 +42,7 @@ export interface BeanAvatarProps {
 
 export function BeanAvatar({
   look = BARE_LOOK,
-  badge = false,
+  background = 0,
   view = "0 0 236 236",
   size = "100%",
   label = "Bean avatar",
@@ -473,9 +475,10 @@ function gem(){
 }
 
 
+ const scene=BEAN_BACKGROUNDS[background]??"None";
  const drawing=(<>
- {badge&&gem()}
- <g transform={badge?"translate(13.9 7) scale(.88)":undefined}>
+ {scene==="Emerald gem"?gem():scene!=="None"&&<BeanBackdrop background={scene} ns={ns}/>}
+ <g transform={scene!=="None"?"translate(13.9 7) scale(.88)":undefined}>
  
  {hairstyle(look.hair,c("hair"),wash(c("hair")),true,look.hat)}
       {!look.shoes && (<g id={ns + "feet"}>

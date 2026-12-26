@@ -1,12 +1,14 @@
 import {
   BARE_LOOK,
+  BEAN_BACKGROUNDS,
   BEAN_CLASSICS,
   BEAN_OUTFITS,
   DEFAULT_BEAN_AVATAR,
   fromLegacyAvatar,
-  isValidLook,
+  isValidAvatar,
   makeLook,
   sameLook,
+  savedBackground,
   type LegacyAvatar,
 } from "@/lib/beanAvatar";
 
@@ -28,8 +30,8 @@ const LEGACY_DEFAULT: LegacyAvatar = {
 
 describe("bean looks", () => {
   test("every built-in look is in the catalog", () => {
-    for (const [, look] of BEAN_OUTFITS) expect(isValidLook(look)).toBe(true);
-    for (const look of BEAN_CLASSICS) expect(isValidLook(look)).toBe(true);
+    for (const [, look] of BEAN_OUTFITS) expect(isValidAvatar({ look, background: 0 })).toBe(true);
+    for (const look of BEAN_CLASSICS) expect(isValidAvatar({ look, background: 0 })).toBe(true);
   });
 
   test.each([
@@ -39,7 +41,17 @@ describe("bean looks", () => {
     ["not a number", makeLook({ hat: NaN })],
     ["an unknown dye", makeLook({}, { top: 12 })],
   ])("rejects a choice that is %s", (_, look) => {
-    expect(isValidLook(look)).toBe(false);
+    expect(isValidAvatar({ look, background: 0 })).toBe(false);
+  });
+
+  test.each([-1, 0.5, BEAN_BACKGROUNDS.length])("rejects background %d", (background) => {
+    expect(isValidAvatar({ look: BARE_LOOK, background })).toBe(false);
+  });
+
+  test("avatars saved with the old frame switch keep what they had", () => {
+    expect(BEAN_BACKGROUNDS[savedBackground({ frame: true })]).toBe("Emerald gem");
+    expect(BEAN_BACKGROUNDS[savedBackground({ frame: false })]).toBe("None");
+    expect(savedBackground({ background: 5, frame: true })).toBe(5);
   });
 
   test("ignores dyes that don't show", () => {
@@ -51,9 +63,9 @@ describe("bean looks", () => {
 
 describe("avatars saved in the old format", () => {
   test("an untouched one becomes the new starting look", () => {
-    const { look, frame } = fromLegacyAvatar(LEGACY_DEFAULT);
+    const { look, background } = fromLegacyAvatar(LEGACY_DEFAULT);
     expect(sameLook(look, DEFAULT_BEAN_AVATAR.look)).toBe(true);
-    expect(frame).toBe(true);
+    expect(background).toBe(DEFAULT_BEAN_AVATAR.background);
   });
 
   test("keeps removed items off and moves colors to the nearest swatch", () => {
@@ -61,7 +73,7 @@ describe("avatars saved in the old format", () => {
       parts: { ...LEGACY_DEFAULT.parts, top: "top_none", hat: "hat_none", left_hand: "left_hand_none" },
       colors: { ...LEGACY_DEFAULT.colors, body: "#AA6644", pants_primary: "#406A99", shoes: "#DF74A0" },
     });
-    expect(isValidLook(look)).toBe(true);
+    expect(isValidAvatar({ look, background: 0 })).toBe(true);
     expect(look).toMatchObject({ body: 4, top: 0, bottom: 5, hat: 0, left: 0, shoes: 8 });
     expect(look.dyes).toMatchObject({ bottom: 1, shoes: 8 });
   });

@@ -5,6 +5,7 @@
 | Item names, swatches, outfits, saved format | `lib/beanAvatar.ts` |
 | Artwork and layer order | `components/gamification/BeanAvatar.tsx` |
 | Avatar at any size in the app | `components/gamification/Avatar.tsx` |
+| Backgrounds | `components/gamification/BeanBackdrop.tsx` |
 | Editor | `components/profile/AvatarStudio.tsx` |
 | Saving and loading | `convex/avatarCustomization.ts`, `convex/lib/avatars.ts` |
 
@@ -25,7 +26,17 @@ lists.** Reordering or removing an entry changes avatars people already saved.
 5. Run `npx jest gamificationArt`. It checks that every item draws something and
    that gradients and clips resolve.
 
-The public site's example shoppers are exported from this art. Rerun
+## Adding a background
+
+1. Add its name to the end of `BEAN_BACKGROUNDS`.
+2. Add an entry with the same name in `BeanBackdrop.tsx`: a shape (square, circle,
+   arch, blob or scallop), a gradient, and optionally a repeating tile or a scene.
+   The character covers the middle, so put the detail at the sides and top.
+
+TypeScript fails until both are done. The emerald gem is drawn in `BeanAvatar.tsx`.
+Avatars saved with the earlier on/off `frame` field keep the gem or no background.
+
+The public site's example shoppers and badges are exported from this art. Rerun
 `scripts/render-scouts.tsx` after changing it.
 
 ## The retired format
