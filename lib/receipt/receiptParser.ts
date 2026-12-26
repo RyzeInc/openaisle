@@ -34,7 +34,7 @@ function generateId(): string {
 async function callVisionLLMForParsing(
   imageBase64: string,
   storeContext?: LLMReceiptParseRequest["storeContext"]
-): Promise<{ response: LLMReceiptParseResponse; tokens: { prompt: number; completion: number }; timeMs: number }> {
+): Promise<{ response: LLMReceiptParseResponse; tokens: { prompt: number; completion: number }; timeMs: number; model: string }> {
   const res = await fetch("/api/receipt/parse-image", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
@@ -59,6 +59,7 @@ async function callVisionLLMForParsing(
     response: data.parsed as LLMReceiptParseResponse,
     tokens: data.tokens,
     timeMs: data.timeMs,
+    model: data.model ?? "unknown",
   };
 }
 
@@ -286,7 +287,7 @@ export async function parseReceiptWithVision(
   }
 
   // Call vision LLM via API route
-  const { response, tokens, timeMs } = await callVisionLLMForParsing(imageBase64, storeContext);
+  const { response, tokens, timeMs, model } = await callVisionLLMForParsing(imageBase64, storeContext);
 
   console.log("[Receipt Parser] Vision LLM returned", response.items?.length ?? 0, "items in", timeMs, "ms");
 
@@ -400,7 +401,7 @@ export async function parseReceiptWithVision(
     ocrProcessingTimeMs: 0,
     metadata,
     items,
-    llmModel: "qwen/qwen3.6-27b",
+    llmModel: model,
     llmPromptTokens: tokens.prompt,
     llmCompletionTokens: tokens.completion,
     llmProcessingTimeMs: timeMs,

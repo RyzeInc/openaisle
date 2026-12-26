@@ -213,6 +213,8 @@ export interface ScanResult {
   label?: ShelfLabelData;
   /** Bounding box of detected content (normalized 0-1) */
   boundingBox?: BoundingBox;
+  /** Where a barcode was found, in camera-frame pixels */
+  frameRect?: { x: number; y: number; w: number; h: number };
   /** Processing latency for this frame in ms */
   latencyMs?: number;
   /** Lighting conditions detected during preprocessing */
@@ -250,6 +252,10 @@ export interface ScannerStartOptions {
   kind: ScanKind;
   /** High-performance scanning options */
   highPerformance?: HighPerformanceOptions;
+  /** The on-screen focus box. Only what's inside it is scanned. */
+  getFocusElement?: () => HTMLElement | null;
+  /** Return false to pause decoding while the camera stays on. */
+  shouldDecode?: () => boolean;
 }
 
 /**

@@ -50,6 +50,24 @@ export function computeUpcACheckDigit(digits11: string): string {
 }
 
 /**
+ * Expand the short code printed on cans and small packages (UPC-E, 8 digits)
+ * to the full 12-digit UPC-A it stands for. Product databases list the latter.
+ */
+export function expandUpcE(upcE: string): string {
+  if (!/^\d{8}$/.test(upcE)) return upcE;
+  const system = upcE[0];
+  const d = upcE.slice(1, 7);
+  const check = upcE[7];
+  const last = d[5];
+  let body: string;
+  if (last <= "2") body = d.slice(0, 2) + last + "0000" + d.slice(2, 5);
+  else if (last === "3") body = d.slice(0, 3) + "00000" + d.slice(3, 5);
+  else if (last === "4") body = d.slice(0, 4) + "00000" + d[4];
+  else body = d.slice(0, 5) + "0000" + last;
+  return system + body + check;
+}
+
+/**
  * Compute EAN-13 check digit (for 12-digit input)
  * Uses odd positions * 1, even positions * 3
  */

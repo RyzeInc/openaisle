@@ -33,12 +33,18 @@ export interface LabelReadResult {
   status?: number;
 }
 
+export interface LabelReadOptions {
+  productName?: string;
+  /** Barcode of the tag to read, so a neighbouring tag isn't read instead. */
+  upc?: string;
+}
+
 export interface LabelProvider {
   readonly name: string;
   /** Cheap check — is this provider usable right now? Cached internally. */
   isAvailable(): Promise<boolean>;
   /** Run inference on a captured tag image. */
-  read(image: ImageData, opts?: { productName?: string }): Promise<LabelReadResult>;
+  read(image: ImageData, opts?: LabelReadOptions): Promise<LabelReadResult>;
 }
 
 // ─────────────────────────────────────────────────────────────────────────
@@ -179,7 +185,7 @@ export class VisionApiLabelProvider implements LabelProvider {
     }
   }
 
-  async read(image: ImageData, opts?: { productName?: string }): Promise<LabelReadResult> {
+  async read(image: ImageData, opts?: LabelReadOptions): Promise<LabelReadResult> {
     const start = performance.now();
 
     const canvas = document.createElement("canvas");
@@ -204,7 +210,7 @@ export class VisionApiLabelProvider implements LabelProvider {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           imageBase64,
-          productContext: opts?.productName ? { name: opts.productName } : undefined,
+          productContext: { name: opts?.productName, upc: opts?.upc },
         }),
       });
 
@@ -285,13 +291,14 @@ export function resetLabelProviders(): void {
  */
 export async function readShelfLabel(
   image: ImageData,
-  opts?: { productName?: string; useCache?: boolean }
+  opts?: LabelReadOptions & { useCache?: boolean }
 ): Promise<LabelReadResult> {
-  const useCache = opts?.useCache !== false;
+  // Without a barcode there's no safe way to tell two similar tags apart.
+  const cacheUpc = opts?.useCache !== false ? opts?.upc : undefined;
 
   // 1. Cache — a re-framed shot of a tag we just read costs nothing
-  if (useCache) {
-    const hit = shelfLabelCache.get(image);
+  if (cacheUpc) {
+    const hit = shelfLabelCache.get(image, cacheUpc);
     if (hit) {
       return { label: hit.label, provider: "cache", latencyMs: 0, cached: true };
     }
@@ -305,7 +312,7 @@ export async function readShelfLabel(
     const result = await provider.read(image, opts);
     lastResult = result;
     if (result.label?.displayPrice != null) {
-      if (useCache) shelfLabelCache.set(image, result.label);
+      if (cacheUpc) shelfLabelCache.set(image, cacheUpc, result.label);
       return result;
     }
     // A provider that returned a well-formed "couldn't read it" (no error)

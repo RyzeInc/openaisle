@@ -4,13 +4,13 @@
 // reads an image, so shelf tags and receipts can never drift apart.
 //
 // Selection is by which API key is present, in preference order:
-//   1. ANTHROPIC_API_KEY → Claude Haiku 4.5
+//   1. ANTHROPIC_API_KEY → Claude Haiku 5.5
 //   2. GROQ_API_KEY      → qwen/qwen3.6-27b
 //
 // Why Claude is preferred when available:
-//   · Not a reasoning model, so the truncation class of failure (reasoning
-//     tokens eating the max_tokens budget before any JSON is emitted) simply
-//     does not occur. That failure took out ~48% of real shelf tags on Groq.
+//   · Haiku 5.5 can think before answering, so it runs at low effort with a
+//     roomy max_tokens. Reasoning eating the budget before any JSON came out
+//     is what lost ~48% of real shelf tags on Groq.
 //   · No practical rate ceiling at our volume; Groq's free tier rejects a
 //     request whose max_tokens *reservation* alone exceeds 8000 TPM.
 //   · Strong structured-JSON adherence, which is the whole contract here.
@@ -23,7 +23,9 @@ import Anthropic from "@anthropic-ai/sdk";
 export type VisionProviderName = "anthropic" | "groq" | "none";
 
 /** Claude's cheapest vision-capable tier — ideal for high-volume OCR. */
-const ANTHROPIC_MODEL = "claude-haiku-4-5";
+const ANTHROPIC_MODEL = process.env.ANTHROPIC_VISION_MODEL || "claude-haiku-5-5";
+/** Haiku 4.5 rejects the effort setting. */
+const SUPPORTS_EFFORT = !ANTHROPIC_MODEL.startsWith("claude-haiku-4");
 /** Only vision-capable model on the Groq account (llama-4 was retired). */
 const GROQ_MODEL = "qwen/qwen3.6-27b";
 const GROQ_API_URL = "https://api.groq.com/openai/v1/chat/completions";
@@ -91,12 +93,13 @@ function getAnthropic(): Anthropic {
 
 async function callAnthropic(req: VisionRequest): Promise<VisionResponse> {
   const started = Date.now();
-  const maxTokens = req.maxTokens ?? 2048;
+  const maxTokens = req.maxTokens ?? 4096;
 
   try {
     const message = await getAnthropic().messages.create({
       model: ANTHROPIC_MODEL,
       max_tokens: maxTokens,
+      ...(SUPPORTS_EFFORT ? { output_config: { effort: "low" as const } } : {}),
       system: req.systemPrompt,
       messages: [
         {
@@ -120,6 +123,26 @@ async function callAnthropic(req: VisionRequest): Promise<VisionResponse> {
       .filter((b): b is Anthropic.TextBlock => b.type === "text")
       .map((b) => b.text)
       .join("");
+
+    // Cut-off or declined replies hold no usable JSON. Say which it was rather
+    // than letting them surface as a parse error.
+    const stopped: string | null = message.stop_reason;
+    if (stopped === "max_tokens" || stopped === "refusal") {
+      return {
+        ok: false,
+        content: "",
+        provider: "anthropic",
+        model: ANTHROPIC_MODEL,
+        latencyMs: Date.now() - started,
+        promptTokens: message.usage.input_tokens,
+        completionTokens: message.usage.output_tokens,
+        status: 502,
+        error:
+          stopped === "refusal"
+            ? "The reader declined this image."
+            : "The reader ran out of room before finishing.",
+      };
+    }
 
     return {
       ok: true,

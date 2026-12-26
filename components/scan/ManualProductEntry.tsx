@@ -32,6 +32,8 @@ export interface ManualProductEntryProps {
     source: "database";
   }) => void;
   onCancel: () => void;
+  /** Details read off the shelf tag or package. May arrive after opening. */
+  suggestion?: { name?: string; brand?: string; sizeText?: string } | null;
   ownerKey?: string;
   className?: string;
 }
@@ -44,6 +46,7 @@ export function ManualProductEntry({
   barcode,
   onSubmit,
   onCancel,
+  suggestion,
   ownerKey,
   className,
 }: ManualProductEntryProps) {
@@ -51,6 +54,15 @@ export function ManualProductEntry({
   const [name, setName] = React.useState("");
   const [brand, setBrand] = React.useState("");
   const [sizeText, setSizeText] = React.useState("");
+
+  // Fill in what's still blank; never overwrite something typed.
+  React.useEffect(() => {
+    if (!suggestion) return;
+    setName((v) => v || suggestion.name || "");
+    setBrand((v) => v || suggestion.brand || "");
+    setSizeText((v) => v || suggestion.sizeText || "");
+  }, [suggestion]);
+
   const [imageFile, setImageFile] = React.useState<File | null>(null);
   const [imagePreview, setImagePreview] = React.useState<string | null>(null);
   

@@ -1,6 +1,6 @@
 // app/api/receipt/parse-image/route.ts
 //
-// Server-side receipt parsing using Groq Vision LLM.
+// Server-side receipt parsing using a vision model (see lib/ml/visionClient.ts).
 // Sends the receipt IMAGE directly to a vision model — no separate OCR step.
 // This replaces the broken PaddleOCR → text → LLM pipeline.
 
@@ -8,7 +8,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { readImageWithVision, activeVisionProvider } from "@/lib/ml/visionClient";
 
 // Allow larger request bodies for base64 receipt images (App Router style)
-export const maxDuration = 30; // seconds
+export const maxDuration = 60; // seconds — a long receipt takes a while to write out
 
 // ─── Strict schema prompt ───────────────────────────────────────────
 // Same schema as /api/receipt/parse but the model reads from the image directly.
@@ -131,12 +131,15 @@ export async function POST(request: NextRequest) {
     // rejected before inference started — regardless of image size. Measured
     // usage on a 17-line receipt: 1311 prompt / 488 completion, so 4096 is
     // ample. Raise via RECEIPT_MAX_TOKENS on a paid tier for long receipts.
+    // Claude has no such reservation, and a 60-line receipt needs the room.
     const result = await readImageWithVision({
       systemPrompt: RECEIPT_VISION_SYSTEM_PROMPT,
       userText,
       imageBase64: rawBase64,
       mimeType,
-      maxTokens: Number(process.env.RECEIPT_MAX_TOKENS ?? 4096),
+      maxTokens: Number(
+        process.env.RECEIPT_MAX_TOKENS ?? (activeVisionProvider() === "anthropic" ? 16000 : 4096),
+      ),
     });
 
     if (!result.ok) {
@@ -231,6 +234,7 @@ export async function POST(request: NextRequest) {
         completion: result.completionTokens,
       },
       timeMs,
+      model: result.model,
       avgConfidence,
     });
   } catch (err) {

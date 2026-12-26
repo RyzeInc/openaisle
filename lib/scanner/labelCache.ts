@@ -7,12 +7,15 @@
 // cached read returns in <1ms instead of ~3s and costs nothing — which also
 // keeps us under rate limits.
 //
-// Keyed by a cheap perceptual hash of the captured pixels, so a slightly
-// re-framed shot of the SAME tag still hits.
+// Keyed by barcode plus a cheap perceptual hash of the captured pixels, so a
+// slightly re-framed shot of the SAME tag still hits. The hash alone is too
+// coarse: two white tags framed alike can match, which would hand one product
+// another product's price.
 
 import type { ShelfLabelData } from "./types";
 
 interface CacheEntry {
+  upc: string;
   hash: string;
   label: ShelfLabelData;
   storedAt: number;
@@ -92,7 +95,7 @@ export class ShelfLabelCache {
   ) {}
 
   /** Look for a label from a visually-identical recent capture. */
-  get(image: ImageData): { label: ShelfLabelData; hash: string } | null {
+  get(image: ImageData, upc: string): { label: ShelfLabelData; hash: string } | null {
     const hash = perceptualHash(image);
     this.evictExpired();
 
@@ -100,6 +103,7 @@ export class ShelfLabelCache {
     let bestDist = Number.MAX_SAFE_INTEGER;
 
     for (const entry of this.entries) {
+      if (entry.upc !== upc) continue;
       const dist = hammingDistance(hash, entry.hash);
       if (dist < bestDist) {
         bestDist = dist;
@@ -118,21 +122,21 @@ export class ShelfLabelCache {
   }
 
   /** Store a successful read. Only cache confident, priced labels. */
-  set(image: ImageData, label: ShelfLabelData): void {
+  set(image: ImageData, upc: string, label: ShelfLabelData): void {
     if (label.displayPrice == null) return; // never cache a failed read
     const hash = perceptualHash(image);
-    this.setByHash(hash, label);
+    this.setByHash(hash, upc, label);
   }
 
-  setByHash(hash: string, label: ShelfLabelData): void {
-    const existing = this.entries.find((e) => e.hash === hash);
+  setByHash(hash: string, upc: string, label: ShelfLabelData): void {
+    const existing = this.entries.find((e) => e.upc === upc && e.hash === hash);
     if (existing) {
       existing.label = label;
       existing.storedAt = Date.now();
       return;
     }
 
-    this.entries.push({ hash, label, storedAt: Date.now(), hits: 0 });
+    this.entries.push({ upc, hash, label, storedAt: Date.now(), hits: 0 });
 
     // Evict oldest beyond capacity
     if (this.entries.length > this.maxEntries) {

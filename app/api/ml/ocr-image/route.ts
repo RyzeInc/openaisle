@@ -1,6 +1,6 @@
 // app/api/ml/ocr-image/route.ts
 //
-// Shelf-label understanding via Groq vision LLM.
+// Shelf-label understanding via a vision model (see lib/ml/visionClient.ts).
 // Reads a price-tag image and returns EVERY price form present on the tag:
 // display price + basis, unit price + basis, size, promotions, variable-weight.
 // This is the single price-reading path for all devices (desktop + iOS).
@@ -85,6 +85,8 @@ Rules:
 - A tag may price several sizes or several products. Put extra sizes in sizeAlternatives and extra products in secondaryItems rather than merging them into productName.
 - Use empty arrays [] (not null) for badges, sizeAlternatives, secondaryItems when none.
 - If a field is absent, use null (false for booleans). Never invent a value.
+- The photo may also show products and neighbouring tags. Read ONE tag only: the one with the barcode you are told about, otherwise the most central one. Never take a price from a different tag.
+- If no shelf tag is visible (for example, only a product's packaging), return displayPrice null and confidence 0, but still fill in productName, brand and sizeText from the packaging.
 - If you cannot read a price at all, return displayPrice null and confidence 0.
 - Output ONLY the JSON object.`;
 
@@ -259,6 +261,9 @@ export async function POST(request: NextRequest) {
       }.`;
     }
 
+    const upc = String(productContext?.upc ?? "").replace(/\D/g, "").slice(0, 14);
+    if (upc) userText += ` The tag to read is the one with barcode ${upc}.`;
+
     // Provider chosen by which API key is set — Claude when available,
     // otherwise Groq. See lib/ml/visionClient.ts.
     const result = await readImageWithVision({
@@ -266,7 +271,7 @@ export async function POST(request: NextRequest) {
       userText,
       imageBase64: rawBase64,
       mimeType,
-      maxTokens: 2048,
+      maxTokens: 4096,
     });
 
     const latencyMs = result.latencyMs;

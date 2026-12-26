@@ -1,7 +1,7 @@
 // lib/scanner/visionPriceEngine.ts
 //
 // Shelf-label price engine. Single path for ALL devices (desktop + iOS):
-//   capture frame -> downscale -> POST /api/ml/ocr-image (Groq vision) -> rich label
+//   capture the focus box -> downscale -> POST /api/ml/ocr-image -> rich label
 //
 // Deliberate capture-button UX (one vision call per tap), not continuous — a
 // vision call per frame would be slow, costly, and rate-limited. Replaces the
@@ -11,23 +11,18 @@
 import type { ScannerEngine, ScannerStartOptions, ScanResult } from "./types";
 import { readShelfLabel, resolveLabelProviders } from "./labelProvider";
 import { shelfLabelCache } from "./labelCache";
+import { elementRectInVideo, grabFrame, padRect } from "./focusBox";
 
 type ResultCallback = (result: ScanResult) => void;
 
-// Capture a centered region comfortably larger than the on-screen price frame,
-// then downscale so the longest edge fits MAX_EDGE (image tokens dominate
-// latency/cost — smaller image = faster, cheaper, still readable).
-const REGION_W = 0.86; // fraction of video width
-const REGION_H = 0.6; // fraction of video height
-// 768px longest edge: validated to read tags accurately while roughly halving
-// prompt tokens vs a larger image (~2.4k vs ~5.3k) — critical on Groq's
-// 8000 tokens/min free tier. See [[groq-vision-constraints]].
-const MAX_EDGE = 768;
+/** Longest edge sent to the reader. Keeps small unit-price text legible. */
+export const TAG_IMAGE_MAX_EDGE = 1280;
 
 export class VisionPriceEngine implements ScannerEngine {
   private videoElement: HTMLVideoElement | null = null;
   private canvas: HTMLCanvasElement | null = null;
-  private ctx: CanvasRenderingContext2D | null = null;
+  private getFocusElement: ScannerStartOptions["getFocusElement"];
+  private tag: { upc?: string; productName?: string } = {};
   private running = false;
   private pendingScan = false;
   private resultCallback: ResultCallback | null = null;
@@ -39,8 +34,7 @@ export class VisionPriceEngine implements ScannerEngine {
   async start(options: ScannerStartOptions): Promise<void> {
     this.videoElement = options.videoElement;
     this.canvas = document.createElement("canvas");
-    this.ctx = this.canvas.getContext("2d", { willReadFrequently: true });
-    if (!this.ctx) throw new Error("Failed to create canvas context");
+    this.getFocusElement = options.getFocusElement;
     this.running = true;
 
     // Warm up provider detection now (probes for our own on-device model) so
@@ -56,6 +50,11 @@ export class VisionPriceEngine implements ScannerEngine {
       .catch(() => console.log("[VisionPrice] Ready (capture-button mode)"));
   }
 
+  /** Which product's tag is about to be read. */
+  setTag(tag: { upc?: string; productName?: string }): void {
+    this.tag = tag;
+  }
+
   /** Cache effectiveness — surfaced in dev overlay / admin diagnostics. */
   getCacheStats() {
     return shelfLabelCache.getStats();
@@ -66,7 +65,6 @@ export class VisionPriceEngine implements ScannerEngine {
     this.pendingScan = false;
     this.videoElement = null;
     this.canvas = null;
-    this.ctx = null;
   }
 
   onResult(cb: ResultCallback): void {
@@ -95,8 +93,7 @@ export class VisionPriceEngine implements ScannerEngine {
   private async performScan(): Promise<void> {
     const video = this.videoElement;
     const canvas = this.canvas;
-    const ctx = this.ctx;
-    if (!video || !canvas || !ctx) return;
+    if (!video || !canvas) return;
     if (video.readyState < 2) {
       this.emit({
         kind: "error",
@@ -115,28 +112,20 @@ export class VisionPriceEngine implements ScannerEngine {
     const startTime = performance.now();
 
     try {
-      // Centered capture region.
-      const rw = Math.floor(vw * REGION_W);
-      const rh = Math.floor(vh * REGION_H);
-      const srcX = Math.floor((vw - rw) / 2);
-      const srcY = Math.floor((vh - rh) / 2);
-
-      // Downscale so the longest edge <= MAX_EDGE.
-      const scale = Math.min(1, MAX_EDGE / Math.max(rw, rh));
-      const tw = Math.max(1, Math.round(rw * scale));
-      const th = Math.max(1, Math.round(rh * scale));
-
-      canvas.width = tw;
-      canvas.height = th;
-      ctx.drawImage(video, srcX, srcY, rw, rh, 0, 0, tw, th);
-
-      const imageData = ctx.getImageData(0, 0, tw, th);
+      // What's in the focus box, plus some room for a tag that overflows it.
+      const frame = { w: vw, h: vh };
+      const focus = this.getFocusElement?.();
+      const box = (focus && elementRectInVideo(focus, video)) || { x: 0, y: vh * 0.3, w: vw, h: vh * 0.4 };
+      const ctx = grabFrame(video, padRect(box, 0.12, 0.5, frame), TAG_IMAGE_MAX_EDGE, canvas);
+      if (!ctx) throw new Error("Failed to create canvas context");
+      const imageData = ctx.getImageData(0, 0, canvas.width, canvas.height);
       this.lastCapturedImageData = imageData;
 
       // Provider chain: perceptual cache → our own on-device model (when
       // trained) → vision API. Swapping in our model is a file drop, not a
       // code change — see lib/scanner/labelProvider.ts.
-      const read = await readShelfLabel(imageData);
+      // A tap means "read it again", so never answer it from the cache.
+      const read = await readShelfLabel(imageData, { ...this.tag, useCache: false });
       const latencyMs = read.latencyMs || performance.now() - startTime;
       const label = read.label;
 
@@ -151,10 +140,6 @@ export class VisionPriceEngine implements ScannerEngine {
           error: read.error,
         });
         return;
-      }
-
-      if (read.cached) {
-        console.log(`[VisionPrice] cache hit — 0ms, no inference`);
       }
 
       if (!label || label.displayPrice == null) {

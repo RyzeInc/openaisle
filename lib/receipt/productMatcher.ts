@@ -16,6 +16,7 @@
  * PEPR" and "GREEN BELL PEPPER" collapse to the same key.
  */
 
+import { validateBarcode } from "@/lib/barcodeUtils";
 import type {
   ReceiptItem,
   MatchedProduct,
@@ -236,25 +237,37 @@ export async function matchReceiptItem(
   alternativeMatches: ProductSearchResult[];
 }> {
   // ---- 1. UPC printed directly on the receipt line ----
-  if (item.rawText.match(/\d{12,13}/)) {
-    const possibleUpc = item.rawText.match(/\d{12,13}/)?.[0];
-    if (possibleUpc) {
-      const product = await getProductByUPC(possibleUpc);
-      if (product) {
-        return {
-          matchedProduct: {
-            upc: product.code,
-            name: product.product_name_en || product.product_name || "Unknown",
-            brand: product.brands?.split(",")[0]?.trim(),
-            sizeText: product.quantity,
-            imageUrl: product.image_small_url || product.image_url,
-            categories: product.categories_tags?.slice(0, 5),
-          },
-          matchConfidence: "high",
-          matchMethod: "upc_receipt",
-          alternativeMatches: [],
-        };
-      }
+  // It names the exact product, so it beats any search by name. Some chains
+  // print the number without its check digit; those only count if they turn
+  // out to be a known product.
+  const printedUpc = item.matchedProduct?.upc ?? item.rawText.match(/\d{12,13}/)?.[0];
+  if (printedUpc) {
+    const product = await getProductByUPC(printedUpc);
+    if (product) {
+      return {
+        matchedProduct: {
+          upc: product.code,
+          name: product.product_name_en || product.product_name || "Unknown",
+          brand: product.brands?.split(",")[0]?.trim(),
+          sizeText: product.quantity,
+          imageUrl: product.image_small_url || product.image_url,
+          categories: product.categories_tags?.slice(0, 5),
+        },
+        matchConfidence: "high",
+        matchMethod: "upc_receipt",
+        alternativeMatches: [],
+      };
+    }
+    const { isValid, checkDigitValid, normalized } = validateBarcode(printedUpc);
+    // A leading 2 or 4 is a code the store made up, reused by other stores.
+    const madeByStore = /^0?[24]/.test(normalized) || /^0{8}/.test(normalized);
+    if (isValid && checkDigitValid && !madeByStore) {
+      return {
+        matchedProduct: { upc: normalized, name: item.productName },
+        matchConfidence: "high",
+        matchMethod: "upc_receipt",
+        alternativeMatches: [],
+      };
     }
   }
 

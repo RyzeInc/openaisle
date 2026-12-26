@@ -1,7 +1,7 @@
 {
   "name": "OpenAisle",
   "short_name": "OpenAisle",
-  "start_url": "/",
+  "start_url": "/scan",
   "scope": "/",
   "display": "standalone",
   "background_color": "#000000",

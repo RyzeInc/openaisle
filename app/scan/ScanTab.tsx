@@ -12,6 +12,10 @@ import { useTabs } from "@/components/tabs/TabShell";
 
 import { createScannerEngine } from "../../lib/scanner";
 import type { ScanResult, ScannerEngine, ShelfLabelData } from "../../lib/scanner";
+import { VisionPriceEngine, TAG_IMAGE_MAX_EDGE } from "../../lib/scanner/visionPriceEngine";
+import { grabFrame, shelfCropFromBarcode, videoRectToDisplay } from "../../lib/scanner/focusBox";
+import { readShelfLabel, type LabelReadResult } from "../../lib/scanner/labelProvider";
+import { receiptUnitPrice } from "@/lib/receipt/receiptPrice";
 
 import { useOwnerKey } from "@/lib/useOwnerKey";
 import { useLocalStoreIds } from "@/lib/useLocalStoreIds";
@@ -90,7 +94,6 @@ import {
   finalizeTrainingScanRecord,
   diffShelfLabels,
 } from "@/lib/training/recordTrainingData";
-import { cropVideoFrameToPrice, calculatePriceTagROI } from "@/lib/training/cropImageToROI";
 
 // Dev mode check - only show debug UI in development
 const IS_DEV = process.env.NODE_ENV === "development";
@@ -286,6 +289,18 @@ function scanReducer(state: ScanState, event: ScanEvent): ScanState {
       }
       return { ...state, reviewedReceiptItems: newReviewed };
 
+    case "RECEIPT_ITEM_UPDATE":
+      if (!state.parsedReceipt) return state;
+      return {
+        ...state,
+        parsedReceipt: {
+          ...state.parsedReceipt,
+          items: state.parsedReceipt.items.map((item) =>
+            item.id === event.itemId ? { ...item, ...event.updates } : item,
+          ),
+        },
+      };
+
     case "RECEIPT_COMPLETE":
       return { ...state, phase: "scanningBarcode", ...clearReceiptState(state) };
 
@@ -298,6 +313,16 @@ function scanReducer(state: ScanState, event: ScanEvent): ScanState {
 // Target: 4 OCRs/second = 250ms total cycle
 // With 150ms scan interval, use 100ms stability for quick lock-in
 const PRICE_STABILITY_MS = 100;
+
+/** Below this, an automatic read is dropped and the shopper takes the photo. */
+const AUTO_READ_MIN_CONFIDENCE = 0.6;
+
+/** A price read started from the same frame the barcode was found in. */
+interface AutoRead {
+  barcode: string;
+  image: ImageData;
+  result: Promise<LabelReadResult>;
+}
 
 export default function ScanTab() {
   const { activeTab, setActiveTab } = useTabs();
@@ -338,7 +363,6 @@ export default function ScanTab() {
   const [receiptDetection, setReceiptDetection] = useState<DetectionResult | null>(null);
   const [isReceiptCapturing, setIsReceiptCapturing] = useState(false);
   const [capturedReceiptImage, setCapturedReceiptImage] = useState<string | null>(null);
-  const [receiptRotation, setReceiptRotation] = useState(0);
   const [isReceiptSearching, setIsReceiptSearching] = useState(false);
   const [receiptSearchResults, setReceiptSearchResults] = useState<ProductSearchResult[]>([]);
   const documentDetectorRef = useRef<DocumentDetector | null>(null);
@@ -368,17 +392,8 @@ export default function ScanTab() {
     (async () => {
       if (!active) return;
       if (activeTab === "scan") {
-        const ok = await lockToPortrait();
-        if (!ok && !orientationNoticeShownRef.current) {
-          // Only show user-facing notice once per session if locking failed.
-          orientationNoticeShownRef.current = true;
-          addToast({
-            type: "info",
-            title: "Rotation lock unavailable",
-            message:
-              "Could not lock to portrait on this device/browser. If you need a stable orientation, enable rotation lock in system settings or use the PWA on Android.",
-          });
-        }
+        // Not supported on iPhone; portrait just isn't enforced there.
+        await lockToPortrait();
       } else {
         // Leaving scan tab — best-effort unlock
         unlockOrientation();
@@ -394,15 +409,22 @@ export default function ScanTab() {
         /* ignore */
       }
     };
-  }, [activeTab, addToast]);
+  }, [activeTab]);
 
   const [state, dispatch] = useReducer(scanReducer, initialState);
 
   const videoRef = useRef<HTMLVideoElement | null>(null);
+  /** The box drawn on screen. Only what's inside it gets scanned. */
+  const focusBoxRef = useRef<HTMLDivElement | null>(null);
+  const autoReadRef = useRef<AutoRead | null>(null);
+  const [isAutoReading, setIsAutoReading] = useState(false);
+  /** What the reader made of a product that isn't in the database yet. */
+  const [productGuess, setProductGuess] = useState<{ name?: string; brand?: string; sizeText?: string } | null>(null);
+  /** The photo the current price was read from. */
+  const lastReadImageRef = useRef<ImageData | null>(null);
   const trainingCanvasRef = useRef<HTMLCanvasElement | null>(null); // For capturing training images
   const barcodeEngineRef = useRef<ScannerEngine | null>(null);
   const priceEngineRef = useRef<ScannerEngine | null>(null);
-  const orientationNoticeShownRef = useRef<boolean>(false);
 
   const [cameraError, setCameraError] = useState<string | null>(null);
   const [liveBarcode, setLiveBarcode] = useState<string | null>(null);
@@ -495,6 +517,25 @@ export default function ScanTab() {
   const lastPredictedLabelRef = useRef<ShelfLabelData | null>(null);
 
   // ---------- Result handlers ----------
+  /**
+   * Read the price from the frame the barcode was just found in, so one scan of
+   * a shelf tag gets both. Runs while the product is being looked up. When the
+   * barcode was on a package instead there's no tag to read, and the shopper
+   * frames one as before.
+   */
+  const startAutoRead = useCallback((barcode: string, found: ScanResult["frameRect"]) => {
+    autoReadRef.current = null;
+    setProductGuess(null);
+    const video = videoRef.current;
+    if (!video?.videoWidth || !found || found.w < 1) return;
+
+    const crop = shelfCropFromBarcode(found, { w: video.videoWidth, h: video.videoHeight });
+    const ctx = grabFrame(video, crop, TAG_IMAGE_MAX_EDGE);
+    if (!ctx) return;
+    const image = ctx.getImageData(0, 0, ctx.canvas.width, ctx.canvas.height);
+    autoReadRef.current = { barcode, image, result: readShelfLabel(image, { upc: barcode }) };
+  }, []);
+
   const handleBarcodeResult = useCallback((result: ScanResult) => {
     if (result.kind !== "barcode") return;
     if (phaseRef.current !== "scanningBarcode") return;
@@ -502,14 +543,15 @@ export default function ScanTab() {
     const value = result.value;
 
     // Validate barcode format and check digit
+    // Tags also carry QR links and in-store codes; those aren't products.
     const validation = validateBarcode(value);
-    if (!validation.isValid) {
+    if (!/^\d+$/.test(value) || !validation.isValid || !validation.checkDigitValid) {
       // Show what we read plus why it was rejected, so the shopper knows
       // whether to re-aim or to type the number in by hand.
       setLiveBarcode(value);
       setBarcodeHint(
         validation.error === "Empty barcode"
-          ? "Couldn't read the digits — move a little closer."
+          ? "Couldn't read the digits. Hold steady with the bars in the box."
           : "That code didn't check out. Re-scan, or enter the number by hand."
       );
       return;
@@ -525,30 +567,15 @@ export default function ScanTab() {
     setBarcodePing(true);
     window.setTimeout(() => setBarcodePing(false), 150);
 
-    // Rough bounding box from ZXing result points
-    const raw: any = result.raw;
-    const videoEl = videoRef.current;
-    if (raw && typeof raw.getResultPoints === "function" && videoEl) {
-      const pts = raw.getResultPoints();
-      if (pts && pts.length) {
-        const xs = pts.map((p: any) => (typeof p.getX === "function" ? p.getX() : p.x));
-        const ys = pts.map((p: any) => (typeof p.getY === "function" ? p.getY() : p.y));
-
-        const minX = Math.min(...xs);
-        const maxX = Math.max(...xs);
-        const minY = Math.min(...ys);
-        const maxY = Math.max(...ys);
-
-        const vw = videoEl.videoWidth || 1;
-        const vh = videoEl.videoHeight || 1;
-
-        setBarcodeBox({
-          x: minX / vw,
-          y: minY / vh,
-          w: (maxX - minX) / vw,
-          h: (maxY - minY) / vh,
-        });
-      }
+    const video = videoRef.current;
+    if (result.frameRect && video?.videoWidth) {
+      setBarcodeBox(
+        videoRectToDisplay(
+          result.frameRect,
+          { w: video.clientWidth, h: video.clientHeight },
+          { w: video.videoWidth, h: video.videoHeight },
+        ),
+      );
     }
 
     // Faster lock: second identical read locks immediately
@@ -556,7 +583,8 @@ export default function ScanTab() {
       // Play barcode lock sound and haptic feedback
       playBarcodeLockSound();
       triggerHaptic("medium");
-      
+
+      startAutoRead(value, result.frameRect);
       dispatch({ type: "BARCODE_LOCKED", value, normalized });
 
       lastBarcodeValueRef.current = null;
@@ -565,7 +593,7 @@ export default function ScanTab() {
       lastBarcodeValueRef.current = value;
       lastBarcodeSeenAtRef.current = Date.now();
     }
-  }, []);
+  }, [startAutoRead]);
 
   const handlePriceResult = useCallback((result: ScanResult) => {
     // Always capture for ML training (even failed scans) if we have imageData
@@ -622,6 +650,7 @@ export default function ScanTab() {
     // Retain the model's raw prediction — paired with the user's confirmed
     // values on save, this becomes a supervised training example.
     lastPredictedLabelRef.current = result.label ?? null;
+    lastReadImageRef.current = result.imageData ?? null;
 
     // Prefer the vision model's structured label (all price forms understood);
     // fall back to regex inference only if no structured label is present.
@@ -680,7 +709,50 @@ export default function ScanTab() {
 
     lastPriceValueRef.current = null;
     lastPriceSeenAtRef.current = null;
-  }, [addToast, torchAvailable, torchOn]);
+  }, [addToast, torchAvailable, torchOn, selectedStoreId]);
+
+  // Use the automatic read once the product is known.
+  useEffect(() => {
+    const pending = autoReadRef.current;
+    if (!pending || pending.barcode !== state.barcode) return;
+    if (state.phase !== "scanningPrice" && state.phase !== "productNotFound") return;
+
+    let cancelled = false;
+    if (state.phase === "scanningPrice") setIsAutoReading(true);
+
+    void pending.result.then(({ label, latencyMs }) => {
+      if (cancelled) return;
+      setIsAutoReading(false);
+
+      if (state.phase === "productNotFound") {
+        if (label) {
+          setProductGuess({
+            name: label.productName ?? undefined,
+            brand: label.brand ?? undefined,
+            sizeText: label.sizeText ?? undefined,
+          });
+        }
+        return;
+      }
+
+      autoReadRef.current = null; // Used once, so "Back" can re-take the price.
+      if (label?.displayPrice == null || label.confidence < AUTO_READ_MIN_CONFIDENCE) return;
+      handlePriceResult({
+        kind: "price",
+        value: String(label.displayPrice),
+        confidence: label.confidence,
+        timestamp: Date.now(),
+        latencyMs,
+        imageData: pending.image,
+        label,
+      });
+    });
+
+    return () => {
+      cancelled = true;
+      setIsAutoReading(false);
+    };
+  }, [state.phase, state.barcode, handlePriceResult]);
 
   // ---------- Torch helpers ----------
   const initTorchFromVideo = useCallback(() => {
@@ -877,7 +949,6 @@ export default function ScanTab() {
 
     const dataUrl = canvas.toDataURL("image/jpeg", 0.92);
     setCapturedReceiptImage(dataUrl);
-    setReceiptRotation(0);
     setIsReceiptCapturing(false);
 
     // Clear overlay
@@ -1000,41 +1071,33 @@ export default function ScanTab() {
   // Retake receipt photo
   const retakeReceiptPhoto = useCallback(() => {
     setCapturedReceiptImage(null);
-    setReceiptRotation(0);
     setIsReceiptCapturing(false);
     documentDetectorRef.current?.reset();
   }, []);
 
   // Rotate receipt image
   const rotateReceiptImage = useCallback(() => {
-    if (!capturedReceiptImage || !trainingCanvasRef.current) return;
+    if (!capturedReceiptImage) return;
+    trainingCanvasRef.current ??= document.createElement("canvas");
 
-    const newRotation = (receiptRotation + 90) % 360;
-    setReceiptRotation(newRotation);
-
+    // The picture is replaced each time, so every tap is one quarter turn.
     const img = new window.Image();
     img.onload = () => {
       const canvas = trainingCanvasRef.current!;
       const ctx = canvas.getContext("2d")!;
-
-      if (newRotation === 90 || newRotation === 270) {
-        canvas.width = img.height;
-        canvas.height = img.width;
-      } else {
-        canvas.width = img.width;
-        canvas.height = img.height;
-      }
+      canvas.width = img.height;
+      canvas.height = img.width;
 
       ctx.save();
       ctx.translate(canvas.width / 2, canvas.height / 2);
-      ctx.rotate((newRotation * Math.PI) / 180);
+      ctx.rotate(Math.PI / 2);
       ctx.drawImage(img, -img.width / 2, -img.height / 2);
       ctx.restore();
 
       setCapturedReceiptImage(canvas.toDataURL("image/jpeg", 0.9));
     };
     img.src = capturedReceiptImage;
-  }, [capturedReceiptImage, receiptRotation]);
+  }, [capturedReceiptImage]);
 
   // Manual receipt capture (tap button)
   const manualReceiptCapture = useCallback(() => {
@@ -1048,13 +1111,13 @@ export default function ScanTab() {
   // Handle gallery selection for receipt
   const handleReceiptGallerySelect = useCallback((e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
+    e.target.value = ""; // So the same photo can be picked again.
     if (!file) return;
 
     const reader = new FileReader();
     reader.onload = (event) => {
       const dataUrl = event.target?.result as string;
       setCapturedReceiptImage(dataUrl);
-      setReceiptRotation(0);
     };
     reader.readAsDataURL(file);
   }, []);
@@ -1096,6 +1159,8 @@ export default function ScanTab() {
         await barcodeEngineRef.current.start({
           videoElement: videoRef.current,
           kind: "barcode",
+          getFocusElement: () => focusBoxRef.current,
+          shouldDecode: () => phaseRef.current === "scanningBarcode",
         });
 
         initTorchFromVideo();
@@ -1150,11 +1215,16 @@ export default function ScanTab() {
           .start({
             videoElement: videoRef.current,
             kind: "price",
+            getFocusElement: () => focusBoxRef.current,
           })
           .catch((err) => {
             console.error("Error starting price OCR", err);
           });
       }
+    }
+
+    if (priceEngineRef.current instanceof VisionPriceEngine) {
+      priceEngineRef.current.setTag({ upc: state.barcode, productName: state.product?.name });
     }
 
     if (!shouldRunPrice && priceEngineRef.current) {
@@ -1163,7 +1233,7 @@ export default function ScanTab() {
       setUseCaptureButton(false);
       setIsCapturing(false);
     }
-  }, [state.phase, activeTab, handlePriceResult]);
+  }, [state.phase, state.barcode, state.product?.name, activeTab, handlePriceResult]);
 
   // ---------- Capture button handler (for Safari/iOS API mode) ----------
   const handleCapturePrice = useCallback(async () => {
@@ -1419,47 +1489,21 @@ export default function ScanTab() {
     return { valid: true };
   };
 
-  // ---------- Synchronous frame capture (must happen IMMEDIATELY on button press) ----------
-  const captureFrameSync = useCallback((): HTMLCanvasElement | null => {
-    const video = videoRef.current;
-    if (!video || video.videoWidth === 0) {
-      if (IS_DEV) console.warn("[ScanTab] No video frame available for capture");
-      return null;
-    }
-
-    // Create canvas immediately
-    if (!trainingCanvasRef.current) {
-      trainingCanvasRef.current = document.createElement("canvas");
-    }
-    const canvas = trainingCanvasRef.current;
-    
-    const ctx = canvas.getContext("2d");
-    if (!ctx) {
-      if (IS_DEV) console.warn("[ScanTab] Could not get canvas context");
-      return null;
-    }
-
-    // OPTIMIZATION: Crop during draw, not after
-    // This avoids creating a second canvas and saves ~50-100ms
-    if (state.phase === "scanningPrice") {
-      const roi = calculatePriceTagROI(video);
-      if (roi) {
-        // Draw only the ROI region, directly to canvas
-        canvas.width = roi.width;
-        canvas.height = roi.height;
-        ctx.drawImage(video, roi.x, roi.y, roi.width, roi.height, 0, 0, roi.width, roi.height);
-        if (IS_DEV) console.log("[ScanTab] ✅ Frame captured and cropped to ROI (optimized draw)");
-        return canvas;
-      }
-    }
-
-    // Fallback: draw full frame
-    canvas.width = video.videoWidth;
-    canvas.height = video.videoHeight;
-    ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
-    if (IS_DEV) console.log("[ScanTab] ✅ Frame captured (full)");
+  // ---------- Photo kept with a saved price ----------
+  /**
+   * The photo the price was read from. By the time someone taps save the phone
+   * has usually moved, so the live view would pair the price with the wrong
+   * picture, and could catch people nearby.
+   */
+  const lastReadPhoto = useCallback((): HTMLCanvasElement | null => {
+    const image = lastReadImageRef.current;
+    if (!image) return null;
+    const canvas = document.createElement("canvas");
+    canvas.width = image.width;
+    canvas.height = image.height;
+    canvas.getContext("2d")?.putImageData(image, 0, 0);
     return canvas;
-  }, [state.phase]);
+  }, []);
 
   // ---------- Training data recording (non-blocking, happens in background) ----------
   const recordTrainingFromCapture = useCallback((
@@ -1564,9 +1608,10 @@ export default function ScanTab() {
 
     // Only save lines the user left matched and didn't skip. An unmatched or
     // skipped line is deliberately dropped rather than guessed at.
-    const saveable = receipt.items.filter(
-      (i) => !i.skipped && i.matchedProduct?.upc && Number.isFinite(i.totalPrice),
-    );
+    const saveable = receipt.items.flatMap((item) => {
+      const price = receiptUnitPrice(item);
+      return !item.skipped && item.matchedProduct?.upc && price ? [{ item, price }] : [];
+    });
 
     if (saveable.length === 0) {
       addToast({
@@ -1590,11 +1635,10 @@ export default function ScanTab() {
         storeId: selectedStoreId as Id<"stores">,
         batchId,
         receiptDate: m.receiptDate?.getTime(),
-        items: saveable.map((i) => ({
-          upc: i.matchedProduct!.upc,
+        items: saveable.map(({ item: i, price }) => ({
+          upc: normalizeBarcode(i.matchedProduct!.upc),
           productName: i.matchedProduct?.name || i.productName,
-          priceCents: Math.round(i.totalPrice * 100),
-          priceBasis: "each",
+          ...price,
           quantity: i.quantity,
           matchConfidence: i.matchConfidence,
           matchMethod: i.matchMethod,
@@ -1653,7 +1697,7 @@ export default function ScanTab() {
         if (IS_DEV) console.warn("[Receipt] training capture failed:", err);
       });
 
-      for (const item of saveable) {
+      for (const { item } of saveable) {
         void learnFromConfirmation(shorthandMemory, {
           rawText: item.rawText || item.productName,
           upc: item.matchedProduct!.upc,
@@ -1756,8 +1800,7 @@ export default function ScanTab() {
       playSaveSuccessSound();
       triggerHaptic("success");
 
-      // Capture frame IMMEDIATELY (synchronously), then record async
-      const capturedFrame = captureFrameSync();
+      const capturedFrame = lastReadPhoto();
       recordTrainingFromCapture(
         capturedFrame,
         state.inferredPrice?.displayPriceCents ? state.inferredPrice.displayPriceCents / 100 : undefined,
@@ -1836,8 +1879,7 @@ export default function ScanTab() {
       playSaveSuccessSound();
       triggerHaptic("success");
 
-      // Capture frame IMMEDIATELY (synchronously), then record async
-      const capturedFrame = captureFrameSync();
+      const capturedFrame = lastReadPhoto();
       recordTrainingFromCapture(
         capturedFrame,
         state.inferredPrice?.displayPriceCents ? state.inferredPrice.displayPriceCents / 100 : undefined,
@@ -1872,7 +1914,7 @@ export default function ScanTab() {
       case "storeSelect":
         return "Select a store to start scanning";
       case "scanningBarcode":
-        return "Align the barcode inside the frame and hold steady.";
+        return "Fit the shelf tag in the box, barcode showing. Hold about 6–8 inches away.";
       case "lookingUpProduct":
         return "Looking up product...";
       case "productNotFound":
@@ -1880,9 +1922,9 @@ export default function ScanTab() {
       case "scanningPrice":
         // Different text for capture button mode vs continuous scanning
         if (useCaptureButton) {
-          return isCapturing 
+          return isCapturing || isAutoReading
             ? "Reading price..." 
-            : "Frame the shelf tag and tap to capture.";
+            : "Put the whole shelf tag in the box, then tap the camera button.";
         }
         return "Now scan the price on the shelf tag.";
       case "confirm":
@@ -1907,10 +1949,10 @@ export default function ScanTab() {
       default:
         return "";
     }
-  }, [state.phase, useCaptureButton, isCapturing, capturedReceiptImage, isReceiptCapturing, receiptAutoMode, receiptDetection]);
+  }, [state.phase, useCaptureButton, isCapturing, isAutoReading, capturedReceiptImage, isReceiptCapturing, receiptAutoMode, receiptDetection]);
 
   const frameLabel = useMemo(() => {
-    if (state.phase === "scanningBarcode") return "Barcode";
+    if (state.phase === "scanningBarcode") return "Shelf tag or barcode";
     if (state.phase === "lookingUpProduct") return "Looking up...";
     if (state.phase === "scanningReceipt") return receiptAutoMode ? "Receipt Scan • Auto" : "Receipt Scan";
     if (state.phase === "processingReceipt") return "Processing";
@@ -1961,9 +2003,10 @@ export default function ScanTab() {
       {/* Manual Product Entry - shown when product not found */}
       {state.phase === "productNotFound" && state.barcode && (
         <ManualProductEntry
-          barcode={state.barcode}
+          barcode={state.normalizedBarcode ?? state.barcode}
           onSubmit={handleManualProductSubmit}
           onCancel={backToBarcode}
+          suggestion={productGuess}
           ownerKey={ownerKey}
         />
       )}
@@ -2101,6 +2144,7 @@ export default function ScanTab() {
                   dispatch({ type: "RECEIPT_ITEM_REVIEWED", itemId: id });
                 }}
                 onSkipItem={(id: string) => {
+                  dispatch({ type: "RECEIPT_ITEM_UPDATE", itemId: id, updates: { skipped: true } });
                   dispatch({ type: "RECEIPT_ITEM_REVIEWED", itemId: id });
                 }}
                 onConfirmAll={() => { void handleSaveReceipt(); }}
@@ -2130,6 +2174,7 @@ export default function ScanTab() {
                 }}
                 onSkip={() => {
                   const item = state.parsedReceipt!.items[state.currentReceiptItemIndex!];
+                  dispatch({ type: "RECEIPT_ITEM_UPDATE", itemId: item.id, updates: { skipped: true } });
                   dispatch({ type: "RECEIPT_ITEM_REVIEWED", itemId: item.id });
                 }}
                 onSearchProduct={handleReceiptProductSearch}
@@ -2191,7 +2236,7 @@ export default function ScanTab() {
           )}
 
           {/* Top overlay - clean, minimal */}
-          <div className="absolute top-0 inset-x-0 flex items-start justify-between px-4 py-3 pointer-events-none">
+          <div className="absolute top-0 inset-x-0 z-10 flex items-start justify-between px-4 pb-3 pt-[calc(env(safe-area-inset-top)+0.75rem)] pointer-events-none">
             <div className="flex flex-col gap-2 pointer-events-auto">
               {/* Store chip with end trip option */}
               <button
@@ -2199,7 +2244,7 @@ export default function ScanTab() {
                 onClick={endTrip}
                 className="bg-black/60 backdrop-blur-sm rounded-xl px-3 py-2 flex items-center gap-2 hover:bg-black/70 transition-colors"
               >
-                <span className="text-sm font-semibold">{currentStore?.chainName || currentStore?.name || "Store"}</span>
+                <span className="text-sm font-semibold">{(currentStore?.chainName !== "Unknown" && currentStore?.chainName) || currentStore?.name || "Store"}</span>
                 <X className="size-3.5 text-white/60" />
               </button>
 
@@ -2291,7 +2336,6 @@ export default function ScanTab() {
                   <input
                     type="file"
                     accept="image/*"
-                    capture="environment"
                     onChange={handleReceiptGallerySelect}
                     className="hidden"
                     id="receipt-gallery-input"
@@ -2346,7 +2390,7 @@ export default function ScanTab() {
           </div>
 
       {/* Frame label + status - modern pill style */}
-      <div className="absolute inset-x-0 top-24 px-4 flex flex-col items-center pointer-events-none">
+      <div className="absolute inset-x-0 z-10 top-[calc(env(safe-area-inset-top)+6rem)] px-4 flex flex-col items-center pointer-events-none">
         <span className="text-xs uppercase tracking-wider text-white/90 bg-black/60 backdrop-blur-sm px-4 py-1.5 rounded-full mb-3 font-medium">
           {frameLabel}
         </span>
@@ -2357,48 +2401,41 @@ export default function ScanTab() {
 
       {/* Central framing box - different sizes for barcode vs price (hidden during receipt scanning) */}
       {state.phase !== "scanningReceipt" && state.phase !== "processingReceipt" && state.phase !== "reviewingReceipt" && state.phase !== "reviewingReceiptItem" && (
-        <div className="absolute inset-0 flex items-center justify-center pointer-events-none">
+        <div className="absolute inset-0 pointer-events-none">
+          {/* Sits below centre, leaving the shelf above the tag in view. */}
           <div
-            className={`relative rounded-2xl border-2 transition-all duration-200 ${
-              state.phase === "scanningPrice" 
-                ? "w-[80%] max-w-[350px] h-28" // Taller for price (capture full tag)
-                : "w-3/4 max-w-xs h-32" // Taller for barcodes
-            } ${
-              barcodePing && state.phase === "scanningBarcode" ? "border-green-300 shadow-lg shadow-green-500/30" : frameBorderClasses
+            ref={focusBoxRef}
+            className={`absolute left-1/2 top-[56%] -translate-x-1/2 -translate-y-1/2 w-[86%] max-w-[380px] h-40 rounded-2xl border-2 shadow-[0_0_0_100vmax_rgba(0,0,0,0.35)] ${
+              barcodePing && state.phase === "scanningBarcode" ? "border-green-300" : frameBorderClasses
             }`}
-          >
-            {/* Capture button - shown during price scanning in capture mode (Safari/iOS) */}
-            {state.phase === "scanningPrice" && useCaptureButton && (
-              <button
-                type="button"
-                onClick={handleCapturePrice}
-                disabled={isCapturing}
-                className={`absolute inset-0 m-auto w-16 h-16 rounded-full pointer-events-auto transition-all duration-200 flex items-center justify-center ${
-                  isCapturing 
-                    ? "bg-blue-500/80 scale-95" 
-                    : "bg-white/20 hover:bg-white/30 active:scale-95 active:bg-blue-500/60"
-                } backdrop-blur-sm border-2 border-white/50 shadow-lg`}
-                aria-label="Capture price"
-              >
-                {isCapturing ? (
-                  <Loader2 className="size-7 text-white animate-spin" />
-                ) : (
-                  <Camera className="size-7 text-white" />
-                )}
-              </button>
-            )}
-          </div>
+          />
 
           {state.phase === "scanningBarcode" && barcodeBox && (
             <div
-              className="absolute border-2 border-green-300/80 rounded-lg shadow-lg shadow-green-500/20"
+              className="absolute h-1 -translate-y-1/2 rounded-full bg-green-300"
               style={{
-                left: `${barcodeBox.x * 100}%`,
-                top: `${barcodeBox.y * 100}%`,
-                width: `${barcodeBox.w * 100}%`,
-                height: `${barcodeBox.h * 100}%`,
+                left: barcodeBox.x,
+                top: barcodeBox.y + barcodeBox.h / 2,
+                width: barcodeBox.w,
               }}
             />
+          )}
+
+          {/* Below the box, so it never covers the tag being read. */}
+          {state.phase === "scanningPrice" && useCaptureButton && (
+            <button
+              type="button"
+              onClick={handleCapturePrice}
+              disabled={isCapturing || isAutoReading}
+              className="absolute left-1/2 top-[calc(56%+6rem)] flex size-16 -translate-x-1/2 items-center justify-center rounded-full border-4 border-white bg-white/25 pointer-events-auto transition-transform active:scale-95 disabled:bg-blue-500/80"
+              aria-label="Capture price"
+            >
+              {isCapturing || isAutoReading ? (
+                <Loader2 className="size-7 text-white animate-spin" />
+              ) : (
+                <Camera className="size-7 text-white" />
+              )}
+            </button>
           )}
         </div>
       )}
@@ -2581,8 +2618,8 @@ export default function ScanTab() {
               >
                 <p className="font-medium">Still looking for a barcode…</p>
                 <p className="mt-1 text-white/70">
-                  Try holding steadier, or moving closer so the code fills more of
-                  the frame.
+                  Pull back until the bars look sharp. Very close up, the camera
+                  can’t focus.
                 </p>
                 <button
                   type="button"
