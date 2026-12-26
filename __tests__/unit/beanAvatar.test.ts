@@ -1,16 +1,20 @@
 import {
   BARE_LOOK,
   BEAN_BACKGROUNDS,
-  BEAN_CLASSICS,
   BEAN_OUTFITS,
   DEFAULT_BEAN_AVATAR,
+  OVERALLS,
+  beanChoices,
   fromLegacyAvatar,
   isValidAvatar,
   makeLook,
+  normalizeBeanLook,
   sameLook,
   savedBackground,
   type LegacyAvatar,
 } from "@/lib/beanAvatar";
+import type { Id } from "@/convex/_generated/dataModel";
+import { readLoadout } from "@/convex/lib/avatars";
 
 const LEGACY_DEFAULT: LegacyAvatar = {
   parts: {
@@ -31,7 +35,28 @@ const LEGACY_DEFAULT: LegacyAvatar = {
 describe("bean looks", () => {
   test("every built-in look is in the catalog", () => {
     for (const [, look] of BEAN_OUTFITS) expect(isValidAvatar({ look, background: 0 })).toBe(true);
-    for (const look of BEAN_CLASSICS) expect(isValidAvatar({ look, background: 0 })).toBe(true);
+  });
+
+  test("the retired overalls choice resolves to the only catalog option and keeps its dye", () => {
+    const look = { ...makeLook({ hat: 3, shoes: 2 }, { top: 3 }), top: 12 };
+    expect(beanChoices("top").filter(({ name }) => /overalls/i.test(name))).toEqual([
+      { name: "Overalls", choice: OVERALLS },
+    ]);
+    expect(beanChoices("top").some(({ choice }) => choice === 12)).toBe(false);
+    expect(isValidAvatar({ look, background: 4 })).toBe(true);
+    expect(normalizeBeanLook(look)).toEqual({ ...look, top: OVERALLS });
+    expect(sameLook(look, { ...look, top: OVERALLS })).toBe(true);
+    const saved = readLoadout({
+      _id: "saved-avatar" as Id<"avatarLoadouts">,
+      _creationTime: 0,
+      userId: "user" as Id<"users">,
+      updatedAt: 0,
+      schemaVersion: 2,
+      look,
+      background: 4,
+    });
+    expect(saved).toEqual({ look: { ...look, top: OVERALLS }, background: 4 });
+    expect(look.top).toBe(12);
   });
 
   test.each([

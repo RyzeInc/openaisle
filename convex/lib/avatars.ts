@@ -3,6 +3,7 @@ import { v } from "convex/values";
 import {
   DEFAULT_BEAN_AVATAR,
   fromLegacyAvatar,
+  normalizeBeanLook,
   savedBackground,
   type BeanAvatarData,
 } from "../../lib/beanAvatar";
@@ -44,7 +45,7 @@ export const beanAvatarFields = {
 export function readLoadout(loadout: Doc<"avatarLoadouts"> | null): BeanAvatarData {
   if (!loadout) return DEFAULT_BEAN_AVATAR;
   if (loadout.schemaVersion === 1) return fromLegacyAvatar(loadout);
-  return { look: loadout.look, background: savedBackground(loadout) };
+  return { look: normalizeBeanLook(loadout.look), background: savedBackground(loadout) };
 }
 
 export function findLoadout(ctx: QueryCtx, userId: Id<"users">) {

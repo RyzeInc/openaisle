@@ -1,4 +1,4 @@
-import { DEFAULT_BEAN_AVATAR, isValidAvatar, savedBackground } from "../lib/beanAvatar";
+import { DEFAULT_BEAN_AVATAR, isValidAvatar, normalizeBeanLook, savedBackground } from "../lib/beanAvatar";
 import { internalMutation, mutation, query, type QueryCtx } from "./_generated/server";
 import { beanAvatarFields, findLoadout, loadAvatar, readLoadout } from "./lib/avatars";
 
@@ -24,7 +24,7 @@ export const setMine = mutation({
   handler: async (ctx, args) => {
     const user = await currentUser(ctx);
     if (!user) throw new Error("Not authenticated");
-    const avatar = { look: args.look, background: savedBackground(args) };
+    const avatar = { look: normalizeBeanLook(args.look), background: savedBackground(args) };
     if (!isValidAvatar(avatar)) throw new Error("That avatar uses an item that doesn't exist");
 
     const loadout = {

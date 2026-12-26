@@ -6,7 +6,7 @@
  */
 
 export const BEAN_PARTS = {
-  top: ["None", "Overalls", "Aisle apron", "Varsity", "Bakery whites", "Hoodie", "Rugby polo", "Sun dress", "Raincoat", "Suit jacket", "Market tee", "Knit vest"],
+  top: ["None", "Overalls", "Aisle apron", "Varsity", "Bakery whites", "Hoodie", "Rugby polo", "Sun dress", "Raincoat", "Suit jacket", "Market tee", "Knit vest", null],
   bottom: ["None", "Jeans", "Picnic skirt", "Cargos", "Track pants", "Chinos", "Fruit shorts", "Tutu", "Kilt", "Wrap skirt", "Utility belt"],
   hair: ["None", "Wave", "Coils", "Twin puffs", "Box braids", "Bob", "Locs", "Faux hawk", "Bangs", "Topknot", "Long curls"],
   face: ["None", "Freckles", "Blush", "Bandage", "Gold hoops", "Star stamps", "Tiger stripes", "Pearl drops", "Whiskers", "Sunburst", "Heart stamp"],
@@ -21,8 +21,16 @@ export const BEAN_PARTS = {
   glasses: ["None", "Round", "Aviators", "Square", "Cat eye", "Heart frames", "Monocle", "Ski goggles", "Half moons", "Star shades", "Retro specs", "Tea shades"],
 } as const;
 
+export const OVERALLS = BEAN_PARTS.top.indexOf("Overalls");
+// Index 12 was Wrap overalls. Reserve it for saved looks from that catalog.
+const RETIRED_WRAP_OVERALLS = 12;
+
 export type BeanSlot = keyof typeof BEAN_PARTS;
 export const BEAN_SLOTS = Object.keys(BEAN_PARTS) as BeanSlot[];
+
+export function beanChoices(slot: BeanSlot) {
+  return BEAN_PARTS[slot].flatMap((name, choice) => name === null ? [] : [{ name, choice }]);
+}
 
 export const BEAN_SLOT_LABELS: Record<BeanSlot, string> = {
   top: "Tops",
@@ -98,14 +106,18 @@ export const BARE_LOOK: BeanLook = {
   dyes: DEFAULT_DYES,
 };
 
+export function normalizeBeanLook(look: BeanLook): BeanLook {
+  return look.top === RETIRED_WRAP_OVERALLS ? { ...look, top: OVERALLS } : look;
+}
+
 export function makeLook(
   parts: Partial<Record<BeanSlot, number>>,
   dyes: Partial<Record<BeanDye, number>> = {},
 ): BeanLook {
-  return { ...BARE_LOOK, ...parts, dyes: { ...DEFAULT_DYES, ...dyes } };
+  return normalizeBeanLook({ ...BARE_LOOK, ...parts, dyes: { ...DEFAULT_DYES, ...dyes } });
 }
 
-const MARKET_DAY = makeLook({ top: 1, hat: 1, shoes: 1, left: 1 });
+const MARKET_DAY = makeLook({ top: OVERALLS, hat: 1, shoes: 1, left: 1 });
 
 export const BEAN_OUTFITS: readonly (readonly [string, BeanLook])[] = [
   ["Base", BARE_LOOK],
@@ -122,15 +134,6 @@ export const BEAN_OUTFITS: readonly (readonly [string, BeanLook])[] = [
   ["Skate club", makeLook({ hair: 5, body: 6, top: 5, bottom: 6, shoes: 7, glasses: 4, mouth: 6, right: 4 }, { top: 7, bottom: 3, shoes: 8, hair: 10 })],
 ];
 
-/** The "Original 80": every mix of straw hat, glasses, tote, boots and overalls color. */
-export const BEAN_CLASSICS: readonly BeanLook[] = Array.from({ length: 80 }, (_, i) => {
-  const mix = Math.floor(i / 5);
-  return makeLook(
-    { hat: mix & 1, glasses: (mix >> 1) & 1, left: (mix >> 2) & 1, shoes: (mix >> 3) & 1, top: i % 5 ? 1 : 0 },
-    { top: Math.max(0, (i % 5) - 1) },
-  );
-});
-
 export const DEFAULT_BEAN_AVATAR: BeanAvatarData = { look: MARKET_DAY, background: DEFAULT_BACKGROUND };
 
 /** These original pieces are drawn in fixed colors, so their dye has no effect. */
@@ -139,7 +142,9 @@ export function hasFixedColor(slot: BeanSlot, choice: number) {
 }
 
 /** True when two looks draw the same avatar, ignoring dyes that don't show. */
-export function sameLook(a: BeanLook, b: BeanLook) {
+export function sameLook(first: BeanLook, second: BeanLook) {
+  const a = normalizeBeanLook(first);
+  const b = normalizeBeanLook(second);
   return BEAN_SLOTS.every((slot) => {
     if (a[slot] !== b[slot]) return false;
     if (!(slot in DEFAULT_DYES) || !a[slot] || hasFixedColor(slot, a[slot])) return true;
@@ -148,12 +153,13 @@ export function sameLook(a: BeanLook, b: BeanLook) {
 }
 
 /** True when every choice exists in the catalog. */
-export function isValidAvatar({ look, background }: BeanAvatarData) {
+export function isValidAvatar({ look: savedLook, background }: BeanAvatarData) {
+  const look = normalizeBeanLook(savedLook);
   const inList = (index: number, length: number) =>
     Number.isInteger(index) && index >= 0 && index < length;
   return (
     inList(background, BEAN_BACKGROUNDS.length) &&
-    BEAN_SLOTS.every((slot) => inList(look[slot], BEAN_PARTS[slot].length)) &&
+    BEAN_SLOTS.every((slot) => inList(look[slot], BEAN_PARTS[slot].length) && BEAN_PARTS[slot][look[slot]] !== null) &&
     BEAN_DYE_SLOTS.every((slot) => inList(look.dyes[slot], BEAN_SWATCHES.length))
   );
 }
@@ -193,7 +199,7 @@ export function fromLegacyAvatar({ parts, colors }: LegacyAvatar): BeanAvatarDat
     look: makeLook(
       {
         body: nearest(colors.body, BEAN_SKINS),
-        top: wearsOveralls ? 1 : 0,
+        top: wearsOveralls ? OVERALLS : 0,
         // Bean's overalls are one piece, so trousers only apply without them.
         bottom: !wearsOveralls && parts.bottom !== "bottom_none" ? 5 : 0,
         hat: parts.hat === "hat_none" ? 0 : 1,

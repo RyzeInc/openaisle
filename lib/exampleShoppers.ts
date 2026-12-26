@@ -14,5 +14,5 @@ export const EXAMPLE_SHOPPERS = [
 export type ShopperName = (typeof EXAMPLE_SHOPPERS)[number];
 
 export function shopperImage(name: ShopperName) {
-  return `/scouts/${name.toLowerCase().replaceAll(" ", "-")}.webp`;
+  return `/scouts/${name.toLowerCase().replaceAll(" ", "-")}-v2.webp`;
 }

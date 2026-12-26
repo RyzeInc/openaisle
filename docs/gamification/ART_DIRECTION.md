@@ -86,6 +86,28 @@ See the [default avatar SVG](default-avatar.svg) or its
 [PNG copy](default-avatar.png). How to add items is in the
 [avatar asset contract](AVATAR_ASSET_CONTRACT.md).
 
+### How Bean wears clothes
+
+Bean has a continuous body with low arm attachments and two small feet. Fit the
+garment to that shape. For overalls, aprons and bags, run narrow straps around
+the body near the arm attachments and let the near arm cover the return. Vary
+the width, angle and visible length of each strap to match the three-quarter
+view. Keep the lower hem continuous and rounded. A deep center notch or dark
+crease can read as anatomy, especially at profile size.
+
+Use the revised overalls study (`bean_overalls_preview_v2.svg`) as the reference
+for detail. A low bib, two
+fasteners and one pocket identify the garment. A soft gradient carries the
+volume. The seam and fine grain are quieter than the outline. Give each item
+one main visual cue, such as the hood opening, the varsity cuff or a cargo
+flap. Repeat a bright trim or emblem only where it serves the design. Check
+the whole outfit for competing accents from shoes, sleeves and held items.
+
+Give paired footwear the same toe direction. Keep the near foot slightly
+larger and lower, and keep each foot and its footwear separately editable.
+The separate near and far groups in `bean_feet_v2.svg` illustrate this.
+Use the equipped view to check that the hem and shoes agree on depth.
+
 ## Accessibility and motion
 
 - Decorative instances are hidden from assistive technology; meaningful

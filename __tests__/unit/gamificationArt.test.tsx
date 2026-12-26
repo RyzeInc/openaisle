@@ -7,7 +7,7 @@ import {
 } from "@/components/gamification/BadgeArt";
 import { Avatar } from "@/components/gamification/Avatar";
 import { BeanAvatar } from "@/components/gamification/BeanAvatar";
-import { BEAN_BACKGROUNDS, BEAN_OUTFITS, BEAN_PARTS, BEAN_SLOTS, makeLook } from "@/lib/beanAvatar";
+import { BEAN_BACKGROUNDS, BEAN_OUTFITS, BEAN_SLOTS, beanChoices, makeLook } from "@/lib/beanAvatar";
 
 const EXPECTED_BADGES = [
   "first_scan",
@@ -64,10 +64,11 @@ describe("gamification vector art", () => {
 
   test("every catalog item draws something of its own", () => {
     for (const slot of BEAN_SLOTS) {
-      const drawings = BEAN_PARTS[slot].map((_, choice) =>
+      const choices = beanChoices(slot);
+      const drawings = choices.map(({ choice }) =>
         renderToStaticMarkup(<BeanAvatar look={makeLook({ [slot]: choice })} />),
       );
-      expect(new Set(drawings).size).toBe(BEAN_PARTS[slot].length);
+      expect(new Set(drawings).size).toBe(choices.length);
     }
   });
 

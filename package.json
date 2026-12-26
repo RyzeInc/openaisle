@@ -29,7 +29,10 @@
     "build": "next build",
     "start": "next start",
     "lint": "eslint",
-    "ngrok": "node ./hello-ngrok/ngrok-forward.js"
+    "ngrok": "node ./hello-ngrok/ngrok-forward.js",
+    "bean:studio": "esbuild scripts/bean-studio/build.tsx --bundle --platform=node --packages=external --jsx=automatic --alias:@=. --outfile=node_modules/.cache/bean-studio.cjs && node node_modules/.cache/bean-studio.cjs",
+    "bean:references": "esbuild scripts/bean-studio/references.tsx --bundle --platform=node --packages=external --jsx=automatic --alias:@=. --outfile=node_modules/.cache/bean-references.cjs && node node_modules/.cache/bean-references.cjs",
+    "bean:check": "jest --runInBand --runTestsByPath __tests__/unit/beanAvatar.test.ts __tests__/unit/gamificationArt.test.tsx __tests__/unit/beanArt.test.tsx __tests__/unit/exampleShoppers.test.ts"
   },
   "dependencies": {
     "@anthropic-ai/sdk": "^0.116.0",
@@ -63,9 +66,11 @@
     "@types/node": "^20",
     "@types/react": "^19",
     "@types/react-dom": "^19",
+    "esbuild": "0.27.0",
     "eslint": "^9",
     "eslint-config-next": "16.0.7",
     "jest": "^30.2.0",
+    "sharp": "0.34.5",
     "tailwindcss": "^4",
     "ts-jest": "^29.4.6",
     "tw-animate-css": "^1.4.0",

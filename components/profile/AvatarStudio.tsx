@@ -2,19 +2,20 @@
 
 import * as React from "react";
 
+import { beanCrop, FULL_VIEW, viewOnBackground } from "@/components/gamification/bean/rig";
 import { BeanAvatar } from "@/components/gamification/BeanAvatar";
 import {
   BARE_LOOK,
   BEAN_BACKGROUNDS,
-  BEAN_CLASSICS,
   BEAN_DYE_SLOTS,
   BEAN_OUTFITS,
-  BEAN_PARTS,
   BEAN_SLOT_LABELS,
   BEAN_SLOTS,
   BEAN_SWATCHES,
   hasFixedColor,
+  beanChoices,
   makeLook,
+  normalizeBeanLook,
   sameLook,
   type BeanAvatarData,
   type BeanDye,
@@ -22,26 +23,9 @@ import {
   type BeanSlot,
 } from "@/lib/beanAvatar";
 
-const TABS = { outfits: "Outfits", background: "Background", ...BEAN_SLOT_LABELS, classic: "Original 80" };
+const TABS = { outfits: "Outfits", background: "Background", ...BEAN_SLOT_LABELS };
 type Tab = keyof typeof TABS;
 
-/** Close-up viewBox for each category, used by the tiles and by Zoom. */
-const CROPS: Partial<Record<Tab, string>> = {
-  face: "49 55 134 100",
-  eyes: "55 62 106 77",
-  beard: "54 75 112 83",
-  mouth: "61 80 90 65",
-  glasses: "56 63 115 80",
-  hair: "22 6 194 140",
-  shoes: "48 178 141 59",
-  hat: "14 0 204 111",
-  top: "36 100 164 116",
-  bottom: "38 142 160 86",
-  right: "0 28 121 174",
-  left: "86 103 142 122",
-};
-const FULL_VIEW = "0 0 236 236";
-const CLASSICS_PER_PAGE = 12;
 const SAVE_DELAY_MS = 500;
 
 const ICONS = {
@@ -69,18 +53,13 @@ const Tile = React.memo(
   (a, b) => a.view === b.view && a.background === b.background && sameLook(a.look, b.look),
 );
 
-/** In front of a background the character is drawn at 88%, so a close-up has to follow it. */
-function viewOnBackground(view: string) {
-  const offset = [13.9, 7, 0, 0];
-  return view.split(" ").map((value, i) => Number(value) * 0.88 + offset[i]).join(" ");
-}
-
 function shuffledLook() {
   const random = (max: number) => Math.floor(Math.random() * max);
   const look = makeLook({});
   for (const slot of BEAN_SLOTS) {
     const oftenEmpty = ["face", "beard", "glasses", "right", "left", "hat"].includes(slot);
-    look[slot] = Math.random() < (oftenEmpty ? 0.54 : 0.14) ? 0 : 1 + random(BEAN_PARTS[slot].length - 1);
+    const choices = beanChoices(slot);
+    look[slot] = Math.random() < (oftenEmpty ? 0.54 : 0.14) ? 0 : choices[1 + random(choices.length - 1)].choice;
   }
   for (const slot of BEAN_DYE_SLOTS) look.dyes[slot] = random(BEAN_SWATCHES.length);
   look.dyes.beard = look.dyes.hair;
@@ -127,11 +106,10 @@ export interface AvatarStudioProps {
 
 /** Full-screen avatar editor. Changes save on their own. */
 export default function AvatarStudio({ avatar, onSave, onClose }: AvatarStudioProps) {
-  const [current, setCurrent] = React.useState(avatar);
+  const [current, setCurrent] = React.useState(() => ({ ...avatar, look: normalizeBeanLook(avatar.look) }));
   const [past, setPast] = React.useState<BeanAvatarData[]>([]);
   const [next, setNext] = React.useState<BeanAvatarData[]>([]);
   const [tab, setTab] = React.useState<Tab>("outfits");
-  const [page, setPage] = React.useState(0);
   const [zoom, setZoom] = React.useState(false);
   const [message, setMessage] = React.useState("");
 
@@ -188,7 +166,6 @@ export default function AvatarStudio({ avatar, onSave, onClose }: AvatarStudioPr
 
   function openTab(to: Tab) {
     setTab(to);
-    setPage(0);
     if (list.current) list.current.scrollTop = 0;
     const strip = nav.current;
     const button = strip?.querySelector<HTMLButtonElement>(`[data-key="${to}"]`);
@@ -212,22 +189,21 @@ export default function AvatarStudio({ avatar, onSave, onClose }: AvatarStudioPr
     }
   }
 
-  const slot: BeanSlot | null = tab === "outfits" || tab === "background" || tab === "classic" ? null : tab;
+  const slot: BeanSlot | null = tab === "outfits" || tab === "background" ? null : tab;
   const dye = slot && (BEAN_DYE_SLOTS as BeanSlot[]).includes(slot) ? (slot as BeanDye) : null;
 
-  const options: readonly (readonly [string, BeanLook])[] =
+  const options: readonly { title: string; look: BeanLook; choice: number }[] =
     tab === "outfits"
-      ? BEAN_OUTFITS
+      ? BEAN_OUTFITS.map(([title, look], choice) => ({ title, look, choice }))
       : tab === "background"
-        ? BEAN_BACKGROUNDS.map((name) => [name, look] as const)
-      : tab === "classic"
-        ? BEAN_CLASSICS.slice(page * CLASSICS_PER_PAGE, (page + 1) * CLASSICS_PER_PAGE).map(
-            (classic, i) => [`Look ${String(page * CLASSICS_PER_PAGE + i + 1).padStart(2, "0")}`, classic] as const,
-          )
-        : BEAN_PARTS[tab].map((name, i) => [name, { ...BARE_LOOK, [tab]: i, dyes: look.dyes }] as const);
+        ? BEAN_BACKGROUNDS.map((title, choice) => ({ title, look, choice }))
+        : beanChoices(tab).map(({ name, choice }) => ({
+            title: name, choice, look: { ...BARE_LOOK, [tab]: choice, dyes: look.dyes },
+          }));
 
   const outfitName = BEAN_OUTFITS.find(([, outfit]) => sameLook(outfit, look))?.[0] ?? "Custom look";
-  const closeUp = CROPS[tab] ?? "39 19 158 153";
+  const crop = slot ? beanCrop(slot, look[slot]) : undefined;
+  const closeUp = crop ?? "39 19 158 153";
 
   const tool = (icon: keyof typeof ICONS, label: string, onClick: () => void, disabled = false) => (
     <button type="button" title={label} aria-label={label} onClick={onClick} disabled={disabled}>
@@ -309,28 +285,9 @@ export default function AvatarStudio({ avatar, onSave, onClose }: AvatarStudioPr
               </div>
             )}
 
-            {tab === "classic" && (
-              <div className="oa-pages">
-                {Array.from({ length: Math.ceil(BEAN_CLASSICS.length / CLASSICS_PER_PAGE) }, (_, i) => (
-                  <button
-                    type="button"
-                    key={i}
-                    aria-label={`Page ${i + 1}`}
-                    aria-pressed={i === page}
-                    onClick={() => {
-                      setPage(i);
-                      if (list.current) list.current.scrollTop = 0;
-                    }}
-                  >
-                    {i + 1}
-                  </button>
-                ))}
-              </div>
-            )}
-
             <div className="oa-list" ref={list}>
-              {options.map(([title, option], i) => {
-                const selected = tab === "background" ? background === i : slot ? look[slot] === i : sameLook(look, option);
+              {options.map(({ title, look: option, choice }) => {
+                const selected = tab === "background" ? background === choice : slot ? look[slot] === choice : sameLook(look, option);
                 return (
                   <button
                     type="button"
@@ -341,12 +298,12 @@ export default function AvatarStudio({ avatar, onSave, onClose }: AvatarStudioPr
                     onClick={() =>
                       change(
                         tab === "background"
-                          ? { background: i }
-                          : { look: slot ? { ...look, [slot]: selected ? 0 : i } : option },
+                          ? { background: choice }
+                          : { look: slot ? { ...look, [slot]: selected ? 0 : choice } : option },
                       )
                     }
                   >
-                    <span className="oa-pic" aria-hidden="true"><Tile look={option} background={tab === "background" ? i : 0} view={CROPS[tab]} /></span>
+                    <span className="oa-pic" aria-hidden="true"><Tile look={option} background={tab === "background" ? choice : 0} view={slot ? beanCrop(slot, choice) : undefined} /></span>
                     <span>{title}</span>
                     {selected && <i><Icon name="check" /></i>}
                   </button>
@@ -366,7 +323,7 @@ const STYLES = `
 .oa *{box-sizing:border-box}.oa button,.oa select{font:inherit;cursor:pointer;color:inherit;touch-action:manipulation}
 .oa button{border:0;background:transparent;font-weight:600;font-size:14px;display:inline-flex;align-items:center;justify-content:center;padding:0;min-height:42px}
 .oa button:focus-visible,.oa label:focus-within{outline:2px solid #ffbd64;outline-offset:-3px}
-.oa header,.oa header strong,.oa-tools,.oa-swatches,.oa-pages{display:flex;align-items:center}
+.oa header,.oa header strong,.oa-tools,.oa-swatches{display:flex;align-items:center}
 .oa header{height:calc(78px + env(safe-area-inset-top));flex:none;padding:env(safe-area-inset-top) 22px 0;gap:12px;border-bottom:1px solid #ffffff17}
 .oa header strong{letter-spacing:-.9px;font-size:23px;gap:6px}
 .oa header span{border-left:1px solid #46625b;padding-left:16px;margin-left:8px;color:var(--muted)}
@@ -393,12 +350,11 @@ const STYLES = `
 .oa-nav button[aria-pressed=true]:after{content:"";height:3px;border-radius:4px;position:absolute;bottom:0;left:0;right:0;background:currentColor}
 .oa-all{position:relative;flex:none}
 .oa-all select{position:absolute;inset:0;width:100%;opacity:0}
-.oa-swatches,.oa-pages{flex:none;gap:4px;padding:8px 0}
-.oa-swatches button,.oa-pages button{width:40px;flex:none}
+.oa-swatches{flex:none;gap:4px;padding:8px 0}
+.oa-swatches button{width:40px;flex:none}
 .oa-swatches i{width:31px;height:31px;border:2px solid #101a19;border-radius:50%;outline:1px solid #ffffff25}
 .oa-swatches [aria-pressed=true] i{outline:2px solid var(--lime)}
 .oa-note{min-height:42px;display:flex;align-items:center;font-size:13px;color:var(--muted)}
-.oa-pages button[aria-pressed=true]{background:var(--lime);color:#15261e;border-radius:25px}
 .oa-list{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));grid-auto-rows:max-content;align-content:start;gap:12px;overflow:auto;scrollbar-width:thin;scrollbar-color:#6b8b78 transparent;min-height:0;padding:15px 0 max(20px,env(safe-area-inset-bottom))}
 .oa-list button{display:flex;flex-direction:column;background:#202e2c;border-radius:18px;position:relative;padding:4px 0 11px;gap:5px;box-shadow:inset 0 0 0 1px #ffffff06}
 .oa-list button[aria-pressed=true]{background:#2c4235;box-shadow:inset 0 0 0 2px var(--lime);color:var(--lime)}
@@ -414,7 +370,7 @@ const STYLES = `
 .oa-figure{height:100%;width:auto;max-width:80%}.oa-bar,.oa-bar:nth-of-type(3){top:50%;transform:translateY(-50%);flex-direction:column;left:10px}.oa-bar:nth-of-type(3){left:auto;right:10px}.oa-caption{display:none}
 .oa-catalog{padding:0 12px;flex:1}.oa-nav{gap:19px}.oa-nav button{min-height:50px;font-size:15px}
 .oa-list{gap:9px;padding-top:9px}.oa-list button{border-radius:14px;font-size:14px;padding-bottom:8px;gap:1px}
-.oa-swatches,.oa-pages{padding:3px 0}.oa-swatches button{width:39px}
+.oa-swatches{padding:3px 0}.oa-swatches button{width:39px}
 .oa-all{width:38px;height:38px}
 }
 @media(max-height:540px){.oa{height:auto;overflow:auto}.oa-layout{min-height:620px}.oa-stage{min-height:188px}.oa-list{max-height:440px}.oa-figure{min-width:190px}}
