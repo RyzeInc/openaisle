@@ -9,6 +9,7 @@
 import type { UserIdentity } from "convex/server";
 import type { MutationCtx, QueryCtx } from "../_generated/server";
 import type { Doc, Id } from "../_generated/dataModel";
+import { ADMIN_DISABLED } from "../../lib/adminSwitch";
 
 export type AnyCtx = QueryCtx | MutationCtx;
 
@@ -120,6 +121,8 @@ function envAdminClerkIds(): string[] {
 
 /** True when this user row, or its Clerk id, carries admin access. */
 export function isAdminUser(user: Doc<"users"> | null): boolean {
+  if (ADMIN_DISABLED) return false;
+
   // Gate disabled: report everyone as admin so the dashboard still renders.
   if (!ADMIN_GATE_ENABLED) return true;
 
@@ -135,9 +138,10 @@ export function isAdminUser(user: Doc<"users"> | null): boolean {
  * reveals which of the two happened. Call this first in the handler, before any
  * `ctx.db` access.
  *
- * Currently a no-op — see ADMIN_GATE_ENABLED above.
+ * Currently refuses everyone — see lib/adminSwitch.ts.
  */
 export async function requireAdmin(ctx: AnyCtx): Promise<Doc<"users"> | null> {
+  if (ADMIN_DISABLED) throw new Error("Not authorized");
   if (!ADMIN_GATE_ENABLED) return null;
 
   const identity = await ctx.auth.getUserIdentity();

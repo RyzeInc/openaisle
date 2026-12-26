@@ -18,6 +18,7 @@
 import { auth } from "@clerk/nextjs/server";
 import { NextResponse } from "next/server";
 import { ConvexHttpClient } from "convex/browser";
+import { ADMIN_DISABLED } from "./adminSwitch";
 
 /**
  * ⚠️ TEMPORARY — ADMIN GATE DISABLED
@@ -51,6 +52,13 @@ type AdminDenied = { ok: false; response: NextResponse };
  * the existence of the admin surface isn't confirmed to someone probing for it.
  */
 export async function requireAdminRequest(): Promise<AdminOk | AdminDenied> {
+  if (ADMIN_DISABLED) {
+    return {
+      ok: false,
+      response: NextResponse.json({ error: "Not found" }, { status: 404 }),
+    };
+  }
+
   const { userId, getToken, sessionClaims } = await auth();
 
   // Gate disabled: hand back a working client and skip the checks entirely.

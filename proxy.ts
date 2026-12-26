@@ -1,6 +1,7 @@
 import { clerkMiddleware } from "@clerk/nextjs/server";
 import { NextResponse } from "next/server";
 import type { NextRequest } from "next/server";
+import { ADMIN_DISABLED } from "./lib/adminSwitch";
 
 /**
  * ⚠️ TEMPORARY — ADMIN GATE DISABLED
@@ -15,6 +16,15 @@ const ADMIN_GATE_ENABLED = false;
 export default clerkMiddleware(async (auth, req: NextRequest) => {
   const url = req.nextUrl.clone();
   const host = req.headers.get("host") ?? "";
+
+  const isAdminSurface =
+    url.pathname === "/admin" ||
+    url.pathname.startsWith("/admin/") ||
+    url.pathname.startsWith("/api/admin");
+
+  if (ADMIN_DISABLED && isAdminSurface) {
+    return new NextResponse("Not found", { status: 404 });
+  }
 
   const isPwaHost = host === "scan.openaisle.app";
 
@@ -48,11 +58,6 @@ export default clerkMiddleware(async (auth, req: NextRequest) => {
    * ⚠️ TEMPORARY — disabled via ADMIN_GATE_ENABLED below. Re-enable together
    * with the matching constants in convex/lib/auth.ts and lib/adminAuth.ts.
    */
-  const isAdminSurface =
-    url.pathname === "/admin" ||
-    url.pathname.startsWith("/admin/") ||
-    url.pathname.startsWith("/api/admin");
-
   if (ADMIN_GATE_ENABLED && isAdminSurface) {
     await auth.protect();
   }

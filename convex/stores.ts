@@ -404,6 +404,7 @@ export const setStoreHidden = mutation({
     hidden: v.boolean(),
   },
   handler: async (ctx, { storeId, hidden }) => {
+    await requireAdmin(ctx);
     const store = await ctx.db.get(storeId);
     if (!store) throw new Error("Store not found");
     

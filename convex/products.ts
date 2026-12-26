@@ -1,7 +1,7 @@
 import { mutation, query } from "./_generated/server";
 import { v } from "convex/values";
 import type { Id } from "./_generated/dataModel";
-import { resolveOwnerForWrite } from "./lib/auth";
+import { requireAdmin, resolveOwnerForWrite } from "./lib/auth";
 
 // ============================================
 // OFF DATA TYPES (for upsertFromOFF)
@@ -259,6 +259,7 @@ export const moderateProduct = mutation({
     note: v.optional(v.string()),
   },
   handler: async (ctx, { productId, status, note }) => {
+    await requireAdmin(ctx);
     const identity = await ctx.auth.getUserIdentity();
     if (!identity) {
       throw new Error("Must be authenticated to moderate products");
@@ -299,6 +300,7 @@ export const moderateProduct = mutation({
 export const listPendingProducts = query({
   args: {},
   handler: async (ctx) => {
+    await requireAdmin(ctx);
     const pending = await ctx.db
       .query("products")
       .withIndex("by_moderation", (q) => q.eq("moderationStatus", "pending"))
@@ -698,6 +700,7 @@ export const getProductWithPrices = query({
 export const seedProducts = mutation({
   args: {},
   handler: async (ctx) => {
+    await requireAdmin(ctx);
     const now = Date.now();
 
     // Sample grocery products with realistic UPCs and data
@@ -872,6 +875,7 @@ export const seedProducts = mutation({
 export const clearSeedData = mutation({
   args: {},
   handler: async (ctx) => {
+    await requireAdmin(ctx);
     let productsDeleted = 0;
     let storeProductsDeleted = 0;
 
@@ -916,6 +920,7 @@ export const clearSeedData = mutation({
 export const clearAllProducts = mutation({
   args: { confirmDelete: v.literal("DELETE_ALL_PRODUCTS") },
   handler: async (ctx, { confirmDelete }) => {
+    await requireAdmin(ctx);
     if (confirmDelete !== "DELETE_ALL_PRODUCTS") {
       throw new Error("Must confirm deletion with 'DELETE_ALL_PRODUCTS'");
     }
@@ -968,6 +973,7 @@ export const migrateCategoryFormat = mutation({
     batchSize: v.optional(v.number()), // Limit how many to process (default: all)
   },
   handler: async (ctx, { dryRun = false, batchSize }) => {
+    await requireAdmin(ctx);
     const allProducts = await ctx.db.query("products").collect();
     
     let scanned = 0;
@@ -1041,6 +1047,7 @@ export const backfillCategoriesFromOFF = mutation({
     batchSize: v.optional(v.number()), // Default: 10
   },
   handler: async (ctx, { batchSize = 10 }) => {
+    await requireAdmin(ctx);
     // Find products from OFF that have no categories
     const products = await ctx.db
       .query("products")
