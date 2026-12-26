@@ -164,6 +164,14 @@ describe('things not sold by the ounce', () => {
     expect(formatUnitPrice(result.unitPriceCents!, result.unitBasis!)).toBe(shown)
   })
 
+  it('does not call a "Low Price" slogan a sale', () => {
+    const chips = { displayPrice: 3.29, displayBasis: 'each', promo: { type: 'sale', text: 'Low Price' } }
+    expect(label(chips)).toMatchObject({ promo: null, badges: ['Low Price'] })
+    expect(read({ ...chips, confidence: 0.9 }).promotionEffectiveCents).toBeUndefined()
+    expect(label({ ...chips, wasPrice: 3.99 }).promo).not.toBeNull()
+    expect(label({ ...chips, promo: { type: 'sale', text: 'Sale' } }).promo).not.toBeNull()
+  })
+
   it('keeps the unit the big price is for', () => {
     expect(read({ displayPrice: 3.5, displayBasis: 'per pint' }).priceBasis).toBe('pt')
     expect(read({ ...readings.chicken, displayBasis: 'each', savingsBasis: 'each' }).priceBasis).toBe('lb')

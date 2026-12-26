@@ -43,9 +43,16 @@ export function normalizeLabel(raw: Record<string, unknown>): ShelfLabelData {
         }
       : null;
 
+  // "Low Price" and "Everyday Low Price" are slogans, not sales, unless the tag
+  // also prints an old price or a saving.
+  const slogan =
+    promo?.text && /^(our |every ?day |always |new )*low(er)? prices?\W*$/i.test(promo.text) &&
+    ![promo.quantity, promo.totalPrice, promo.percentOff, coerceNumber(raw.wasPrice), coerceNumber(raw.savingsAmount)].some(Boolean)
+      ? promo.text
+      : null;
   // Only keep a promo object if it actually carries information
   const hasPromo =
-    promo && (promo.type || promo.text || promo.quantity || promo.totalPrice || promo.effectiveEach);
+    promo && !slogan && (promo.type || promo.text || promo.quantity || promo.totalPrice || promo.effectiveEach);
 
   const planoRaw = (raw.planogram ?? null) as Record<string, unknown> | null;
   const plano =
@@ -144,7 +151,7 @@ export function normalizeLabel(raw: Record<string, unknown>): ShelfLabelData {
 
     tagType: (raw.tagType as ShelfLabelData["tagType"]) ?? null,
     labelFormat: (raw.labelFormat as ShelfLabelData["labelFormat"]) ?? null,
-    badges: strArray(raw.badges),
+    badges: [...new Set([...strArray(raw.badges), ...(slogan ? [slogan] : [])])],
     quantityLimit: str(raw.quantityLimit),
     dietaryLabels: strArray(raw.dietaryLabels),
     otherText: strArray(raw.otherText),
