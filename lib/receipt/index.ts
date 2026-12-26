@@ -13,7 +13,7 @@
 export * from "./types";
 export { checkMatches, matchKey, uncheckedMatches, type MatchCheck } from "./matchReview";
 export { performReceiptOCR, terminateReceiptOCR } from "./receiptOCR";
-export { parseReceiptWithLLM, parseReceiptWithVision, parseReceiptFallback, resizeImageForVision } from "./receiptParser";
+export { parseReceiptWithLLM, parseReceiptWithVision, parseReceiptFallback, resizeImageForVision, countUnits } from "./receiptParser";
 export { postprocessReceiptOCR } from "./receiptPostprocess";
 export {
   searchProductsForItem,

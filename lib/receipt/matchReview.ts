@@ -29,7 +29,7 @@ export interface MatchCheck {
 
 /** Changes whenever the match or the price does. */
 export function matchKey(item: ReceiptItem): string {
-  return [item.matchedProduct?.upc, item.totalPrice, item.quantity].join("|");
+  return [item.matchedProduct?.upc, item.matchedProduct?.name, item.totalPrice, item.quantity].join("|");
 }
 
 /** Matches that would be saved but haven't had a second look yet. */

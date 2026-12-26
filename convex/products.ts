@@ -52,6 +52,7 @@ export const lookupByUpc = query({
     // Only return approved products or products from trusted sources
     const isTrusted =
       product.source === "openfoodfacts" ||
+      product.source === "upcitemdb" ||
       product.source === "seed" ||
       product.moderationStatus === "approved";
 
@@ -77,7 +78,15 @@ export const lookupByUpc = query({
     }
 
     if (!isTrusted) {
-      return { found: false, source: "none" as const };
+      // Saved with a price, named by a shopper. Better than nothing if no
+      // public database lists it.
+      const { name, brand, sizeText, imageUrl } = product;
+      return {
+        found: false,
+        source: "none" as const,
+        unverified:
+          name && product.moderationStatus !== "rejected" ? { _id: product._id, name, brand, sizeText, imageUrl } : undefined,
+      };
     }
 
     return {
@@ -141,6 +150,7 @@ export const upsertFromOFF = mutation({
     offCreatedT: v.optional(v.number()),
     offCompleteness: v.optional(v.number()),
     isUSProduct: v.boolean(),
+    source: v.optional(v.union(v.literal("openfoodfacts"), v.literal("upcitemdb"))),
   },
   handler: async (ctx, args) => {
     const now = Date.now();
@@ -152,6 +162,19 @@ export const upsertFromOFF = mutation({
       .unique();
 
     if (existing) {
+      // A shopper's own wording gives way to a public listing.
+      if (!existing.source && !existing.moderationStatus) {
+        await ctx.db.patch(existing._id, {
+          name: args.name,
+          brand: args.brand ?? existing.brand,
+          sizeText: args.sizeText ?? existing.sizeText,
+          productType: args.productType,
+          imageUrl: args.imageUrl ?? existing.imageUrl,
+          source: args.source ?? "openfoodfacts",
+          updatedAt: now,
+        });
+        return { productId: existing._id, action: "updated" as const };
+      }
       // Product already in DB - don't overwrite (our data is source of truth)
       return { productId: existing._id, action: "exists" as const };
     }
@@ -181,7 +204,7 @@ export const upsertFromOFF = mutation({
       offCreatedT: args.offCreatedT,
       offCompleteness: args.offCompleteness,
       isUSProduct: args.isUSProduct,
-      source: "openfoodfacts",
+      source: args.source ?? "openfoodfacts",
       createdAt: now,
       updatedAt: now,
     });

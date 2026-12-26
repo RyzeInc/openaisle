@@ -141,6 +141,15 @@ export function parseReceiptDate(date?: string | null, time?: string | null): Da
   return parsed.getMonth() === month - 1 && parsed.getDate() === day ? parsed : null;
 }
 
+/** How many things were bought, the way a receipt's own tally counts them. */
+export function countUnits(items: Pick<ReceiptItem, "unit" | "quantity">[]): number {
+  return items.reduce(
+    // Something weighed counts as one item, however heavy it is.
+    (sum, i) => sum + (!i.unit && Number.isFinite(i.quantity) && i.quantity > 0 ? Math.round(i.quantity) : 1),
+    0,
+  );
+}
+
 const WEIGHT_UNITS = { lb: "lb", lbs: "lb", kg: "kg", oz: "oz" } as const;
 
 /** One line from the reader, as the app keeps it. */
@@ -154,7 +163,12 @@ export function toReceiptItem(
   if (item.isPromotion) flags.mayBePromotion = true;
 
   const unit = WEIGHT_UNITS[item.unit?.toLowerCase().replace(/\.$/, "") as keyof typeof WEIGHT_UNITS] ?? null;
-  const discounted = typeof item.regularPrice === "number" && item.regularPrice > item.totalPrice;
+  let regularPrice = item.regularPrice ?? null;
+  // Below what was paid for all of them, it can only be the price of one.
+  if (regularPrice !== null && regularPrice < item.totalPrice && regularPrice * item.quantity > item.totalPrice + 0.005) {
+    regularPrice = Math.round(regularPrice * item.quantity * 100) / 100;
+  }
+  const discounted = regularPrice !== null && regularPrice > item.totalPrice;
 
   return {
     id: generateId(),
@@ -171,7 +185,7 @@ export function toReceiptItem(
     taxCode: item.taxCode?.trim() || null,
     unitPrice: item.unitPrice ?? null,
     totalPrice: item.totalPrice,
-    regularPrice: discounted ? item.regularPrice : null,
+    regularPrice: discounted ? regularPrice : null,
     discountLabel: discounted ? item.discountLabel?.trim() || null : null,
     searchQuery: item.searchQuery || undefined,
     matchedProduct: item.barcode ? { upc: item.barcode, name: item.productName } : null,
@@ -361,11 +375,7 @@ export async function parseReceiptWithVision(
   // tells us how many items it has, so a mismatch is objective evidence the
   // parse is incomplete rather than something we have to guess at.
   if (metadata.itemCountPrinted != null) {
-    const parsedUnits = items.reduce(
-      // Something weighed counts as one item, however heavy it is.
-      (sum, i) => sum + (!i.unit && Number.isFinite(i.quantity) && i.quantity > 0 ? Math.round(i.quantity) : 1),
-      0,
-    );
+    const parsedUnits = countUnits(items);
     if (parsedUnits !== metadata.itemCountPrinted) {
       warnings.push(
         `Item count mismatch: receipt says ${metadata.itemCountPrinted}, parsed ${parsedUnits}. Some lines may be missing or misread.`,

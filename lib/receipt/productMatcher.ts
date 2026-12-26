@@ -5,7 +5,8 @@
  *
  * Resolution ladder — cheapest and most accurate first:
  *
- *   1. UPC printed on the receipt line          → exact, free
+ *   1. UPC printed on the receipt line          → exact, free. If no database
+ *      lists it, the name is only a guess and the shopper is asked to check it
  *   2. Learned shorthand memory (our own DB)    → instant, free, improves with use
  *   3. Open Food Facts search                   → network, generic
  *   4. Unmatched → user picks, and we LEARN it  → feeds step 2 forever
@@ -18,7 +19,7 @@
  * PEPR" and "GREEN BELL PEPPER" collapse to the same key.
  */
 
-import { validateBarcode } from "@/lib/barcodeUtils";
+import { normalizeBarcode, validateBarcode } from "@/lib/barcodeUtils";
 import type {
   ReceiptItem,
   MatchedProduct,
@@ -41,7 +42,6 @@ import {
 const SEARCH_URL = "https://search.openfoodfacts.org/search";
 const BACKUP_SEARCH_URL = "https://world.openfoodfacts.org/cgi/search.pl";
 const BACKUP_SEARCH_GAP_MS = 7000;
-const OFF_PRODUCT_URL = "https://world.openfoodfacts.org/api/v2/product";
 const PRODUCT_FIELDS =
   "code,product_name,product_name_en,brands,quantity,image_url,image_small_url,image_front_small_url,categories_tags,countries_tags";
 const REQUEST_TIMEOUT_MS = 8000;
@@ -140,14 +140,38 @@ async function searchBackup(query: string): Promise<OFFProduct[] | null> {
   }
 }
 
-/** A single product by barcode, or null if it isn't listed or can't be fetched. */
-async function getProductByUPC(upc: string): Promise<OFFProduct | null> {
+/** Asks our own database, then every public one. Null when nobody lists it. */
+async function findByBarcode(upc: string): Promise<MatchedProduct | null> {
+  let response: Response;
   try {
-    const data = await getJson(`${OFF_PRODUCT_URL}/${upc}.json?fields=${PRODUCT_FIELDS}`);
-    return data.status === 0 ? null : data.product ?? null;
-  } catch {
-    return null;
+    // Longer than the search: several databases may be asked in turn.
+    response = await fetch(`/api/products/${upc}`, { signal: AbortSignal.timeout(15_000) });
+  } catch (err) {
+    throw new ProductSearchError(String(err));
   }
+  if (response.status === 404) return null;
+  if (!response.ok) throw new ProductSearchError(`Barcode lookup answered ${response.status}`);
+  const { found, product, named } = await response.json();
+  return found ? { ...product, nameFrom: named === "shopper" ? "shopper" : undefined } : null;
+}
+
+type BarcodeAnswer = { product: MatchedProduct | null; failed?: boolean };
+type AskBarcode = (upc: string) => Promise<BarcodeAnswer>;
+
+/** Asks once per barcode, however many lines share it. The last database is limited. */
+function barcodeAsker(): AskBarcode {
+  const asked = new Map<string, Promise<BarcodeAnswer>>();
+  return (upc) => {
+    const key = normalizeBarcode(upc);
+    const before = asked.get(key);
+    if (before) return before;
+    const answer = findByBarcode(upc).then(
+      (product) => ({ product }),
+      () => ({ product: null, failed: true }),
+    );
+    asked.set(key, answer);
+    return answer;
+  };
 }
 
 /** Search results list brands as tags: "xx:trader-joe-s" is "Trader Joe's". */
@@ -282,12 +306,18 @@ export async function searchProductsForItem(
 ): Promise<ProductSearchResult[]> {
   const digits = query.replace(/[\s-]/g, "");
   if (/^\d{8,14}$/.test(digits)) {
-    const product = await getProductByUPC(digits);
-    return product ? [{ ...toMatchedProduct(product), matchScore: 1, matchReason: "Same barcode" }] : [];
+    const product = await findByBarcode(digits);
+    return product ? [{ ...product, matchScore: 1, matchReason: "Same barcode" }] : [];
   }
   // What was typed counts for more than the brand on the receipt.
   const typedBrand = brand && brandAgrees(brand, { name: query }) ? brand : null;
   return findProducts({ productName: query, brand: typedBrand }, storeName);
+}
+
+/** A product barcode printed on the line. Some chains leave off its check digit. */
+function printedBarcode(item: ReceiptItem): string | undefined {
+  // Before matching, a linked product can only have come from the reader.
+  return item.matchedProduct?.upc ?? item.rawText.match(/\d{12,13}/)?.[0];
 }
 
 /**
@@ -297,14 +327,18 @@ export async function searchProductsForItem(
 async function checkMemory(
   item: ReceiptItem,
   hit: MemoryHit,
-  storeName?: string | null,
+  storeName: string | null | undefined,
+  ask: AskBarcode,
 ): Promise<Pick<ReceiptItem, "matchedProduct" | "matchConfidence" | "matchMethod"> | null> {
-  const listed = await getProductByUPC(hit.upc);
-  const product = listed && toMatchedProduct(listed);
+  // The barcode on the line outranks what a similar line was last time.
+  const printed = printedBarcode(item);
+  if (printed && normalizeBarcode(printed) !== normalizeBarcode(hit.upc)) return null;
+  const { product } = await ask(hit.upc);
   const matchedProduct: MatchedProduct = {
     ...product,
     upc: hit.upc,
     name: hit.displayName || product?.name || item.productName,
+    nameFrom: undefined, // Someone confirmed it on an earlier receipt.
   };
   if (isOtherStoresBrand(matchedProduct, storeName)) return null;
   const otherBrand = !!item.brand && !!product?.brand && !brandAgrees(item.brand, matchedProduct);
@@ -324,35 +358,39 @@ async function checkMemory(
 export async function matchReceiptItem(
   item: ReceiptItem,
   memory?: ShorthandMemoryProvider,
-  storeName?: string | null
+  storeName?: string | null,
+  ask: AskBarcode = barcodeAsker(),
 ): Promise<{
   matchedProduct: MatchedProduct | null;
   matchConfidence: ConfidenceLevel;
   matchMethod: MatchMethod;
   alternativeMatches: ProductSearchResult[];
+  searchFailed?: boolean;
 }> {
   // ---- 1. UPC printed directly on the receipt line ----
   // It names the exact product, so it beats any search by name. Some chains
   // print the number without its check digit; those only count if they turn
   // out to be a known product.
-  const printedUpc = item.matchedProduct?.upc ?? item.rawText.match(/\d{12,13}/)?.[0];
+  const printedUpc = printedBarcode(item);
   if (printedUpc) {
-    const product = await getProductByUPC(printedUpc);
+    const { product, failed } = await ask(printedUpc);
     if (product) {
       return {
-        matchedProduct: toMatchedProduct(product),
-        matchConfidence: "high",
+        matchedProduct: product,
+        matchConfidence: product.nameFrom ? "medium" : "high",
         matchMethod: "upc_receipt",
         alternativeMatches: [],
       };
     }
     const { isValid, checkDigitValid, normalized } = validateBarcode(printedUpc);
     if (isValid && checkDigitValid && !isStoreMadeCode(normalized)) {
+      // The barcode is certain. What it's called is only the reader's guess.
       return {
-        matchedProduct: { upc: normalized, name: item.productName },
-        matchConfidence: "high",
+        matchedProduct: { upc: normalized, name: item.productName, brand: item.brand ?? undefined, nameFrom: "reader" },
+        matchConfidence: "medium",
         matchMethod: "upc_receipt",
         alternativeMatches: [],
+        searchFailed: failed,
       };
     }
   }
@@ -365,7 +403,7 @@ export async function matchReceiptItem(
         const hits = await memory.lookupBatch([normalized.normalized]);
         const hit = hits[normalized.normalized];
         if (hit && hit.confidenceLevel !== "low") {
-          const remembered = await checkMemory(item, hit, storeName);
+          const remembered = await checkMemory(item, hit, storeName, ask);
           if (remembered) return { ...remembered, alternativeMatches: [] };
         }
       } catch (err) {
@@ -439,6 +477,7 @@ export async function matchAllReceiptItems(
     }
   }
 
+  const ask = barcodeAsker();
   const matchOne = async (item: ReceiptItem): Promise<ReceiptItem> => {
     if (!isProductLine(item)) return item;
 
@@ -446,7 +485,7 @@ export async function matchAllReceiptItems(
     const normKey = normalizedByItemId.get(item.id);
     const hit = normKey ? memoryHits[normKey] : undefined;
     if (hit && hit.confidenceLevel !== "low") {
-      const remembered = await checkMemory(item, hit, storeName);
+      const remembered = await checkMemory(item, hit, storeName, ask);
       if (remembered) {
         return {
           ...item,
@@ -458,7 +497,7 @@ export async function matchAllReceiptItems(
 
     // ---- Slow path: network search ----
     try {
-      const { alternativeMatches, ...match } = await matchReceiptItem(item, undefined, storeName);
+      const { alternativeMatches, ...match } = await matchReceiptItem(item, undefined, storeName, ask);
       return {
         ...item,
         ...match,

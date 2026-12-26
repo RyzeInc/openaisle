@@ -15,6 +15,7 @@ import {
   CheckCircle2,
   Loader2,
   ScanBarcode,
+  Pencil,
 } from "lucide-react";
 import type { ReceiptItem, ReceiptMetadata } from "@/lib/receipt/types";
 import { ReceiptPriceDetail } from "./ReceiptPriceDetail";
@@ -166,6 +167,7 @@ export function ReceiptItemsGrid({
           const isReviewed = reviewedItems.has(item.id);
           const isSelected = index === currentReviewIndex;
           // Only something that will really be saved gets a green check.
+          const isGuess = item.matchedProduct?.nameFrom === "reader";
           const isDone = isReviewed && !item.skipped && !!item.matchedProduct;
           const brand = item.matchedProduct?.brand || item.brand;
           const detail = [brand, item.matchedProduct?.sizeText].filter(Boolean).join(" · ");
@@ -210,7 +212,7 @@ export function ReceiptItemsGrid({
               {/* Item info */}
               <div className="flex-1 min-w-0">
                 <p className={cn(
-                  "font-medium truncate",
+                  "font-medium line-clamp-2 leading-snug",
                   isDone ? "text-emerald-700" : "text-black"
                 )}>
                   {item.matchedProduct?.name || item.productName}
@@ -223,7 +225,7 @@ export function ReceiptItemsGrid({
                   {item.skipped ? (
                     <span className="text-xs text-black/50">Skipped</span>
                   ) : (
-                    item.matchedProduct && !(item.checkNote && !isReviewed) && (
+                    item.matchedProduct && !isGuess && !(item.checkNote && !isReviewed) && (
                       <ConfidencePill confidence={item.matchConfidence} className="scale-90" />
                     )
                   )}
@@ -237,6 +239,9 @@ export function ReceiptItemsGrid({
                     {item.searchFailed ? "Couldn't search. Tap to try again" : "Tap to scan or search"}
                   </p>
                 )}
+                {isGuess && !isReviewed && !item.checkNote && (
+                  <p className="mt-0.5 text-xs font-medium text-amber-700">This name is a guess. Tap to check it</p>
+                )}
                 {item.checkNote && !isReviewed && (
                   <p className="mt-1 text-xs font-medium text-amber-700">{item.checkNote}</p>
                 )}
@@ -246,7 +251,18 @@ export function ReceiptItemsGrid({
               <div className="flex items-center gap-1 shrink-0">
                 {!isReviewed && (
                   <>
-                    {item.matchedProduct ? (
+                    {isGuess ? (
+                      <button
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          onSelectItem(index);
+                        }}
+                        aria-label={`Check the name of ${item.productName}`}
+                        className="p-2 rounded-full bg-amber-100 text-amber-700 hover:bg-amber-200 transition-colors"
+                      >
+                        <Pencil className="size-4" />
+                      </button>
+                    ) : item.matchedProduct ? (
                       <button
                         onClick={(e) => {
                           e.stopPropagation();

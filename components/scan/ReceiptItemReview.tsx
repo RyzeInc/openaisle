@@ -66,6 +66,36 @@ export function ReceiptItemReview({
   const [editedPrice, setEditedPrice] = React.useState(item.totalPrice.toFixed(2));
   const [editedQuantity, setEditedQuantity] = React.useState(item.quantity.toString());
 
+  // A guessed name has to be looked at, so it opens ready to fix.
+  const product = item.matchedProduct;
+  const isGuess = product?.nameFrom === "reader";
+  const [isNaming, setIsNaming] = React.useState(isGuess);
+  const [name, setName] = React.useState(product?.name ?? "");
+  const [brand, setBrand] = React.useState(product?.brand ?? item.brand ?? "");
+  const [size, setSize] = React.useState(product?.sizeText ?? item.sizeText ?? "");
+
+  const saveName = () => {
+    if (!product || !name.trim()) return;
+    const changed = name.trim() !== product.name || brand.trim() !== (product.brand ?? "");
+    onEdit({
+      matchedProduct: {
+        ...product,
+        name: name.trim(),
+        brand: brand.trim() || undefined,
+        sizeText: size.trim() || undefined,
+        nameFrom: undefined,
+      },
+      matchConfidence: "high",
+      checkNote: undefined,
+      nameCorrected: item.nameCorrected || changed,
+      ...(changed && {
+        userCorrected: true,
+        correctedData: { productName: name.trim() },
+      }),
+    });
+    setIsNaming(false);
+  };
+
   // Until they search, show what the matcher already found.
   const results = (searchResults.length > 0 ? searchResults : item.suggestions ?? []).slice(0, 8);
   
@@ -156,20 +186,36 @@ export function ReceiptItemReview({
             )}
             
             <div className="flex-1 min-w-0">
-              <h4 className="font-semibold text-black">
-                {item.matchedProduct?.name || item.productName}
-              </h4>
+              {isNaming ? (
+                <p className="text-sm text-black/70">
+                  {isGuess && item.searchFailed
+                    ? "The product database is busy, so this name is our guess from the receipt. Look it up again, or check it against the package."
+                    : isGuess
+                    ? "No product database lists this barcode, so this name is our guess from the receipt. Check it against the package."
+                    : "Type it the way the package does."}
+                </p>
+              ) : (
+                <>
+                  <h4 className="font-semibold text-black">{product?.name || item.productName}</h4>
+                  <p className="mt-1 text-sm text-black/50">
+                    {[product?.brand || item.brand, product?.sizeText].filter(Boolean).join(" · ")}
+                  </p>
+                </>
+              )}
               
-              <p className="mt-1 text-sm text-black/50">
-                {[item.matchedProduct?.brand || item.brand, item.matchedProduct?.sizeText].filter(Boolean).join(" · ")}
-              </p>
-              
-              {item.matchedProduct ? (
-                <div className="flex items-center gap-2 mt-2">
+              {isNaming ? null : product ? (
+                <div className="flex flex-wrap items-center gap-2 mt-2">
                   {!item.checkNote && <ConfidencePill confidence={item.matchConfidence} />}
                   <span className="text-xs text-black/40">
-                    {item.scannedBarcode ? "from its barcode" : `via ${item.matchMethod.replace("_", " ")}`}
+                    {item.scannedBarcode || item.matchMethod === "upc_receipt" ? "from its barcode" : `via ${item.matchMethod.replace("_", " ")}`}
                   </span>
+                  <button
+                    onClick={() => setIsNaming(true)}
+                    className="-my-3 ml-auto flex h-11 items-center gap-1 text-sm font-medium text-[#5a37e0]"
+                  >
+                    <Edit3 className="size-3.5" />
+                    Fix name
+                  </button>
                 </div>
               ) : (
                 <p className="mt-2 text-sm font-medium text-amber-700">
@@ -181,11 +227,57 @@ export function ReceiptItemReview({
             </div>
           </div>
           
+          {isNaming && (
+            <form
+              className="mt-3 space-y-2"
+              onSubmit={(e) => {
+                e.preventDefault();
+                saveName();
+              }}
+            >
+              {([
+                ["Name", name, setName],
+                ["Brand", brand, setBrand],
+                ["Size", size, setSize],
+              ] as const).map(([label, value, set]) => (
+                <label key={label} className="flex items-center gap-3 text-sm text-black/60">
+                  <span className="w-12 shrink-0">{label}</span>
+                  <input
+                    type="text"
+                    value={value}
+                    onChange={(e) => set(e.target.value)}
+                    className="min-w-0 flex-1 rounded-xl border border-black/10 bg-black/5 px-3 py-2.5 text-base text-black"
+                  />
+                </label>
+              ))}
+              {!isGuess && (
+                <Button type="submit" className="w-full" disabled={!name.trim()}>
+                  Save name
+                </Button>
+              )}
+            </form>
+          )}
+
           {item.checkNote && (
             <p className="mt-3 flex items-start gap-2 rounded-xl bg-amber-50 p-3 text-sm text-amber-800">
               <AlertCircle className="mt-0.5 size-4 shrink-0 text-amber-600" />
               {item.checkNote}
             </p>
+          )}
+
+          {isGuess && item.searchFailed && (
+            <button
+              onClick={() => {
+                setShowSearch(true);
+                setSearchQuery(product.upc);
+                onSearchProduct(product.upc);
+              }}
+              disabled={isSearching}
+              className="mt-3 flex h-12 w-full items-center justify-center gap-2 rounded-xl bg-[#6c47ff]/10 text-sm font-semibold text-[#5a37e0]"
+            >
+              {isSearching ? <Loader2 className="size-4 animate-spin" /> : <Search className="size-4" />}
+              Look it up again
+            </button>
           )}
 
           {/* The barcode on the package settles it; a search is a good guess. */}
@@ -339,12 +431,14 @@ export function ReceiptItemReview({
         </div>
         
         {/* Flags/Warnings */}
-        {item.matchedProduct && item.matchConfidence !== "high" && !item.checkNote && (
+        {product && !isGuess && item.matchConfidence !== "high" && !item.checkNote && (
           <div className="p-3 rounded-xl bg-amber-50 border border-amber-200/50 flex items-start gap-2">
             <AlertCircle className="size-4 text-amber-600 shrink-0 mt-0.5" />
             <div className="text-sm text-amber-800">
               <p>
-                {item.brand
+                {product.nameFrom === "shopper"
+                  ? "Another shopper named this one. Check that it matches your package."
+                  : item.brand
                   ? "Close, but not certain. Scan its barcode to be sure."
                   : "The receipt doesn't show a brand. Check that it's the same product, or scan its barcode."}
               </p>
@@ -362,12 +456,15 @@ export function ReceiptItemReview({
             Skip
           </button>
           <button
-            onClick={onConfirm}
-            disabled={!item.matchedProduct}
+            onClick={() => {
+              if (isNaming) saveName();
+              onConfirm();
+            }}
+            disabled={!product || (isNaming && !name.trim())}
             className="disabled:bg-black/10 disabled:text-black/40 flex-1 flex items-center justify-center gap-2 rounded-2xl px-4 py-3.5 bg-[#6c47ff] text-white font-medium active:scale-[0.98] transition-transform"
           >
             <Check className="size-4" />
-            {item.matchedProduct ? "Confirm" : "Scan or search first"}
+            {!product ? "Scan or search first" : isNaming ? "Name is right" : "Confirm"}
           </button>
         </div>
       </div>

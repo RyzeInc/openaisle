@@ -14,6 +14,7 @@ export const promotionFields = v.object({
   condition: v.optional(v.string()),
   memberOnly: v.optional(v.boolean()),
   unitPriceCents: v.optional(v.number()),
+  wasCents: v.optional(v.number()),
   startsOn: v.optional(v.string()),
   endsOn: v.optional(v.string()),
 });

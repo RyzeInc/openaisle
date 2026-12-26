@@ -1,5 +1,9 @@
 /** Runs the real save functions against a small in-memory database. */
+import { upsertFromOFF } from '@/convex/products'
 import { confirmReceiptScan, confirmShelfScan } from '@/convex/scans'
+import { promotionFields } from '@/convex/lib/priceFields'
+import { labelPromotion } from '@/lib/deal'
+import { normalizeLabel } from '@/lib/scanner/normalizeLabel'
 
 jest.mock('@/convex/lib/auth', () => ({ resolveOwnerForWrite: async () => ({ ownerKey: 'anon_test' }) }))
 jest.mock('@/convex/lib/contributions', () => ({ recordContribution: async () => 0 }))
@@ -94,4 +98,24 @@ it('saves every receipt line but nothing about the shopper', async () => {
   await run(confirmReceiptScan, ctx, receipt({}, { receiptMeta: { lines, loyaltyId: '555', cashierName: 'Sam', storePhone: '555-0100' } }))
   expect(tables.receipts[0]).toMatchObject({ lines, storePhone: '555-0100' })
   expect(JSON.stringify(tables.receipts[0])).not.toMatch(/Sam|"555"/)
+})
+
+it('accepts every part of a deal the app can send', () => {
+  const drop = labelPromotion(normalizeLabel({ displayPrice: 1.69, wasPrice: 2.69, tagType: 'price_drop' }))!
+  expect(drop.wasCents).toBe(269)
+  const accepted = Object.keys((promotionFields as unknown as { fields: object }).fields)
+  expect(accepted).toEqual(expect.arrayContaining(Object.keys(drop)))
+})
+
+it('lets a shopper fix an unlisted name, but not a listed one', async () => {
+  const { ctx, tables } = fakeDb()
+  await run(confirmReceiptScan, ctx, receipt({ productName: 'Savory Turkey Dog Food', productBrand: "Stella & Chewy's" }))
+  const fix = { productName: 'Savory Turkey Cat Food', productBrand: "Hill's Science Diet", nameCorrected: true }
+  await run(confirmReceiptScan, ctx, receipt(fix, { batchId: 'b2' }))
+  expect(tables.products[0]).toMatchObject({ name: 'Savory Turkey Cat Food', brand: "Hill's Science Diet" })
+  expect(tables.storeProducts[0]).toMatchObject({ name: 'Savory Turkey Cat Food', brand: "Hill's Science Diet" })
+  await run(upsertFromOFF, ctx, { upc: '1', name: 'Wet Cat Food, Savory Turkey', productType: 'petfood', source: 'upcitemdb' })
+  expect(tables.products[0]).toMatchObject({ name: 'Wet Cat Food, Savory Turkey', source: 'upcitemdb' })
+  await run(confirmReceiptScan, ctx, receipt({ ...fix, productName: 'Nonsense' }, { batchId: 'b3' }))
+  expect(tables.products[0].name).toBe('Wet Cat Food, Savory Turkey')
 })

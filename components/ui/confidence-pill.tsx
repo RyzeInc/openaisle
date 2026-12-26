@@ -110,8 +110,12 @@ export function ConfidencePill({
       {...props}
     >
       <span>{confidenceLabel}</span>
-      <span className="opacity-75">•</span>
-      <span>{timeLabel}</span>
+      {!!observedAt && (
+        <>
+          <span className="opacity-75">•</span>
+          <span>{timeLabel}</span>
+        </>
+      )}
     </span>
   );
 }

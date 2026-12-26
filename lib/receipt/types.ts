@@ -71,6 +71,8 @@ export interface ReceiptItem {
   skipped?: boolean;  // User skipped this item during review
   /** The shopper scanned the package, so the product is certain. */
   scannedBarcode?: boolean;
+  /** The shopper typed the product's name themselves. */
+  nameCorrected?: boolean;
   /** The product we had linked before the shopper chose another. */
   replacedUpc?: string;
   /** The match that got a second look. See matchReview.ts. */
@@ -87,6 +89,8 @@ export interface MatchedProduct {
   sizeText?: string;
   imageUrl?: string;
   categories?: string[];
+  /** Set when no database lists the barcode: the name is the reader's guess, or another shopper's. */
+  nameFrom?: "reader" | "shopper";
 }
 
 export type ConfidenceLevel = "high" | "medium" | "low";
@@ -264,6 +268,7 @@ export interface ProductSearchResult {
   sizeText?: string;
   imageUrl?: string;
   categories?: string[];
+  nameFrom?: MatchedProduct["nameFrom"];
   matchScore: number;
   matchReason: string;
 }

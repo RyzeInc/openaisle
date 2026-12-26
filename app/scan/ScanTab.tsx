@@ -59,6 +59,7 @@ import {
   extractTrainingData,
   createConvexMemoryProvider,
   learnFromConfirmation,
+  countUnits,
   normalizeShorthand,
   toChainKey,
   isScaleLabel,
@@ -179,7 +180,8 @@ type ScanEvent =
   | { type: "RECEIPT_PARSED"; receipt: ParsedReceipt }
   | { type: "RECEIPT_ITEM_SELECT"; index: number }
   | { type: "RECEIPT_ITEM_REVIEWED"; itemId: string }
-  | { type: "RECEIPT_ITEM_UPDATE"; itemId: string; updates: Partial<ReceiptItem> }
+  /** `sameProduct` changes repeats of the line too: the same item rung up twice. */
+  | { type: "RECEIPT_ITEM_UPDATE"; itemId: string; updates: Partial<ReceiptItem>; sameProduct?: boolean }
   | { type: "RECEIPT_ITEM_SCAN" }
   | { type: "RECEIPT_ITEM_SCAN_CANCEL" }
   | { type: "RECEIPT_CHECK_START" }
@@ -322,12 +324,25 @@ function scanReducer(state: ScanState, event: ScanEvent): ScanState {
 
     case "RECEIPT_ITEM_UPDATE":
       if (!state.parsedReceipt) return state;
+      const target = state.parsedReceipt.items.find((item) => item.id === event.itemId);
       return {
         ...state,
         parsedReceipt: {
           ...state.parsedReceipt,
           items: state.parsedReceipt.items.map((item) =>
-            item.id === event.itemId ? { ...item, ...event.updates } : item,
+            item.id === event.itemId ||
+            (event.sameProduct &&
+              !item.skipped &&
+              item.rawText === target?.rawText &&
+              item.matchedProduct?.upc === target?.matchedProduct?.upc)
+              ? {
+                  ...item,
+                  ...event.updates,
+                  correctedData: event.updates.correctedData
+                    ? { ...item.correctedData, ...event.updates.correctedData }
+                    : item.correctedData,
+                }
+              : item,
           ),
         },
       };
@@ -1303,12 +1318,13 @@ export default function ScanTab() {
       const barcode = /^\d{8,14}$/.test(digits) ? validateBarcode(digits) : null;
       if (results.length === 0 && receiptItem && barcode?.isValid && barcode.checkDigitValid) {
         // A real barcode nobody has listed yet. It's still enough to save under.
-        setReceiptSearchMessage("Nobody has listed this barcode yet. You can still use it:");
+        setReceiptSearchMessage("No product database lists this barcode yet. Pick it, then check the name:");
         setReceiptSearchResults([
           {
             upc: digits,
             name: receiptItem.productName,
             brand: receiptItem.brand ?? undefined,
+            nameFrom: "reader",
             matchScore: 1,
             matchReason: "Typed barcode",
           },
@@ -1342,9 +1358,12 @@ export default function ScanTab() {
     dispatch({
       type: "RECEIPT_ITEM_UPDATE",
       itemId: receiptItem.id,
+      sameProduct: true,
       updates: {
         matchedProduct: product,
-        matchConfidence: "high",
+        nameCorrected: false,
+        searchFailed: false,
+        matchConfidence: product.nameFrom ? "medium" : "high",
         matchMethod: "user_selected",
         scannedBarcode,
         replacedUpc: receiptItem.replacedUpc ?? (before !== product.upc ? before : undefined),
@@ -1352,13 +1371,14 @@ export default function ScanTab() {
         skipped: false,
         userCorrected: true,
         correctedData: {
-          ...receiptItem.correctedData,
           selectedProductUpc: product.upc,
           productName: product.name,
         },
       },
     });
-    dispatch({ type: "RECEIPT_ITEM_REVIEWED", itemId: receiptItem.id });
+    // A guessed name still has to be checked, so stay on this item.
+    if (product.nameFrom === "reader") dispatch({ type: "RECEIPT_ITEM_SCAN_CANCEL" });
+    else dispatch({ type: "RECEIPT_ITEM_REVIEWED", itemId: receiptItem.id });
   }, [receiptItem]);
 
   const [isLinkingBarcode, setIsLinkingBarcode] = useState(false);
@@ -1375,24 +1395,29 @@ export default function ScanTab() {
       if (isLinkingBarcode || !receiptItem) return;
       const scan = receiptScanRef.current;
       setIsLinkingBarcode(true);
-      const { product } = await lookupProduct(barcode);
+      const { product, error } = await lookupProduct(barcode);
       if (scan !== receiptScanRef.current) return;
-      // Even when nobody has listed it yet, the barcode says which product it is.
-      const name = product?.name ?? receiptItem.productName;
+      const upc = normalizeBarcode(barcode);
+      if (product) {
+        const { name, brand, imageUrl, sizeText } = product;
+        linkReceiptItem({ upc, name, brand, imageUrl, sizeText }, true);
+        addToast({ type: "success", title: "Matched by barcode", message: name });
+        return;
+      }
+      // Nobody lists it, but the barcode still says which product it is. Keep
+      // the name if the shopper has already settled it.
+      const known = receiptItem.matchedProduct;
+      const settled = known && !known.nameFrom && normalizeBarcode(known.upc) === upc;
       linkReceiptItem(
-        {
-          upc: normalizeBarcode(barcode),
-          name,
-          brand: product?.brand ?? (product ? undefined : receiptItem.brand ?? undefined),
-          imageUrl: product?.imageUrl,
-          sizeText: product?.sizeText,
-        },
+        settled ? known : { upc, name: receiptItem.productName, brand: receiptItem.brand ?? undefined, nameFrom: "reader" },
         true,
       );
       addToast({
-        type: "success",
-        title: "Matched by barcode",
-        message: product ? name : `${name}. Nobody has listed this barcode yet, so check the name.`,
+        type: "info",
+        title: error ? "Couldn't look up the name" : "Barcode not listed yet",
+        message: error
+          ? "A product database didn't answer. Type the name from the package."
+          : "We checked every product database. Type the name from the package.",
       });
     };
   }, [isLinkingBarcode, receiptItem, lookupProduct, linkReceiptItem, addToast]);
@@ -1931,6 +1956,9 @@ export default function ScanTab() {
         items: saveable.map(({ item: i, price }) => ({
           upc: normalizeBarcode(i.matchedProduct!.upc),
           productName: i.matchedProduct?.name || i.productName,
+          productBrand: i.matchedProduct?.brand,
+          productSizeText: i.matchedProduct?.sizeText ?? price.sizeText,
+          nameCorrected: i.nameCorrected || undefined,
           ...price,
           quantity: i.quantity,
           matchConfidence: i.matchConfidence,
@@ -1957,7 +1985,7 @@ export default function ScanTab() {
           totalSavingsCents: toCents(m.totalSavings),
           paymentMethod: m.paymentMethod ?? undefined,
           itemCountPrinted: m.itemCountPrinted ?? undefined,
-          itemCountParsed: receipt.items.length,
+          itemCountParsed: countUnits(receipt.items),
           captureMode: "live",
           ocrEngine: receipt.ocrEngine,
           llmModel: receipt.llmModel,
@@ -2007,7 +2035,7 @@ export default function ScanTab() {
         addToast({
           type: "info",
           title: `Saved ${result.savedCount} items`,
-          message: `Receipt says ${m.itemCountPrinted} items but we read ${receipt.items.length}. Some lines may have been missed.`,
+          message: `Receipt says ${m.itemCountPrinted} items but we read ${countUnits(receipt.items)}. Some lines may have been missed.`,
         });
       } else {
         addToast({
@@ -2496,7 +2524,7 @@ export default function ScanTab() {
                 onSelectItem={(index: number) => dispatch({ type: "RECEIPT_ITEM_SELECT", index })}
                 onConfirmItem={(id: string) => {
                   const confirmed = state.parsedReceipt?.items.find((i) => i.id === id);
-                  if (!confirmed?.matchedProduct?.upc) return;
+                  if (!confirmed?.matchedProduct?.upc || confirmed.matchedProduct.nameFrom === "reader") return;
                   dispatch({ type: "RECEIPT_ITEM_REVIEWED", itemId: id });
                 }}
                 onSkipItem={(id: string) => {
@@ -2514,6 +2542,8 @@ export default function ScanTab() {
           {state.phase === "reviewingReceiptItem" && state.parsedReceipt && state.currentReceiptItemIndex !== undefined && (
             <div className="absolute inset-0 z-20 bg-white text-black">
               <ReceiptItemReview
+                // A newly linked product starts the form over.
+                key={`${state.currentReceiptItemIndex}-${state.parsedReceipt.items[state.currentReceiptItemIndex]?.matchedProduct?.upc}`}
                 item={state.parsedReceipt.items[state.currentReceiptItemIndex]}
                 onConfirm={() => {
                   const item = state.parsedReceipt!.items[state.currentReceiptItemIndex!];
@@ -2522,7 +2552,7 @@ export default function ScanTab() {
                 }}
                 onEdit={(data) => {
                   const item = state.parsedReceipt!.items[state.currentReceiptItemIndex!];
-                  dispatch({ type: "RECEIPT_ITEM_UPDATE", itemId: item.id, updates: data });
+                  dispatch({ type: "RECEIPT_ITEM_UPDATE", itemId: item.id, updates: data, sameProduct: !!data.matchedProduct });
                 }}
                 onSkip={() => {
                   const item = state.parsedReceipt!.items[state.currentReceiptItemIndex!];
@@ -2534,8 +2564,8 @@ export default function ScanTab() {
                 searchMessage={receiptSearchMessage}
                 isSearching={isReceiptSearching}
                 onScanBarcode={() => dispatch({ type: "RECEIPT_ITEM_SCAN" })}
-                onSelectProduct={({ upc, name, brand, imageUrl, sizeText }) =>
-                  linkReceiptItem({ upc, name, brand, imageUrl, sizeText }, false)
+                onSelectProduct={({ upc, name, brand, imageUrl, sizeText, nameFrom }) =>
+                  linkReceiptItem({ upc, name, brand, imageUrl, sizeText, nameFrom }, false)
                 }
                 onClose={() => dispatch({ type: "RECEIPT_ITEM_SELECT", index: -1 })}
               />

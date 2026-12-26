@@ -41,7 +41,8 @@ export default function CreditsPage() {
               <Out href="https://opendatacommons.org/licenses/odbl/1-0/">Open Database License</Out>{" "}
               and the photos under{" "}
               <Out href="https://creativecommons.org/licenses/by-sa/3.0/">CC BY-SA</Out>. It is
-              built by volunteers, and you can add to it too.
+              built by volunteers, and you can add to it too. When they don’t list a barcode, we ask{" "}
+              <Out href="https://www.upcitemdb.com">UPCitemdb</Out> for its name.
             </p>
             <p>
               Store locations and map data come from{" "}

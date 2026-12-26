@@ -237,7 +237,7 @@ const schema = defineSchema({
 
     // Data source tracking
     source: v.optional(
-      v.union(v.literal("openfoodfacts"), v.literal("manual"), v.literal("seed"))
+      v.union(v.literal("openfoodfacts"), v.literal("upcitemdb"), v.literal("manual"), v.literal("seed"))
     ),
 
     // Moderation for user-submitted products

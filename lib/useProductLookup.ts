@@ -11,6 +11,7 @@
 import { useState, useCallback } from "react";
 import { useMutation, useConvex, useAction, useQuery } from "convex/react";
 import { api } from "@/convex/_generated/api";
+import { listingToSave } from "@/lib/barcodeLookup";
 import { normalizeBarcode } from "@/lib/barcodeUtils";
 
 // ============================================
@@ -28,7 +29,7 @@ export interface LookedUpProduct {
   categories?: string[];
   isUSProduct?: boolean;
   moderationStatus?: "pending" | "approved" | "rejected";
-  source: "database" | "openfoodfacts";
+  source: "database" | "openfoodfacts" | "upcitemdb";
 }
 
 export interface ProductLookupState {
@@ -173,6 +174,19 @@ export function useProductLookup() {
         const offData = await lookupBarcodeAction({ barcode });
         console.log(`[ProductLookup] OFF API data:`, offData);
 
+        if (!offData.found && dbResult.unverified) {
+          const { _id, ...named } = dbResult.unverified;
+          const newState: ProductLookupState = {
+            status: "found",
+            product: { id: _id, upc: normalized, ...named, source: "database" },
+            requiresManualEntry: false,
+            isPending: true,
+            error: null,
+          };
+          setState(newState);
+          return newState;
+        }
+
         if (offData.error) {
           // API error or timeout - still return not found to allow manual entry
           const newState: ProductLookupState = {
@@ -202,33 +216,10 @@ export function useProductLookup() {
         // Step 3: Found in OFF - cache it in our database
         const offProduct = offData.product;
         
-        const cacheResult = await upsertFromOFF({
-          // Store under the canonical normalized key so the next scan of this
-          // product is a local cache hit instead of another OFF round trip.
-          upc: normalizeBarcode(offProduct.upc) || offProduct.upc,
-          name: offProduct.name,
-          brand: offProduct.brand,
-          sizeText: offProduct.sizeText,
-          servingSize: offProduct.servingSize,
-          productType: offProduct.productType,
-          categories: offProduct.categories,
-          imageUrl: offProduct.imageUrls.front,
-          imageUrlSmall: offProduct.imageUrls.frontSmall,
-          imageUrlOriginal: offProduct.imageUrls.front, // Store original URL
-          imageIngredientsUrl: offProduct.imageUrls.ingredients,
-          imageNutritionUrl: offProduct.imageUrls.nutrition,
-          nutrition: offProduct.nutrition,
-          nutriscoreGrade: offProduct.nutriscoreGrade,
-          nutriscoreScore: offProduct.nutriscoreScore,
-          novaGroup: offProduct.novaGroup,
-          ingredientsText: offProduct.ingredientsText,
-          allergens: offProduct.allergens,
-          traces: offProduct.traces,
-          offLastModifiedT: offProduct.offLastModifiedT,
-          offCreatedT: offProduct.offCreatedT,
-          offCompleteness: offProduct.offCompleteness,
-          isUSProduct: offProduct.isUSProduct,
-        });
+        // Kept under the normalized key, so the next scan is a local hit.
+        const cacheResult = await upsertFromOFF(
+          listingToSave(offProduct, offData.source, normalizeBarcode(offProduct.upc) || offProduct.upc),
+        );
 
         // Return the product
         const newState: ProductLookupState = {
@@ -243,7 +234,7 @@ export function useProductLookup() {
             imageUrlSmall: offProduct.imageUrls.frontSmall,
             categories: offProduct.categories,
             isUSProduct: offProduct.isUSProduct,
-            source: "openfoodfacts",
+            source: offData.source === "upcitemdb" ? "upcitemdb" : "openfoodfacts",
           },
           requiresManualEntry: false,
           isPending: false,

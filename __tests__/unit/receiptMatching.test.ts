@@ -1,6 +1,6 @@
 import { brandAgrees, isOtherStoresBrand, scoreProduct, scoreToLevel } from '@/lib/receipt/matchScore'
-import { matchAllReceiptItems, searchPhrases, searchProductsForItem } from '@/lib/receipt/productMatcher'
-import { parseReceiptDate, toReceiptItem } from '@/lib/receipt/receiptParser'
+import { learnFromConfirmation, matchAllReceiptItems, searchPhrases, searchProductsForItem } from '@/lib/receipt/productMatcher'
+import { countUnits, parseReceiptDate, toReceiptItem } from '@/lib/receipt/receiptParser'
 import { isMemberPrice, receiptLines, receiptUnitPrice } from '@/lib/receipt/receiptPrice'
 import { createLocalMemoryProvider } from '@/lib/receipt/memoryProvider'
 
@@ -120,8 +120,8 @@ describe('looking products up', () => {
 
   it('drops a remembered match from another chain and finds the right one', async () => {
     answer((url) =>
-      url.includes('/api/v2/product/00582179')
-        ? { status: 1, product: { code: '00582179', product_name: 'Organic Chicken Bone Broth', brands: "Trader Joe's" } }
+      url.includes('/api/products/00582179')
+        ? { found: true, named: 'listed', product: { upc: '00582179', name: 'Organic Chicken Bone Broth', brand: "Trader Joe's" } }
         : { hits: [
             { code: '00582179', product_name: 'Organic Chicken Bone Broth', brands: ['xx:trader-joe-s'] },
             { code: '0052603284752', product_name: 'Organic Bone Broth Chicken', brands: ['xx:pacific-foods'] },
@@ -132,6 +132,61 @@ describe('looking products up', () => {
     const [item] = await matchAllReceiptItems([line()], undefined, memory, 'Whole Foods Market')
     expect(item.matchedProduct).toMatchObject({ upc: '0052603284752', brand: 'Pacific Foods' })
     expect(item.suggestions!.map((s) => s.upc)).not.toContain('00582179')
+  })
+
+  // A PetSmart receipt: the reader made "SD C" dog food, and it showed as certain.
+  const can = (over: object = {}) =>
+    line({
+      lineText: 'SD C SVRY TKY 5.5 OZ', brand: "Stella & Chewy's", productName: 'Savory Turkey Dog Food', barcode: '052742661308',
+      quantity: 4, unitPrice: 2.63, totalPrice: 10.52, regularPrice: 2.69, discountLabel: 'Points Redemption', sizeText: '5.5 OZ', ...over,
+    })
+
+  it('takes the name from the listing for the printed barcode', async () => {
+    answer((url) => (url.endsWith('/api/products/052742661308')
+      ? { found: true, named: 'listed', product: { upc: '0052742661308', name: 'Wet Cat Food, Adult, Savory Turkey Recipe', brand: "Hill's Science Diet" } }
+      : null))
+    const [item] = await matchAllReceiptItems([can()], undefined, undefined, 'PetSmart')
+    expect(item).toMatchObject({ matchConfidence: 'high', matchedProduct: { name: 'Wet Cat Food, Adult, Savory Turkey Recipe', brand: "Hill's Science Diet" } })
+    expect(item.matchedProduct!.nameFrom).toBeUndefined()
+  })
+
+  it('never calls a guessed name certain', async () => {
+    global.fetch = (async () => ({ ok: false, status: 404, json: async () => ({ found: false }) })) as unknown as typeof fetch
+    const [item] = await matchAllReceiptItems([can()], undefined, undefined, 'PetSmart')
+    expect(item).toMatchObject({ matchConfidence: 'medium', matchedProduct: { upc: '0052742661308', nameFrom: 'reader' }, flags: { needsReview: true } })
+  })
+
+  it('asks once for a product rung up twice, and says when it could not ask', async () => {
+    let asked = 0
+    global.fetch = (async () => (asked++, { ok: false, status: 502, json: async () => ({}) })) as unknown as typeof fetch
+    const items = await matchAllReceiptItems([can(), can()], undefined, undefined, 'PetSmart')
+    expect(asked).toBe(1)
+    expect(items[1]).toMatchObject({ searchFailed: true, matchedProduct: { nameFrom: 'reader' } })
+  })
+
+  it('trusts the printed barcode over what a similar line was last time', async () => {
+    answer(() => ({ found: true, named: 'listed', product: { upc: '0052742661308', name: 'Savory Turkey' } }))
+    const memory = createLocalMemoryProvider()
+    await learnFromConfirmation(memory, { rawText: 'SD C SVRY TKY 5.5 OZ', upc: '0642863111303', displayName: 'Dental Treats' })
+    const [item] = await matchAllReceiptItems([can()], undefined, memory, 'PetSmart')
+    expect(item.matchedProduct!.name).toBe('Savory Turkey')
+    await learnFromConfirmation(memory, { rawText: 'SD C SVRY TKY 5.5 OZ', upc: '0052742661308', displayName: 'Savory Turkey Entree', replacedUpc: '0642863111303' })
+    const [again] = await matchAllReceiptItems([can()], undefined, memory, 'PetSmart')
+    expect(again).toMatchObject({ matchConfidence: 'high', matchedProduct: { name: 'Savory Turkey Entree' } })
+  })
+
+  it('saves the full price when points paid for part of it', () => {
+    expect(can().regularPrice).toBe(10.76) // printed for one: 2.69
+    expect(receiptUnitPrice(can())).toMatchObject({ priceCents: 269, priceBasis: 'each', sizeMin: 5.5, unitPriceCents: 48.91 })
+    expect(receiptUnitPrice(can())!.promotion).toBeUndefined()
+    expect(receiptLines([can()])[0].discountLabel).toBeUndefined()
+    // A price that already covers the whole line is left alone.
+    expect(can({ regularPrice: 10.76 }).regularPrice).toBe(10.76)
+    expect(can({ regularPrice: 10.52 }).regularPrice).toBeNull()
+  })
+
+  it("counts items the way the receipt's own tally does", () => {
+    expect(countUnits([can(), can({ quantity: 12 }), can({ quantity: 0.84, unit: 'lb' })])).toBe(17)
   })
 
   it('says so when the database is down, instead of "no match"', async () => {

@@ -298,6 +298,10 @@ export const confirmReceiptScan = mutation({
     items: v.array(v.object({
       upc: v.string(),
       productName: v.optional(v.string()),
+      productBrand: v.optional(v.string()),
+      productSizeText: v.optional(v.string()),
+      /** The shopper typed the name, so it replaces an earlier unlisted one. */
+      nameCorrected: v.optional(v.boolean()),
       priceCents: v.number(),
       priceBasis: v.optional(v.string()),
       // A sale or member price, e.g. "Savings with Prime".
@@ -379,12 +383,21 @@ export const confirmReceiptScan = mutation({
       const productId = existingProduct?._id ??
         (await ctx.db.insert("products", {
           upc: item.upc,
-          name: item.productName,
           createdAt: now,
           updatedAt: now,
         }));
-      
-      const product = existingProduct ?? (await ctx.db.get(productId));
+
+      // Blanks are filled in. Only an unlisted product can be renamed.
+      const rename = item.nameCorrected && !existingProduct?.source && !existingProduct?.moderationStatus;
+      const pick = (ours?: string, theirs?: string) => (rename ? theirs || ours : ours || theirs);
+      await ctx.db.patch(productId, {
+        name: pick(existingProduct?.name, item.productName),
+        brand: pick(existingProduct?.brand, item.productBrand),
+        sizeText: pick(existingProduct?.sizeText, item.productSizeText),
+        updatedAt: now,
+      });
+
+      const product = await ctx.db.get(productId);
       const name = product?.name || item.productName || `UPC ${item.upc}`;
       const brand = product?.brand;
       const sizeText = product?.sizeText;

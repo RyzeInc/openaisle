@@ -15,6 +15,14 @@ export function isMemberPrice(item: Pick<ReceiptItem, "discountLabel" | "regular
   );
 }
 
+/** Points, credit and gift cards are the shopper's own money, not a sale. */
+export function paidWithPoints(item: Pick<ReceiptItem, "discountLabel" | "regularPrice">): boolean {
+  return (
+    !!item.regularPrice &&
+    /\bredem|\bredeem|\bpoints?\b|\brewards? (used|applied|cash|dollars)|gift card|store credit/i.test(item.discountLabel ?? "")
+  );
+}
+
 /**
  * What one unit cost, from a receipt line.
  *
@@ -40,7 +48,7 @@ export function receiptUnitPrice(
   const near = (total: number) => rate !== null && Math.abs(rate * quantity - total) < 0.02;
   const one = (total: number) => Math.round((near(total) ? rate! : total / quantity) * 100);
 
-  const dealCents = one(paid);
+  const dealCents = paidWithPoints({ regularPrice: item.regularPrice, discountLabel: item.discountLabel }) ? one(regular) : one(paid);
   const priceCents = regular === paid && rate !== null ? Math.round(rate * 100) : one(regular);
   const size = weighed ? null : parsePackageSize(item.sizeText);
 
@@ -106,7 +114,7 @@ export function receiptLines(items: ParsedReceipt["items"]) {
       unitPriceCents: cents(item.unitPrice),
       totalCents: cents(item.totalPrice),
       regularCents: cents(item.regularPrice),
-      discountLabel: item.discountLabel || undefined,
+      discountLabel: paidWithPoints(item) ? undefined : item.discountLabel || undefined,
       sizeText: item.sizeText || undefined,
       itemCode: item.itemCode || undefined,
       department: item.department || undefined,
