@@ -6,6 +6,7 @@ import { cn } from "@/lib/utils";
 import { useMutation } from "convex/react";
 import { api } from "@/convex/_generated/api";
 import { Button } from "@/components/ui/button";
+import { preparePhoto, readPackage, storePhoto } from "@/lib/productPhoto";
 import { 
   ArrowLeft, 
   Camera, 
@@ -34,6 +35,8 @@ export interface ManualProductEntryProps {
   onCancel: () => void;
   /** Details read off the shelf tag or package. May arrive after opening. */
   suggestion?: { name?: string; brand?: string; sizeText?: string } | null;
+  /** A photo already taken of the package. */
+  initialPhoto?: File | null;
   ownerKey?: string;
   className?: string;
 }
@@ -47,6 +50,7 @@ export function ManualProductEntry({
   onSubmit,
   onCancel,
   suggestion,
+  initialPhoto,
   ownerKey,
   className,
 }: ManualProductEntryProps) {
@@ -55,17 +59,18 @@ export function ManualProductEntry({
   const [brand, setBrand] = React.useState("");
   const [sizeText, setSizeText] = React.useState("");
 
-  // Fill in what's still blank; never overwrite something typed.
-  React.useEffect(() => {
-    if (!suggestion) return;
-    setName((v) => v || suggestion.name || "");
-    setBrand((v) => v || suggestion.brand || "");
-    setSizeText((v) => v || suggestion.sizeText || "");
-  }, [suggestion]);
+  const [photo, setPhoto] = React.useState<string | null>(null);
+  const [isReadingPhoto, setIsReadingPhoto] = React.useState(false);
 
-  const [imageFile, setImageFile] = React.useState<File | null>(null);
-  const [imagePreview, setImagePreview] = React.useState<string | null>(null);
-  
+  // Fill in what's still blank; never overwrite something typed.
+  const fillBlanks = React.useCallback((read: { name?: string; brand?: string; sizeText?: string } | null | undefined) => {
+    if (!read) return;
+    setName((v) => v || read.name || "");
+    setBrand((v) => v || read.brand || "");
+    setSizeText((v) => v || read.sizeText || "");
+  }, []);
+  React.useEffect(() => fillBlanks(suggestion), [fillBlanks, suggestion]);
+
   // Submission state
   const [isSubmitting, setIsSubmitting] = React.useState(false);
   const [error, setError] = React.useState<string | null>(null);
@@ -78,38 +83,32 @@ export function ManualProductEntry({
   const generateUploadUrl = useMutation(api.products.generateUploadUrl);
   const submitManualProduct = useMutation(api.products.submitManualProduct);
   
-  // Handle image selection
+  const addPhoto = React.useCallback(async (file: File) => {
+    setError(null);
+    setIsReadingPhoto(true);
+    try {
+      const prepared = await preparePhoto(file);
+      setPhoto(prepared);
+      fillBlanks(await readPackage(prepared));
+    } catch {
+      setError("Couldn't open that photo. Try another one.");
+    } finally {
+      setIsReadingPhoto(false);
+    }
+  }, [fillBlanks]);
+
+  React.useEffect(() => {
+    if (initialPhoto) void addPhoto(initialPhoto);
+  }, [addPhoto, initialPhoto]);
+
   const handleImageSelect = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
-    if (!file) return;
-    
-    // Validate file type
-    if (!file.type.startsWith("image/")) {
-      setError("Please select an image file");
-      return;
-    }
-    
-    // Validate file size (max 5MB)
-    if (file.size > 5 * 1024 * 1024) {
-      setError("Image must be less than 5MB");
-      return;
-    }
-    
-    setImageFile(file);
-    setError(null);
-    
-    // Create preview
-    const reader = new FileReader();
-    reader.onload = (e) => {
-      setImagePreview(e.target?.result as string);
-    };
-    reader.readAsDataURL(file);
+    if (file) void addPhoto(file);
   };
   
   // Remove image
   const handleRemoveImage = () => {
-    setImageFile(null);
-    setImagePreview(null);
+    setPhoto(null);
     if (fileInputRef.current) {
       fileInputRef.current.value = "";
     }
@@ -131,27 +130,7 @@ export function ManualProductEntry({
     try {
       let imageStorageId: string | undefined;
       
-      // Upload image if provided
-      if (imageFile) {
-        // Get upload URL from Convex
-        const uploadUrl = await generateUploadUrl();
-        
-        // Upload the file
-        const uploadResponse = await fetch(uploadUrl, {
-          method: "POST",
-          headers: {
-            "Content-Type": imageFile.type,
-          },
-          body: imageFile,
-        });
-        
-        if (!uploadResponse.ok) {
-          throw new Error("Failed to upload image");
-        }
-        
-        const { storageId } = await uploadResponse.json();
-        imageStorageId = storageId;
-      }
+      if (photo) imageStorageId = await storePhoto(photo, await generateUploadUrl());
       
       // Submit the product
       const result = await submitManualProduct({
@@ -177,7 +156,7 @@ export function ManualProductEntry({
         name: name.trim(),
         brand: brand.trim() || undefined,
         sizeText: sizeText.trim() || undefined,
-        imageUrl: imagePreview || undefined,
+        imageUrl: photo || undefined,
         source: "database",
       });
       
@@ -318,10 +297,10 @@ export function ManualProductEntry({
               Product Photo
             </label>
             
-            {imagePreview ? (
+            {photo ? (
               <div className="relative">
                 <Image
-                  src={imagePreview}
+                  src={photo}
                   alt="Product preview"
                   width={400}
                   height={300}
@@ -350,7 +329,7 @@ export function ManualProductEntry({
                   <Camera className="size-5 text-black/50" />
                 </div>
                 <span className="text-sm text-black/50">
-                  Tap to add a photo
+                  Add a photo and we&apos;ll read the name off it
                 </span>
               </button>
             )}
@@ -359,13 +338,18 @@ export function ManualProductEntry({
               ref={fileInputRef}
               type="file"
               accept="image/*"
-              capture="environment"
               onChange={handleImageSelect}
               className="hidden"
             />
           </div>
         </div>
         
+        {isReadingPhoto && (
+          <p role="status" className="mt-4 flex items-center gap-2 text-sm text-black/60">
+            <Loader2 className="size-4 animate-spin" /> Reading the name off your photo…
+          </p>
+        )}
+
         {/* Error message */}
         {error && (
           <div className="mt-4 p-3 bg-red-50 border border-red-200 rounded-xl">

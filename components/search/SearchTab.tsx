@@ -1,8 +1,7 @@
 "use client";
 
-import { useEffect, useMemo, useState, useCallback, useRef } from "react";
-import Image from "next/image";
-import { Authenticated, Unauthenticated, AuthLoading, useQuery, useMutation, useAction } from "convex/react";
+import { useEffect, useMemo, useState, useCallback } from "react";
+import { Authenticated, Unauthenticated, AuthLoading, useQuery, useMutation } from "convex/react";
 import { api } from "@/convex/_generated/api";
 import type { Id } from "@/convex/_generated/dataModel";
 import { useOwnerKey } from "@/lib/useOwnerKey";
@@ -22,18 +21,10 @@ import { FilterDrawer, FilterTrigger, FilterSection, CheckboxFilter } from "@/co
 import { EmptySearchIllustration, SearchPromptIllustration } from "@/components/ui/illustrations";
 import { Barcode } from "lucide-react";
 import { DataCredit } from "@/components/find/DataCredit";
-
-// OFF search result type (matches what Convex action returns)
-interface OFFSearchProduct {
-  code: string;
-  product_name?: string;
-  product_name_en?: string;
-  brands?: string;
-  quantity?: string;
-  image_front_small_url?: string;
-  image_front_thumb_url?: string;
-  categories_tags?: string[];
-}
+import { ProductImage } from "@/components/ui/product-image";
+import { normalizeBarcode } from "@/lib/barcodeUtils";
+import { searchProductsForItem } from "@/lib/receipt/productMatcher";
+import type { ProductSearchResult } from "@/lib/receipt/types";
 
 type SortOption = "relevance" | "price_asc" | "price_desc";
 
@@ -175,15 +166,10 @@ function SearchContent() {
   const { recentSearches, addRecentSearch, clearRecentSearches } = useRecentSearches();
   const { getQuantity, setQuantity } = useBasketState(ownerKey, ready);
   
-  // OFF discovery search - uses Convex action (runs on Convex servers)
-  const searchProductsAction = useAction(api.offApi.searchProducts);
-  const [offResults, setOffResults] = useState<OFFSearchProduct[]>([]);
-  const [offSearching, setOffSearching] = useState(false);
-  /** Scoped to the discovery lookup so a network blip doesn't blank the tab. */
-  const [offError, setOffError] = useState<string | null>(null);
-  /** Bumped by the retry button to re-run the lookup for the same query. */
-  const [offRetry, setOffRetry] = useState(0);
-  const offSearchIdRef = useRef(0); // Track search ID to avoid race conditions
+  // Products in the public databases, for the query they were searched with.
+  const [listed, setListed] = useState<{ query: string; products: ProductSearchResult[]; failed?: boolean } | null>(null);
+  /** Bumped by the retry button to search again for the same words. */
+  const [listedRetry, setListedRetry] = useState(0);
 
   // Debounce search query
   useEffect(() => {
@@ -204,82 +190,25 @@ function SearchContent() {
     limit: 50,
   });
   
-  // Detect if query looks like a barcode (8-14 digits) - reserved for future use
-  // const isBarcode = (q: string) => /^\d{8,14}$/.test(q.trim());
-  
-  // OFF discovery search - triggers when local results are empty
-  // Uses Convex action so it works from anywhere (phone, desktop, etc.)
+  // The public databases limit how often each person may search, so wait until
+  // they've stopped typing.
   useEffect(() => {
-    // Early return conditions
-    if (!debouncedQuery) {
-      // Use callback to avoid setState in effect warning
-      queueMicrotask(() => {
-        setOffResults([]);
-        setOffSearching(false);
-      });
-      return;
-    }
-    
-    // Only search OFF if local results are loaded and empty
-    if (rawResults === undefined) return; // Still loading local
-    if (rawResults.length > 0) {
-      // Don't set state here - let separate effect handle clearing OFF results
-      return;
-    }
-    
-    // Track this search to avoid race conditions
-    const searchId = ++offSearchIdRef.current;
-    queueMicrotask(() => {
-      setOffSearching(true);
-      setOffError(null);
-    });
-    
-    // Use Convex action - runs on Convex servers, not local machine
-    searchProductsAction({ query: debouncedQuery, pageSize: 20 })
-      .then((data) => {
-        // Only update if this is still the current search
-        if (searchId !== offSearchIdRef.current) return;
-        
-        if (data.success && data.products) {
-          // For barcode searches, the action handles both barcode and text
-          setOffResults(data.products as OFFSearchProduct[]);
-        } else {
-          setOffResults([]);
-        }
-      })
-      .catch(err => {
-        if (searchId !== offSearchIdRef.current) return;
-        console.error('[SearchTab] OFF search error:', err);
-        setOffResults([]);
-        setOffError("Couldn't reach the product database.");
-      })
-      .finally(() => {
-        if (searchId === offSearchIdRef.current) {
-          setOffSearching(false);
-        }
-      });
-  }, [debouncedQuery, rawResults, searchProductsAction, offRetry]);
-
-  // Separate effect to handle clearing OFF results when local results exist
-  useEffect(() => {
-    if (rawResults && rawResults.length > 0) {
-      // Use callback to avoid setState in effect warning
-      queueMicrotask(() => {
-        setOffResults([]);
-      });
-    }
-  }, [rawResults]);
-
-  // Separate effect to clear OFF results when query is empty
-  useEffect(() => {
-    if (!debouncedQuery) {
-      // Use callback to avoid setState in effect warning
-      queueMicrotask(() => {
-        setOffResults([]);
-        setOffSearching(false);
-      });
-    }
-  }, [debouncedQuery]);
+    if (debouncedQuery.length < 3) return;
+    let current = true;
+    const timer = window.setTimeout(() => {
+      searchProductsForItem(debouncedQuery).then(
+        (products) => current && setListed({ query: debouncedQuery, products }),
+        (err) => {
+          console.error("[SearchTab] product search failed:", err);
+          if (current) setListed({ query: debouncedQuery, products: [], failed: true });
+        },
+      );
+    }, 600);
+    return () => {
+      current = false;
+      window.clearTimeout(timer);
+    };
+  }, [debouncedQuery, listedRetry]);
 
   // Transform and sort results
   const results = useMemo(() => {
@@ -399,8 +328,10 @@ function SearchContent() {
   const isLoading = rawResults === undefined;
   const hasResults = results && results.length > 0;
   const hasQuery = debouncedQuery.length > 0;
-  const hasOffResults = offResults.length > 0;
-  const showOffResults = !isLoading && !hasResults && hasQuery && (hasOffResults || offSearching);
+  const answer = listed?.query === debouncedQuery ? listed : null;
+  const isSearchingListed = debouncedQuery.length >= 3 && !answer;
+  const ours = new Set((rawResults ?? []).map((p) => normalizeBarcode(p.upc)));
+  const more = (answer?.products ?? []).filter((p) => !ours.has(normalizeBarcode(p.upc))).slice(0, 30);
 
   return (
     <main className="min-h-dvh bg-[#F4EFE6] text-zinc-950 pb-28">
@@ -457,10 +388,10 @@ function SearchContent() {
                 ? "Searching..."
                 : hasResults
                   ? `${results.length} result${results.length === 1 ? "" : "s"}`
-                  : showOffResults
-                    ? offSearching 
-                      ? "Searching product database..." 
-                      : `${offResults.length} product${offResults.length === 1 ? "" : "s"} found - scan to add prices`
+                  : hasQuery && isSearchingListed
+                    ? "Searching every product database..."
+                    : more.length > 0
+                      ? `${more.length} product${more.length === 1 ? "" : "s"} without prices yet`
                     : hasQuery
                       ? "No results found"
                       : "Start typing to search"}
@@ -494,96 +425,6 @@ function SearchContent() {
             </CatalogSearchResultList>
           )}
           
-          {/* OFF Searching State */}
-          {!isLoading && !hasResults && hasQuery && offSearching && (
-            <CatalogSearchResultList>
-              {Array.from({ length: 3 }).map((_, i) => (
-                <SkeletonSearchRow key={i} />
-              ))}
-            </CatalogSearchResultList>
-          )}
-          
-          {/* OFF Discovery Results - products found in Open Food Facts */}
-          {showOffResults && !offSearching && hasOffResults && (
-            <div className="space-y-3">
-              <div className="bg-amber-50 border border-amber-200 rounded-xl p-3 text-sm">
-                <p className="text-amber-800 font-medium">📦 Products found in Open Food Facts</p>
-                <p className="text-amber-600 text-xs mt-1">
-                  These products don&apos;t have prices at your selected store yet. Scan them in-store to add prices!
-                </p>
-              </div>
-              
-              <div className="space-y-2">
-                {offResults.map((product) => (
-                  <div 
-                    key={product.code}
-                    className="bg-white rounded-xl border border-zinc-200 p-3 flex items-center gap-3"
-                  >
-                    {/* Product Image */}
-                    {product.image_front_small_url ? (
-                      <Image
-                        src={product.image_front_small_url}
-                        alt="Product image"
-                        width={56}
-                        height={56}
-                        className="object-contain rounded-lg bg-zinc-50"
-                      />
-                    ) : (
-                      <div className="w-14 h-14 rounded-lg bg-zinc-100 flex items-center justify-center">
-                        <Barcode className="w-6 h-6 text-zinc-400" />
-                      </div>
-                    )}
-                    
-                    {/* Product Info */}
-                    <div className="flex-1 min-w-0">
-                      <p className="font-medium text-sm text-zinc-900 truncate">
-                        {product.product_name || product.product_name_en || "Unknown Product"}
-                      </p>
-                      {product.brands && (
-                        <p className="text-xs text-zinc-500 truncate">{product.brands}</p>
-                      )}
-                      {product.quantity && (
-                        <p className="text-xs text-zinc-400">{product.quantity}</p>
-                      )}
-                      <p className="text-xs text-zinc-400 font-mono mt-0.5">{product.code}</p>
-                    </div>
-                    
-                    {/* Scan prompt */}
-                    <button
-                      onClick={() => router.push("/scan")}
-                      className="flex items-center gap-1 text-xs text-emerald-600 hover:text-emerald-700 font-medium px-2 py-1 rounded-lg hover:bg-emerald-50 transition-colors"
-                    >
-                      <Barcode className="w-4 h-4" />
-                      Scan
-                    </button>
-                  </div>
-                ))}
-              </div>
-            </div>
-          )}
-
-          {/* Discovery lookup failed — scoped, retryable, keeps the tab usable */}
-          {offError && !offSearching && !hasResults && hasQuery && (
-            <InlineError
-              className="mb-3"
-              message={offError}
-              onRetry={() => setOffRetry((n) => n + 1)}
-            />
-          )}
-
-          {/* Empty State - no local AND no OFF results */}
-          {!isLoading && !hasResults && hasQuery && !showOffResults && !offError && (
-            <div className="text-center py-12">
-              <div className="flex justify-center mb-4">
-                <EmptySearchIllustration />
-              </div>
-              <h3 className="font-medium text-zinc-900 mb-1">No items found</h3>
-              <p className="text-sm text-zinc-500">
-                Try different words or check spelling
-              </p>
-            </div>
-          )}
-
           {/* Results */}
           {!isLoading && hasResults && (
             <CatalogSearchResultList>
@@ -599,10 +440,65 @@ function SearchContent() {
             </CatalogSearchResultList>
           )}
 
-          {/* Open Food Facts attribution, wherever its products are listed */}
-          {!isLoading && (hasResults || (showOffResults && hasOffResults)) && (
-            <DataCredit className="mt-4" />
+          {/* Listed in a public database, but nobody has added a price */}
+          {!isLoading && hasQuery && isSearchingListed && (
+            <CatalogSearchResultList className={hasResults ? "mt-4" : undefined}>
+              {Array.from({ length: hasResults ? 1 : 3 }).map((_, i) => (
+                <SkeletonSearchRow key={i} />
+              ))}
+            </CatalogSearchResultList>
           )}
+          {!isLoading && hasQuery && more.length > 0 && (
+            <section aria-label="Products without prices" className={cn("space-y-2", hasResults && "mt-6")}>
+              <h2 className="text-sm font-semibold text-zinc-900">{hasResults ? "More products" : "Products we found"}</h2>
+              <p className="text-xs text-zinc-600">No prices yet. Scan one in a store to add its price.</p>
+              {more.map((product) => (
+                <div key={product.upc} className="bg-white rounded-xl border border-zinc-200 p-3 flex items-center gap-3">
+                  <ProductImage src={product.imageUrl} alt="" size="sm" className="shrink-0" />
+                  <div className="flex-1 min-w-0">
+                    <p className="font-medium text-sm text-zinc-900 line-clamp-2">{product.name}</p>
+                    <p className="text-xs text-zinc-500 truncate">
+                      {[product.brand, product.sizeText].filter(Boolean).join(" · ") || `Barcode ${product.upc}`}
+                    </p>
+                  </div>
+                  <button
+                    onClick={() => router.push("/scan")}
+                    className="flex h-11 items-center gap-1 rounded-lg px-2 text-xs font-medium text-emerald-700 hover:bg-emerald-50 transition-colors"
+                  >
+                    <Barcode className="w-4 h-4" />
+                    Scan
+                  </button>
+                </div>
+              ))}
+            </section>
+          )}
+
+          {answer?.failed && hasQuery && (
+            <InlineError
+              className="my-3"
+              message="Couldn't reach the product databases."
+              onRetry={() => {
+                setListed(null);
+                setListedRetry((n) => n + 1);
+              }}
+            />
+          )}
+
+          {/* Nothing of ours, and nothing listed anywhere */}
+          {!isLoading && !hasResults && hasQuery && !isSearchingListed && more.length === 0 && !answer?.failed && (
+            <div className="text-center py-12">
+              <div className="flex justify-center mb-4">
+                <EmptySearchIllustration />
+              </div>
+              <h3 className="font-medium text-zinc-900 mb-1">No items found</h3>
+              <p className="text-sm text-zinc-500">
+                Try different words or check spelling
+              </p>
+            </div>
+          )}
+
+          {/* Open Food Facts attribution, wherever its products are listed */}
+          {!isLoading && hasQuery && (hasResults || more.length > 0) && <DataCredit className="mt-4" />}
 
           {/* Initial State */}
           {!isLoading && !hasQuery && (

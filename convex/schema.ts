@@ -251,6 +251,9 @@ const schema = defineSchema({
     // Submission tracking for manual entries
     submittedBy: v.optional(v.string()), // ownerKey of submitter
     submittedImageStorageId: v.optional(v.id("_storage")), // Convex storage ID for uploaded image
+    /** The shopper whose photo `imageUrl` is, when it came from one. */
+    photoAddedBy: v.optional(v.string()),
+    photoAddedAt: v.optional(v.number()),
 
     // Search text for full-text search (name + brand combined)
     searchText: v.optional(v.string()),

@@ -106,7 +106,7 @@ export function receiptLines(items: ParsedReceipt["items"]) {
     .filter((item) => !item.skipped)
     .map((item) => ({
       text: item.rawText || item.productName,
-      productName: item.productName,
+      productName: item.matchedProduct?.name || item.productName,
       brand: item.brand || undefined,
       upc: item.matchedProduct?.upc || undefined,
       quantity: Number.isFinite(item.quantity) ? item.quantity : undefined,

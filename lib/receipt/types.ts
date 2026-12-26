@@ -73,6 +73,10 @@ export interface ReceiptItem {
   scannedBarcode?: boolean;
   /** The shopper typed the product's name themselves. */
   nameCorrected?: boolean;
+  /** The shopper's photo of the package. It has a `storageId` once it's uploaded. */
+  photo?: { url: string; storageId?: string };
+  /** What that photo says the product is. */
+  packageRead?: { name?: string; brand?: string; sizeText?: string };
   /** The product we had linked before the shopper chose another. */
   replacedUpc?: string;
   /** The match that got a second look. See matchReview.ts. */

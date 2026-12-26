@@ -3,7 +3,7 @@
 import * as React from "react";
 import { Loader2, X } from "lucide-react";
 import { cn } from "@/lib/utils";
-import { ProductImage } from "@/components/ui/product-image";
+import { AddablePhoto } from "@/components/ui/product-image";
 
 /** How far a drag has to go before letting go counts as a swipe. */
 const SWIPE_PX = 60;
@@ -14,6 +14,9 @@ export interface ScanCardProps {
   title: string;
   subtitle?: string;
   imageUrl?: string;
+  /** For a product without a photo: gets the one the shopper took. */
+  onAddPhoto?: (file: File) => void;
+  addingPhoto?: boolean;
   price?: {
     amount: string;
     detail?: string;
@@ -44,6 +47,8 @@ export function ScanCard({
   title,
   subtitle,
   imageUrl,
+  onAddPhoto,
+  addingPhoto,
   price,
   message,
   action,
@@ -75,9 +80,20 @@ export function ScanCard({
     else if (moved < -SWIPE_PX / 2) onOpen?.();
   };
 
+  const photo = (
+    <AddablePhoto
+      src={imageUrl}
+      alt={imageUrl ? "" : title}
+      onAdd={onAddPhoto}
+      adding={addingPhoto}
+      className="size-24 shrink-0 rounded-2xl bg-white"
+    />
+  );
+  // Adding a photo is its own button, so it can't sit inside the other one.
+  const canAdd = !imageUrl && !!onAddPhoto;
   const details = (
     <>
-      <ProductImage src={imageUrl} alt="" size="md" className="size-24 shrink-0 rounded-2xl bg-white" />
+      {!canAdd && photo}
       <span className="min-w-0 flex-1 self-center pr-8">
         <span className="line-clamp-2 text-[17px] font-bold leading-snug text-zinc-900">{title}</span>
         {subtitle && <span className="mt-0.5 block truncate text-[15px] text-zinc-500">{subtitle}</span>}
@@ -149,13 +165,16 @@ export function ScanCard({
         </div>
       ) : (
         <div className="p-4 pt-6">
-          {onOpen ? (
-            <button type="button" onClick={onOpen} aria-label={`${title}. Open details`} className="flex w-full gap-4 text-left">
-              {details}
-            </button>
-          ) : (
-            <div className="flex gap-4">{details}</div>
-          )}
+          <div className="flex gap-4">
+            {canAdd && photo}
+            {onOpen ? (
+              <button type="button" onClick={onOpen} aria-label={`${title}. Open details`} className="flex min-w-0 flex-1 gap-4 text-left">
+                {details}
+              </button>
+            ) : (
+              <div className="flex min-w-0 flex-1 gap-4">{details}</div>
+            )}
+          </div>
           {action && (
             <button
               type="button"

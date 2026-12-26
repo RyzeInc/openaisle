@@ -21,7 +21,7 @@ export function DataCredit({ className = "" }: { className?: string }) {
   return (
     <p className={`text-xs leading-relaxed text-zinc-600 ${className}`}>
       Product data from <Source href="https://world.openfoodfacts.org">Open Food Facts</Source>{" "}
-      under the{" "}
+      and its pet food, beauty and household databases, under the{" "}
       <Source href="https://opendatacommons.org/licenses/odbl/1-0/">Open Database License</Source>,
       product photos under{" "}
       <Source href="https://creativecommons.org/licenses/by-sa/3.0/">CC BY-SA</Source>. Store

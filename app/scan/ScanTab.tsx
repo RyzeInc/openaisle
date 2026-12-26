@@ -49,6 +49,8 @@ import { StoreMapSelect, type StoreOption } from "@/components/scan/StoreMapSele
 import { ManualProductEntry } from "@/components/scan/ManualProductEntry";
 
 // Receipt scanning
+import { useAddProductPhoto } from "@/lib/useAddProductPhoto";
+import { preparePhoto, readPackage, storePhoto } from "@/lib/productPhoto";
 import { DocumentDetector, type DocumentBounds, type DetectionResult } from "@/lib/receipt/documentDetection";
 import { ReceiptProcessing } from "@/components/scan/ReceiptProcessing";
 import { ReceiptItemsGrid } from "@/components/scan/ReceiptItemsGrid";
@@ -168,6 +170,7 @@ type ScanEvent =
   | { type: "PRODUCT_NOT_FOUND"; error?: string }
   | { type: "MANUAL_PRODUCT_SUBMITTED"; product: LookedUpProduct }
   | { type: "PRODUCT_REPLACED"; product: LookedUpProduct }
+  | { type: "PRODUCT_PHOTO"; upc: string; imageUrl: string }
   | { type: "PRICE_LOCKED"; rawText: string; inferred: InferredPriceData }
   | { type: "RESET" }
   | { type: "BACK" }
@@ -181,6 +184,8 @@ type ScanEvent =
   | { type: "RECEIPT_ITEM_SELECT"; index: number }
   | { type: "RECEIPT_ITEM_REVIEWED"; itemId: string }
   /** `sameProduct` changes repeats of the line too: the same item rung up twice. */
+  /** The shopper says this isn't the product. */
+  | { type: "RECEIPT_ITEM_WRONG"; itemId: string }
   | { type: "RECEIPT_ITEM_UPDATE"; itemId: string; updates: Partial<ReceiptItem>; sameProduct?: boolean }
   | { type: "RECEIPT_ITEM_SCAN" }
   | { type: "RECEIPT_ITEM_SCAN_CANCEL" }
@@ -249,6 +254,10 @@ function scanReducer(state: ScanState, event: ScanEvent): ScanState {
     case "PRODUCT_REPLACED":
       if (state.phase !== "confirm" && state.phase !== "scanningPrice") return state;
       return { ...state, product: event.product };
+
+    case "PRODUCT_PHOTO":
+      if (state.product?.upc !== event.upc) return state;
+      return { ...state, product: { ...state.product, imageUrl: event.imageUrl } };
 
     case "PRICE_LOCKED":
       if (state.phase !== "scanningPrice") return state;
@@ -346,6 +355,39 @@ function scanReducer(state: ScanState, event: ScanEvent): ScanState {
           ),
         },
       };
+
+    case "RECEIPT_ITEM_WRONG": {
+      const wrong = state.parsedReceipt?.items.find((item) => item.id === event.itemId);
+      if (!state.parsedReceipt || !wrong?.matchedProduct) return state;
+      const { upc } = wrong.matchedProduct;
+      const reviewed = new Set(state.reviewedReceiptItems);
+      return {
+        ...state,
+        reviewedReceiptItems: reviewed,
+        parsedReceipt: {
+          ...state.parsedReceipt,
+          items: state.parsedReceipt.items.map((item) => {
+            if (item.rawText !== wrong.rawText || item.matchedProduct?.upc !== upc) return item;
+            reviewed.delete(item.id);
+            return {
+              ...item,
+              matchedProduct: null,
+              matchConfidence: "low",
+              matchMethod: "unmatched",
+              scannedBarcode: false,
+              nameCorrected: false,
+              checkNote: undefined,
+              photo: undefined,
+              packageRead: undefined,
+              replacedUpc: item.replacedUpc ?? upc,
+              suggestions: item.suggestions?.filter((s) => s.upc !== upc),
+              userCorrected: true,
+              flags: { ...item.flags, needsReview: true },
+            };
+          }),
+        },
+      };
+    }
 
     case "RECEIPT_ITEM_SCAN":
       return state.phase === "reviewingReceiptItem" ? { ...state, phase: "scanningReceiptItem" } : state;
@@ -543,6 +585,15 @@ export default function ScanTab() {
   const [detailsOpen, setDetailsOpen] = useState(false);
   /** The form for a product we don't have, opened from the card. */
   const [addingProduct, setAddingProduct] = useState(false);
+  /** Taken from the card of a product nobody has listed yet. */
+  const [newProductPhoto, setNewProductPhoto] = useState<File | null>(null);
+  const { addPhoto: addProductPhoto, adding: addingProductPhoto } = useAddProductPhoto();
+  const handleProductPhoto = async (file: File) => {
+    const product = state.product;
+    if (!product) return;
+    const imageUrl = await addProductPhoto(product, file);
+    if (imageUrl) dispatch({ type: "PRODUCT_PHOTO", upc: product.upc, imageUrl });
+  };
   /** Why the last tap on the camera button got no price. */
   const [readError, setReadError] = useState<string | null>(null);
   const [muted, setMuted] = useState(false);
@@ -570,7 +621,10 @@ export default function ScanTab() {
     setReadError(null);
     if (state.phase !== "scanningBarcode") setBarcodeHint(null);
     if (state.phase !== "confirm") setDetailsOpen(false);
-    if (state.phase !== "productNotFound") setAddingProduct(false);
+    if (state.phase !== "productNotFound") {
+      setAddingProduct(false);
+      setNewProductPhoto(null);
+    }
     // Clear OCR debug when not in price scanning phase
     if (state.phase !== "scanningPrice") {
       setOcrDebugText(null);
@@ -1178,9 +1232,57 @@ export default function ScanTab() {
     };
   }, [state.phase, receiptAutoMode, capturedReceiptImage, isReceiptCapturing, drawReceiptBoundsOverlay, captureReceiptWithBounds]);
 
+  const storeOptions: StoreOption[] = useMemo(() => {
+    if (!storesList || !Array.isArray(storesList)) return [];
+    // Filter to only show visible locations (not hidden, and kind="location")
+    return storesList
+      .filter((s) => s.kind === "location" && s.hidden !== true)
+      .map((s) => ({
+        id: String(s._id),
+        name: s.name,
+        chainName: s.chainName,
+        address: s.address,
+        lat: s.lat,
+        lng: s.lng,
+      }));
+  }, [storesList]);
+
+  const availableStores: StoreInfo[] = useMemo(() => {
+    return storeOptions.map(s => ({
+      id: s.id,
+      name: s.name,
+      chainName: s.chainName,
+    }));
+  }, [storeOptions]);
+
+  const currentStore = useMemo(() => {
+    return availableStores.find(s => s.id === selectedStoreId) ?? null;
+  }, [availableStores, selectedStoreId]);
+
+  /**
+   * Learned shorthand memory, scoped to the current chain.
+   *
+   * Receipt shorthand is chain-specific ("GV ..." only means Great Value at
+   * Walmart), so knowledge is keyed by chain with a global fallback. Every
+   * confirmation the user makes writes here, and every later receipt at this
+   * chain reads it instantly — no LLM, no OFF round trip.
+   */
+  const shorthandMemory = useMemo(() => {
+    return createConvexMemoryProvider(convexClient, currentStore?.chainName || undefined);
+  }, [convexClient, currentStore?.chainName]);
+
+  /** Bumped when a receipt is left, so its result can't turn up in the next one. */
+  const receiptRunRef = useRef(0);
+  const leaveReceipt = useCallback(() => {
+    receiptRunRef.current++;
+    dispatch({ type: "RECEIPT_COMPLETE" });
+  }, []);
+
   // Process captured receipt image
   const processReceiptImage = useCallback(async (imageDataUrl: string) => {
     if (!selectedStoreId) return;
+    const run = ++receiptRunRef.current;
+    const left = () => run !== receiptRunRef.current;
 
     dispatch({ type: "RECEIPT_CAPTURED", image: imageDataUrl });
     setCapturedReceiptImage(null); // Clear preview
@@ -1193,7 +1295,7 @@ export default function ScanTab() {
           storeName: currentStore?.name || "Store",
         },
         (step: ProcessingStep, progress: number) => {
-          dispatch({ type: "RECEIPT_PROCESSING_UPDATE", step, progress });
+          if (!left()) dispatch({ type: "RECEIPT_PROCESSING_UPDATE", step, progress });
         },
         // Learned memory: lines this chain has confirmed before resolve
         // instantly, so a regular shopper's receipt matches almost entirely
@@ -1201,27 +1303,29 @@ export default function ScanTab() {
         shorthandMemory
       );
 
+      if (left()) return;
       if (result.items.length === 0) {
         addToast({
           type: "error",
           title: "No items found",
           message: "Could not extract items from receipt. Try again with better lighting.",
         });
-        dispatch({ type: "SWITCH_TO_BARCODE" });
+        leaveReceipt();
         return;
       }
 
       dispatch({ type: "RECEIPT_PARSED", receipt: result });
     } catch (err) {
+      if (left()) return;
       console.error("[ScanTab] Receipt processing error:", err);
       addToast({
         type: "error",
         title: "Processing failed",
         message: err instanceof Error ? err.message : "Failed to process receipt",
       });
-      dispatch({ type: "SWITCH_TO_BARCODE" });
+      leaveReceipt();
     }
-  }, [selectedStoreId, addToast]);
+  }, [selectedStoreId, addToast, currentStore?.chainName, currentStore?.name, shorthandMemory, leaveReceipt]);
 
   // Confirm receipt capture and start processing
   const confirmReceiptCapture = useCallback(() => {
@@ -1367,6 +1471,8 @@ export default function ScanTab() {
         matchMethod: "user_selected",
         scannedBarcode,
         replacedUpc: receiptItem.replacedUpc ?? (before !== product.upc ? before : undefined),
+        // A photo of the package stays with it, not with what we took it for.
+        photo: before && before !== product.upc ? undefined : receiptItem.photo,
         checkNote: undefined,
         skipped: false,
         userCorrected: true,
@@ -1380,6 +1486,38 @@ export default function ScanTab() {
     if (product.nameFrom === "reader") dispatch({ type: "RECEIPT_ITEM_SCAN_CANCEL" });
     else dispatch({ type: "RECEIPT_ITEM_REVIEWED", itemId: receiptItem.id });
   }, [receiptItem]);
+
+  /**
+   * A photo of a receipt line's package. It's saved with the receipt. While we
+   * don't know the product for certain, its name is read off the photo too.
+   */
+  const addReceiptPhoto = useCallback(async (item: ReceiptItem, file: File) => {
+    const update = (updates: Partial<ReceiptItem>) =>
+      dispatch({ type: "RECEIPT_ITEM_UPDATE", itemId: item.id, updates, sameProduct: true });
+    const guess = item.matchedProduct?.nameFrom === "reader" ? item.matchedProduct : null;
+    try {
+      const photo = await preparePhoto(file);
+      update({ photo: { url: photo } });
+      const [storageId, read] = await Promise.all([
+        generateUploadUrl().then((uploadUrl) => storePhoto(photo, uploadUrl)),
+        guess || !item.matchedProduct ? readPackage(photo) : null,
+      ]);
+      update({
+        photo: { url: photo, storageId },
+        ...(read && { packageRead: read }),
+        ...(read && guess && {
+          matchedProduct: { ...guess, name: read.name!, brand: read.brand ?? guess.brand, sizeText: read.sizeText ?? guess.sizeText },
+        }),
+      });
+      if (!read && (guess || !item.matchedProduct)) {
+        addToast({ type: "info", title: "Photo added", message: "We couldn't read the name on it, so type it in." });
+      }
+    } catch (err) {
+      console.error("[ScanTab] Couldn't add a product photo:", err);
+      update({ photo: undefined });
+      addToast({ type: "error", title: "Photo didn't upload", message: "Try again in a moment." });
+    }
+  }, [generateUploadUrl, addToast]);
 
   const [isLinkingBarcode, setIsLinkingBarcode] = useState(false);
   /** Bumped whenever the scan is left, so a slow lookup can't link afterwards. */
@@ -1689,45 +1827,6 @@ export default function ScanTab() {
   }, [manualBarcodeInput]);
 
   // ---------- Convert stores to UI format ----------
-  const storeOptions: StoreOption[] = useMemo(() => {
-    if (!storesList || !Array.isArray(storesList)) return [];
-    // Filter to only show visible locations (not hidden, and kind="location")
-    return storesList
-      .filter((s) => s.kind === "location" && s.hidden !== true)
-      .map((s) => ({
-        id: String(s._id),
-        name: s.name,
-        chainName: s.chainName,
-        address: s.address,
-        lat: s.lat,
-        lng: s.lng,
-      }));
-  }, [storesList]);
-
-  const availableStores: StoreInfo[] = useMemo(() => {
-    return storeOptions.map(s => ({
-      id: s.id,
-      name: s.name,
-      chainName: s.chainName,
-    }));
-  }, [storeOptions]);
-
-  const currentStore = useMemo(() => {
-    return availableStores.find(s => s.id === selectedStoreId) ?? null;
-  }, [availableStores, selectedStoreId]);
-
-  /**
-   * Learned shorthand memory, scoped to the current chain.
-   *
-   * Receipt shorthand is chain-specific ("GV ..." only means Great Value at
-   * Walmart), so knowledge is keyed by chain with a global fallback. Every
-   * confirmation the user makes writes here, and every later receipt at this
-   * chain reads it instantly — no LLM, no OFF round trip.
-   */
-  const shorthandMemory = useMemo(() => {
-    return createConvexMemoryProvider(convexClient, currentStore?.chainName || undefined);
-  }, [convexClient, currentStore?.chainName]);
-
   // ---------- Price data for the sheet ----------
   const priceData: PriceData = useMemo(() => {
     const inferred = state.inferredPrice;
@@ -1959,6 +2058,7 @@ export default function ScanTab() {
           productBrand: i.matchedProduct?.brand,
           productSizeText: i.matchedProduct?.sizeText ?? price.sizeText,
           nameCorrected: i.nameCorrected || undefined,
+          photoStorageId: i.photo?.storageId as Id<"_storage"> | undefined,
           ...price,
           quantity: i.quantity,
           matchConfidence: i.matchConfidence,
@@ -2024,6 +2124,15 @@ export default function ScanTab() {
           upc: item.matchedProduct!.upc,
           displayName: item.matchedProduct?.name,
           replacedUpc: item.replacedUpc,
+        });
+      }
+
+      // Lines the shopper said were wrong and never matched to anything else.
+      for (const item of receipt.items) {
+        const { normalized, isEmpty } = normalizeShorthand(item.rawText || item.productName);
+        if (item.matchedProduct || !item.replacedUpc || isEmpty) continue;
+        void shorthandMemory.recordRejection?.({ normalized, rejectedUpc: item.replacedUpc }).catch((err) => {
+          if (IS_DEV) console.warn("[Receipt] couldn't record a wrong match:", err);
         });
       }
 
@@ -2290,6 +2399,8 @@ export default function ScanTab() {
       title: productMatch?.name ?? "",
       subtitle: [productMatch?.brand, productMatch?.sizeText].filter(Boolean).join(" · ") || undefined,
       imageUrl: productMatch?.imageUrl,
+      onAddPhoto: state.product ? (file: File) => void handleProductPhoto(file) : undefined,
+      addingPhoto: addingProductPhoto,
       loading: false,
       onDismiss: resetAll,
     };
@@ -2302,6 +2413,10 @@ export default function ScanTab() {
           title: productGuess?.name || "New product",
           subtitle: productGuess?.brand || `Barcode ${state.barcode}`,
           message: "Not in OpenAisle yet.",
+          onAddPhoto: (file: File) => {
+            setNewProductPhoto(file);
+            setAddingProduct(true);
+          },
           action: { label: "Add this product", icon: <Plus />, onClick: () => setAddingProduct(true) },
         };
       case "scanningPrice": {
@@ -2399,6 +2514,7 @@ export default function ScanTab() {
           onSubmit={handleManualProductSubmit}
           onCancel={backToBarcode}
           suggestion={productGuess}
+          initialPhoto={newProductPhoto}
           ownerKey={ownerKey}
         />
       )}
@@ -2508,6 +2624,7 @@ export default function ScanTab() {
               <ReceiptProcessing
                 step={state.receiptProcessingStep}
                 progress={state.receiptProcessingProgress || 0}
+                onCancel={leaveReceipt}
                 className="h-full"
               />
             </div>
@@ -2532,6 +2649,8 @@ export default function ScanTab() {
                   dispatch({ type: "RECEIPT_ITEM_REVIEWED", itemId: id });
                 }}
                 onConfirmAll={() => { void handleSaveReceipt(); }}
+                onLeave={leaveReceipt}
+                onAddPhoto={(item, file) => void addReceiptPhoto(item, file)}
                 check={state.receiptCheck}
                 onRetryCheck={() => dispatch({ type: "RECEIPT_CHECK_RETRY" })}
               />
@@ -2559,6 +2678,8 @@ export default function ScanTab() {
                   dispatch({ type: "RECEIPT_ITEM_UPDATE", itemId: item.id, updates: { skipped: true } });
                   dispatch({ type: "RECEIPT_ITEM_REVIEWED", itemId: item.id });
                 }}
+                onWrong={() => dispatch({ type: "RECEIPT_ITEM_WRONG", itemId: state.parsedReceipt!.items[state.currentReceiptItemIndex!].id })}
+                onAddPhoto={(file) => void addReceiptPhoto(state.parsedReceipt!.items[state.currentReceiptItemIndex!], file)}
                 onSearchProduct={handleReceiptProductSearch}
                 searchResults={receiptSearchResults}
                 searchMessage={receiptSearchMessage}
@@ -2867,6 +2988,8 @@ export default function ScanTab() {
         onEditPrice={(cents) => setEditedPriceCents(cents)}
         onRemoveDeal={() => setDealRemoved(true)}
         onToggleStoreBrand={(val) => setIsStoreBrand(val)}
+        onAddProductPhoto={(file) => void handleProductPhoto(file)}
+        addingProductPhoto={addingProductPhoto}
         onAddPhoto={(file) => {
           setEvidencePhoto(file);
           addToast({

@@ -2,7 +2,7 @@
 
 import * as React from "react";
 import { cn } from "@/lib/utils";
-import { ProductImage } from "@/components/ui/product-image";
+import { AddablePhoto, ProductImage } from "@/components/ui/product-image";
 import { ConfidencePill } from "@/components/ui/confidence-pill";
 import { Button } from "@/components/ui/button";
 import {
@@ -24,6 +24,9 @@ interface ReceiptItemReviewProps {
   onConfirm: () => void;
   onEdit: (data: Partial<ReceiptItem>) => void;
   onSkip: () => void;
+  /** "That's not what I bought." Unlinks it, so the right one can be found. */
+  onWrong?: () => void;
+  onAddPhoto?: (file: File) => void;
   onSearchProduct: (query: string) => void;
   /** Point the camera at the package instead. */
   onScanBarcode?: () => void;
@@ -50,6 +53,8 @@ export function ReceiptItemReview({
   onConfirm,
   onEdit,
   onSkip,
+  onWrong,
+  onAddPhoto,
   onSearchProduct,
   onScanBarcode,
   searchResults,
@@ -73,6 +78,27 @@ export function ReceiptItemReview({
   const [name, setName] = React.useState(product?.name ?? "");
   const [brand, setBrand] = React.useState(product?.brand ?? item.brand ?? "");
   const [size, setSize] = React.useState(product?.sizeText ?? item.sizeText ?? "");
+
+  // With a barcode the product is certain, so only its name can be wrong.
+  const hasItsBarcode = !!product && (item.scannedBarcode || item.matchMethod === "upc_receipt");
+  const canSayWrong = !!product && !isGuess && !isNaming && (hasItsBarcode || !!onWrong);
+  const read = item.packageRead;
+  const isReadingPhoto = !!item.photo && !item.photo.storageId && (isGuess || !product);
+
+  // A photo of the package has just been read: use what it says.
+  const usedRead = React.useRef(read);
+  React.useEffect(() => {
+    if (!read?.name || usedRead.current === read) return;
+    usedRead.current = read;
+    setName(read.name);
+    if (read.brand) setBrand(read.brand);
+    if (read.sizeText) setSize(read.sizeText);
+    if (product) return;
+    const words = [read.brand, read.name].filter(Boolean).join(" ");
+    setShowSearch(true);
+    setSearchQuery(words);
+    onSearchProduct(words);
+  }, [read, product, onSearchProduct]);
 
   const saveName = () => {
     if (!product || !name.trim()) return;
@@ -173,25 +199,24 @@ export function ReceiptItemReview({
         {/* Matched Product Card */}
         <div className="p-4 rounded-2xl bg-white/70 border border-black/10">
           <div className="flex gap-3">
-            {item.matchedProduct?.imageUrl ? (
-              <ProductImage
-                src={item.matchedProduct.imageUrl}
-                alt={item.matchedProduct.name}
-                size="lg"
-              />
-            ) : (
-              <div className="size-16 rounded-xl bg-black/5 flex items-center justify-center shrink-0">
-                <Store className="size-6 text-black/40" />
-              </div>
-            )}
+            <AddablePhoto
+              src={product?.imageUrl ?? item.photo?.url}
+              alt={product?.name ?? item.productName}
+              className="size-24 shrink-0"
+              onAdd={onAddPhoto}
+            />
             
             <div className="flex-1 min-w-0">
               {isNaming ? (
                 <p className="text-sm text-black/70">
-                  {isGuess && item.searchFailed
+                  {isReadingPhoto
+                    ? "Reading the name off your photo…"
+                    : isGuess && read
+                    ? "We read this off your photo. Check it against the package."
+                    : isGuess && item.searchFailed
                     ? "The product database is busy, so this name is our guess from the receipt. Look it up again, or check it against the package."
                     : isGuess
-                    ? "No product database lists this barcode, so this name is our guess from the receipt. Check it against the package."
+                    ? "No product database lists this barcode, so this name is our guess from the receipt. Take a photo of the package to read its name, or type it."
                     : "Type it the way the package does."}
                 </p>
               ) : (
@@ -209,18 +234,24 @@ export function ReceiptItemReview({
                   <span className="text-xs text-black/40">
                     {item.scannedBarcode || item.matchMethod === "upc_receipt" ? "from its barcode" : `via ${item.matchMethod.replace("_", " ")}`}
                   </span>
-                  <button
-                    onClick={() => setIsNaming(true)}
-                    className="-my-3 ml-auto flex h-11 items-center gap-1 text-sm font-medium text-[#5a37e0]"
-                  >
-                    <Edit3 className="size-3.5" />
-                    Fix name
-                  </button>
+                  {hasItsBarcode && (
+                    <button
+                      onClick={() => setIsNaming(true)}
+                      className="-my-3 ml-auto flex h-11 items-center gap-1 text-sm font-medium text-[#5a37e0]"
+                    >
+                      <Edit3 className="size-3.5" />
+                      Fix name
+                    </button>
+                  )}
                 </div>
               ) : (
                 <p className="mt-2 text-sm font-medium text-amber-700">
-                  {item.searchFailed
+                  {isReadingPhoto
+                    ? "Reading the name off your photo…"
+                    : item.searchFailed
                     ? "The product search didn't answer. Try it again below."
+                    : item.replacedUpc
+                    ? "Thanks, we've taken that one off. Which product is it?"
                     : "Not matched to a product yet"}
                 </p>
               )}
@@ -282,7 +313,7 @@ export function ReceiptItemReview({
 
           {/* The barcode on the package settles it; a search is a good guess. */}
           <p className="mt-4 text-sm text-black/60">
-            {item.matchedProduct ? "Not the right product?" : "Have the product with you?"}
+            {item.matchedProduct ? "Not the right product?" : "Have the product with you? Scan it, or add a photo and we'll read its name."}
           </p>
           <div className="mt-2 flex gap-2">
             {onScanBarcode && (
@@ -448,25 +479,40 @@ export function ReceiptItemReview({
         
         {/* Actions */}
         <div className="flex gap-2 pt-2">
-          <button
-            onClick={onSkip}
-            className="flex-1 flex items-center justify-center gap-2 rounded-2xl px-4 py-3.5 bg-black/5 text-black/70 font-medium"
-          >
-            <SkipForward className="size-4" />
-            Skip
-          </button>
+          {canSayWrong ? (
+            <button
+              onClick={hasItsBarcode ? () => setIsNaming(true) : onWrong}
+              className="flex-1 flex items-center justify-center gap-2 rounded-2xl px-4 py-3.5 bg-red-50 text-red-700 font-medium"
+            >
+              <X className="size-4" />
+              This is wrong
+            </button>
+          ) : (
+            <button
+              onClick={onSkip}
+              className="flex-1 flex items-center justify-center gap-2 rounded-2xl px-4 py-3.5 bg-black/5 text-black/70 font-medium"
+            >
+              <SkipForward className="size-4" />
+              Skip
+            </button>
+          )}
           <button
             onClick={() => {
               if (isNaming) saveName();
               onConfirm();
             }}
-            disabled={!product || (isNaming && !name.trim())}
+            disabled={!product || isReadingPhoto || (isNaming && !name.trim())}
             className="disabled:bg-black/10 disabled:text-black/40 flex-1 flex items-center justify-center gap-2 rounded-2xl px-4 py-3.5 bg-[#6c47ff] text-white font-medium active:scale-[0.98] transition-transform"
           >
             <Check className="size-4" />
             {!product ? "Scan or search first" : isNaming ? "Name is right" : "Confirm"}
           </button>
         </div>
+        {canSayWrong && (
+          <button onClick={onSkip} className="h-11 w-full text-sm font-medium text-black/60">
+            Skip this item
+          </button>
+        )}
       </div>
     </div>
   );

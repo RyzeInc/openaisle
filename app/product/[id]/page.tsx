@@ -4,11 +4,12 @@ import { useParams, useRouter } from "next/navigation";
 import { useQuery, useMutation } from "convex/react";
 import { api } from "@/convex/_generated/api";
 import type { Id } from "@/convex/_generated/dataModel";
+import { useAddProductPhoto } from "@/lib/useAddProductPhoto";
 import { useOwnerKey } from "@/lib/useOwnerKey";
 import { useToast } from "@/components/ui/toast";
 import { ArrowLeft, Heart, Share2, AlertTriangle } from "lucide-react";
 import { SkeletonProductDetail } from "@/components/ui/skeleton";
-import { ProductImage, ProductImageGallery } from "@/components/ui/product-image";
+import { AddablePhoto, ProductImageGallery } from "@/components/ui/product-image";
 import { formatUnitPrice } from "@/lib/priceBasisInference";
 import { parsePackageSize } from "@/lib/scanner/packageSize";
 import { ConfidenceBadge, DisputeBadge } from "@/components/prices";
@@ -23,6 +24,7 @@ export default function ProductDetailPage() {
   const router = useRouter();
   const { ownerKey, ready } = useOwnerKey();
   const { addToast } = useToast();
+  const { addPhoto, adding: addingPhoto } = useAddProductPhoto();
   
   const productId = params.id as string;
   
@@ -242,7 +244,7 @@ export default function ProductDetailPage() {
         <ProductImageGallery images={images} />
       ) : (
         <div className="aspect-square bg-zinc-100 flex items-center justify-center">
-          <ProductImage src={null} alt={product.name} size="xl" />
+          <AddablePhoto alt={product.name} size="xl" adding={addingPhoto} onAdd={(file) => void addPhoto(product, file)} />
         </div>
       )}
       

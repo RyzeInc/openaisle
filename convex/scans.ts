@@ -1,4 +1,5 @@
 import { mutation } from "./_generated/server";
+import { attachPhoto, searchTextFor } from "./lib/catalog";
 import { v } from "convex/values";
 import type { Id } from "./_generated/dataModel";
 import { resolveOwnerForWrite } from "./lib/auth";
@@ -92,7 +93,7 @@ export const confirmShelfScan = mutation({
       known.brand !== existingProduct?.brand ||
       known.sizeText !== existingProduct?.sizeText
     ) {
-      await ctx.db.patch(productId, { ...known, updatedAt: now });
+      await ctx.db.patch(productId, { ...known, searchText: searchTextFor({ ...known, upc: args.upc }), updatedAt: now });
     }
 
     const product = await ctx.db.get(productId);
@@ -302,6 +303,8 @@ export const confirmReceiptScan = mutation({
       productSizeText: v.optional(v.string()),
       /** The shopper typed the name, so it replaces an earlier unlisted one. */
       nameCorrected: v.optional(v.boolean()),
+      /** The shopper's photo, for a product without one. */
+      photoStorageId: v.optional(v.id("_storage")),
       priceCents: v.number(),
       priceBasis: v.optional(v.string()),
       // A sale or member price, e.g. "Savings with Prime".
@@ -390,12 +393,17 @@ export const confirmReceiptScan = mutation({
       // Blanks are filled in. Only an unlisted product can be renamed.
       const rename = item.nameCorrected && !existingProduct?.source && !existingProduct?.moderationStatus;
       const pick = (ours?: string, theirs?: string) => (rename ? theirs || ours : ours || theirs);
-      await ctx.db.patch(productId, {
+      const known = {
         name: pick(existingProduct?.name, item.productName),
         brand: pick(existingProduct?.brand, item.productBrand),
         sizeText: pick(existingProduct?.sizeText, item.productSizeText),
+      };
+      await ctx.db.patch(productId, {
+        ...known,
+        searchText: searchTextFor({ ...known, upc: item.upc }),
         updatedAt: now,
       });
+      if (item.photoStorageId) await attachPhoto(ctx, productId, item.photoStorageId, owner.ownerKey);
 
       const product = await ctx.db.get(productId);
       const name = product?.name || item.productName || `UPC ${item.upc}`;

@@ -13,39 +13,9 @@ import {
   activeVisionProvider,
   activeVisionModel,
 } from "@/lib/ml/visionClient";
+import { extractJson, splitDataUrl } from "@/lib/ml/modelJson";
 
 export const maxDuration = 30; // seconds
-
-/** Strip a reasoning model's <think>…</think> trace, then extract the JSON object. */
-function extractJson(content: string): Record<string, unknown> | null {
-  const cleaned = content.replace(/<think>[\s\S]*?<\/think>/g, "").trim();
-
-  // Direct parse
-  try {
-    return JSON.parse(cleaned);
-  } catch {
-    // ignore
-  }
-  // Fenced code block
-  const fenced = cleaned.match(/```(?:json)?\s*([\s\S]*?)```/);
-  if (fenced) {
-    try {
-      return JSON.parse(fenced[1].trim());
-    } catch {
-      // ignore
-    }
-  }
-  // First balanced-looking object
-  const obj = cleaned.match(/\{[\s\S]*\}/);
-  if (obj) {
-    try {
-      return JSON.parse(obj[0]);
-    } catch {
-      // ignore
-    }
-  }
-  return null;
-}
 
 export async function POST(request: NextRequest) {
   try {
@@ -63,15 +33,7 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ error: "imageBase64 is required" }, { status: 400 });
     }
 
-    // Strip a data URL prefix if present, detect mime.
-    let mimeType = "image/jpeg";
-    let rawBase64 = imageBase64;
-    if (rawBase64.includes(",")) {
-      const parts = rawBase64.split(",");
-      const mimeMatch = parts[0].match(/data:([^;]+)/);
-      if (mimeMatch) mimeType = mimeMatch[1];
-      rawBase64 = parts[1];
-    }
+    const { data: rawBase64, mimeType } = splitDataUrl(imageBase64);
 
     let userText = "Read this shelf price tag and extract all price forms.";
     if (productContext?.name) {

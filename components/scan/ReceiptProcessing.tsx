@@ -8,6 +8,7 @@ import type { ProcessingStep } from "@/lib/receipt/types";
 interface ReceiptProcessingProps {
   step: ProcessingStep;
   progress: number;
+  onCancel?: () => void;
   className?: string;
 }
 
@@ -24,7 +25,7 @@ const STEP_ORDER: ProcessingStep[] = ["uploading", "ocr", "parsing", "matching",
 /**
  * ReceiptProcessing - Scanner-style loading UI
  */
-export function ReceiptProcessing({ step, progress, className }: ReceiptProcessingProps) {
+export function ReceiptProcessing({ step, progress, onCancel, className }: ReceiptProcessingProps) {
   const currentStepIndex = STEP_ORDER.indexOf(step);
   const stepInfo = STEP_INFO[step];
   
@@ -103,6 +104,11 @@ export function ReceiptProcessing({ step, progress, className }: ReceiptProcessi
         <p className="text-center text-sm text-white/40">
           Extracting prices from your receipt...
         </p>
+        {onCancel && (
+          <button type="button" onClick={onCancel} className="mx-auto mt-4 block h-12 rounded-full bg-white/10 px-8 text-sm font-semibold text-white">
+            Cancel
+          </button>
+        )}
       </div>
       
       {/* CSS for scan animation */}

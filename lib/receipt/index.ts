@@ -21,7 +21,6 @@ export {
   matchAllReceiptItems,
   getHistoricalMatches,
   learnFromConfirmation,
-  ProductSearchError,
   isScaleLabel,
   type ShorthandMemoryProvider,
   type MemoryHit,
@@ -212,3 +211,4 @@ export function extractTrainingData(
       originalConfidence: item.matchConfidence,
     }));
 }
+export { ProductSearchError } from "@/lib/publicSearch";

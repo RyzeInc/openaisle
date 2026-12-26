@@ -2,16 +2,16 @@
 
 import * as React from "react";
 import { cn } from "@/lib/utils";
-import { ProductImage } from "@/components/ui/product-image";
+import { AddablePhoto } from "@/components/ui/product-image";
 import { ConfidencePill } from "@/components/ui/confidence-pill";
 import {
   Check,
   AlertCircle,
   ChevronRight,
-  Store,
   Calendar,
   Receipt,
   SkipForward,
+  X,
   CheckCircle2,
   Loader2,
   ScanBarcode,
@@ -32,6 +32,9 @@ interface ReceiptItemsGridProps {
   /** The second look at every match, once they've all been reviewed. */
   check?: "checking" | "failed" | "done";
   onRetryCheck?: () => void;
+  /** Go back to scanning without saving. */
+  onLeave?: () => void;
+  onAddPhoto?: (item: ReceiptItem, file: File) => void;
   className?: string;
 }
 
@@ -55,6 +58,8 @@ export function ReceiptItemsGrid({
   onConfirmAll,
   check,
   onRetryCheck,
+  onLeave,
+  onAddPhoto,
   className,
 }: ReceiptItemsGridProps) {
   // The list is rebuilt after each item, so go back to where they were.
@@ -62,6 +67,8 @@ export function ReceiptItemsGrid({
   React.useEffect(() => {
     if (currentReviewIndex > 0) selectedRef.current?.scrollIntoView({ block: "center" });
   }, [currentReviewIndex]);
+
+  const [isLeaving, setIsLeaving] = React.useState(false);
 
   // Filter to only product items (not tax, subtotal, etc.)
   const productItems = items.filter(
@@ -77,7 +84,8 @@ export function ReceiptItemsGrid({
   const needsReviewItems = productItems.filter(i => i.flags.needsReview && !reviewedItems.has(i.id));
   const doubted = productItems.filter(i => i.checkNote && !reviewedItems.has(i.id)).length;
   const allReviewed = confirmedCount >= totalCount;
-  const canSave = allReviewed && savedCount > 0 && check !== "checking";
+  const isAddingPhoto = productItems.some(i => i.photo && !i.photo.storageId && !i.skipped);
+  const canSave = allReviewed && savedCount > 0 && check !== "checking" && !isAddingPhoto;
   
   // Format price
   const formatPrice = (cents: number) => `$${(cents / 100).toFixed(2)}`;
@@ -94,7 +102,7 @@ export function ReceiptItemsGrid({
   };
 
   return (
-    <div className={cn("flex h-full flex-col bg-[#F4EFE6]", className)}>
+    <div className={cn("relative flex h-full flex-col bg-[#F4EFE6]", className)}>
       {/* Everything but the save button scrolls */}
       <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain">
       {/* Header with receipt info */}
@@ -123,6 +131,16 @@ export function ReceiptItemsGrid({
               )}
             </div>
           </div>
+          {onLeave && (
+            <button
+              type="button"
+              onClick={() => setIsLeaving(true)}
+              aria-label="Leave this receipt"
+              className="-mr-1 -mt-1 flex size-11 shrink-0 items-center justify-center rounded-full bg-black/5 text-black/60"
+            >
+              <X className="size-5" />
+            </button>
+          )}
         </div>
         
         {/* Progress bar */}
@@ -189,17 +207,13 @@ export function ReceiptItemsGrid({
             >
               {/* Product image or status icon */}
               <div className="relative shrink-0">
-                {item.matchedProduct?.imageUrl ? (
-                  <ProductImage
-                    src={item.matchedProduct.imageUrl}
-                    alt={item.productName}
-                    size="md"
-                  />
-                ) : (
-                  <div className="size-12 rounded-xl bg-black/5 flex items-center justify-center">
-                    <Store className="size-5 text-black/40" />
-                  </div>
-                )}
+                <AddablePhoto
+                  src={item.matchedProduct?.imageUrl ?? item.photo?.url}
+                  alt={item.matchedProduct?.name || item.productName}
+                  className="size-16"
+                  adding={!!item.photo && !item.photo.storageId}
+                  onAdd={onAddPhoto && ((file) => onAddPhoto(item, file))}
+                />
                 
                 {/* Status badge */}
                 {isDone && (
@@ -244,6 +258,13 @@ export function ReceiptItemsGrid({
                 )}
                 {item.checkNote && !isReviewed && (
                   <p className="mt-1 text-xs font-medium text-amber-700">{item.checkNote}</p>
+                )}
+                {/* The row opens the item anyway. This says so. */}
+                {item.matchedProduct && !isGuess && (
+                  <p className="mt-1 text-xs font-semibold text-[#5a37e0]">{isReviewed ? "Change" : "Not right? Fix it"}</p>
+                )}
+                {!item.matchedProduct && isReviewed && (
+                  <p className="mt-1 text-xs font-semibold text-[#5a37e0]">Change</p>
                 )}
               </div>
               
@@ -365,7 +386,9 @@ export function ReceiptItemsGrid({
         >
           {check === "checking" ? <Loader2 className="size-4 animate-spin" /> : <Check className="size-4" />}
           {allReviewed
-            ? check === "checking"
+            ? isAddingPhoto
+              ? "Adding your photo…"
+              : check === "checking"
               ? "Double-checking every match…"
               : savedCount > 0
               ? `Save ${savedCount} ${savedCount === 1 ? "price" : "prices"}`
@@ -378,6 +401,27 @@ export function ReceiptItemsGrid({
           Your contributions help others shop smarter 🙏
         </p>
       </div>
+
+      {isLeaving && (
+        <div className="absolute inset-0 z-30 flex items-end bg-black/50 p-4" onClick={() => setIsLeaving(false)}>
+          <div
+            role="alertdialog"
+            aria-modal="true"
+            aria-label="Leave this receipt?"
+            onClick={(e) => e.stopPropagation()}
+            className="w-full rounded-3xl bg-white p-5 text-center"
+          >
+            <h3 className="text-lg font-semibold text-black">Leave this receipt?</h3>
+            <p className="mt-1 text-sm text-black/60">Nothing from it has been saved, and you&apos;ll have to scan it again.</p>
+            <button type="button" autoFocus onClick={() => setIsLeaving(false)} className="mt-4 h-12 w-full rounded-2xl bg-[#6c47ff] font-semibold text-white">
+              Keep going
+            </button>
+            <button type="button" onClick={onLeave} className="mt-2 h-12 w-full rounded-2xl bg-black/5 font-semibold text-red-700">
+              Leave without saving
+            </button>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

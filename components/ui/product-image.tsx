@@ -3,7 +3,7 @@
 import * as React from "react";
 import Image from "next/image";
 import { cn } from "@/lib/utils";
-import { ImageOff, Package } from "lucide-react";
+import { Camera, ImageOff, Loader2, Package } from "lucide-react";
 
 // ============================================
 // PRODUCT IMAGE
@@ -113,6 +113,47 @@ export function ProductImage({
         />
       )}
     </div>
+  );
+}
+
+interface AddablePhotoProps extends Pick<ProductImageProps, "src" | "alt" | "size" | "className"> {
+  /** Gets the photo the shopper took or chose. Leave out for a plain image. */
+  onAdd?: (file: File) => void;
+  adding?: boolean;
+}
+
+/**
+ * A product's photo. When there isn't one, the empty box is the button to add
+ * it: the phone offers its camera or its photo library.
+ */
+export function AddablePhoto({ src, alt, size = "md", className, onAdd, adding }: AddablePhotoProps) {
+  if (src || !onAdd) return <ProductImage src={src} alt={alt} size={size} className={className} />;
+  return (
+    <label
+      // Often inside a row that opens when tapped.
+      onClick={(e) => e.stopPropagation()}
+      className={cn(
+        "relative flex shrink-0 cursor-pointer flex-col items-center justify-center gap-1 rounded-xl border border-dashed border-black/25 bg-black/5 text-black/60",
+        "focus-within:ring-2 focus-within:ring-[#6c47ff] active:bg-black/10",
+        sizeMap[size].container,
+        className,
+      )}
+    >
+      {adding ? <Loader2 className="size-5 animate-spin" /> : <Camera className="size-5" />}
+      <span aria-hidden className="text-[11px] font-medium leading-none">{adding ? "Adding" : "Add photo"}</span>
+      <input
+        type="file"
+        accept="image/*"
+        aria-label={`Add a photo of ${alt || "this product"}`}
+        disabled={adding}
+        onChange={(e) => {
+          const file = e.target.files?.[0];
+          e.target.value = ""; // So the same photo can be tried again.
+          if (file) onAdd(file);
+        }}
+        className="sr-only"
+      />
+    </label>
   );
 }
 

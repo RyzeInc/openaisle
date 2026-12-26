@@ -2,7 +2,7 @@
 
 import * as React from "react";
 import { cn } from "@/lib/utils";
-import { ProductImage } from "@/components/ui/product-image";
+import { AddablePhoto } from "@/components/ui/product-image";
 import { PriceModule } from "@/components/ui/price-module";
 import { PriceBasisChip } from "@/components/ui/price-basis-chip";
 import { ConfidencePill, type ConfidenceLevel } from "@/components/ui/confidence-pill";
@@ -93,6 +93,9 @@ export interface UpdatePriceSheetProps {
   /** Takes off a sale that was read by mistake */
   onRemoveDeal?: () => void;
   onToggleStoreBrand: (isStoreBrand: boolean) => void;
+  /** A photo of the product itself, for one that has none. */
+  onAddProductPhoto?: (file: File) => void;
+  addingProductPhoto?: boolean;
   /** Attach a shelf-tag photo to this observation. Omit to hide the control. */
   onAddPhoto?: (file: File) => void;
   /** Name of an already-attached photo, shown as confirmation. */
@@ -270,6 +273,8 @@ export function UpdatePriceSheet({
   onEditPrice,
   onRemoveDeal,
   onToggleStoreBrand,
+  onAddProductPhoto,
+  addingProductPhoto,
   onAddPhoto,
   attachedPhotoName,
   isSaving = false,
@@ -383,10 +388,12 @@ export function UpdatePriceSheet({
         {/* A) PRODUCT CARD PREVIEW */}
         {/* ============================================ */}
         <section className="flex gap-3 bg-white/70 rounded-2xl p-3 border border-black/10">
-          <ProductImage
+          <AddablePhoto
             src={product?.imageUrl}
             alt={product?.name ?? "Product"}
             size="lg"
+            onAdd={product ? onAddProductPhoto : undefined}
+            adding={addingProductPhoto}
           />
           
           <div className="flex-1 min-w-0">

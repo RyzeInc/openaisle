@@ -20,6 +20,7 @@ import type * as items from "../items.js";
 import type * as leaderboard from "../leaderboard.js";
 import type * as lib_auth from "../lib/auth.js";
 import type * as lib_avatars from "../lib/avatars.js";
+import type * as lib_catalog from "../lib/catalog.js";
 import type * as lib_contributions from "../lib/contributions.js";
 import type * as lib_priceFields from "../lib/priceFields.js";
 import type * as market from "../market.js";
@@ -60,6 +61,7 @@ declare const fullApi: ApiFromModules<{
   leaderboard: typeof leaderboard;
   "lib/auth": typeof lib_auth;
   "lib/avatars": typeof lib_avatars;
+  "lib/catalog": typeof lib_catalog;
   "lib/contributions": typeof lib_contributions;
   "lib/priceFields": typeof lib_priceFields;
   market: typeof market;

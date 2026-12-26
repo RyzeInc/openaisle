@@ -8,7 +8,7 @@
  *   1. UPC printed on the receipt line          → exact, free. If no database
  *      lists it, the name is only a guess and the shopper is asked to check it
  *   2. Learned shorthand memory (our own DB)    → instant, free, improves with use
- *   3. Open Food Facts search                   → network, generic
+ *   3. Open Food Facts search, all sections     → network, generic
  *   4. Unmatched → user picks, and we LEARN it  → feeds step 2 forever
  *
  * How a search result is judged (brand, store, name) is in matchScore.ts.
@@ -27,6 +27,7 @@ import type {
   ConfidenceLevel,
   MatchMethod,
 } from "./types";
+import { ProductSearchError, searchFood, searchOtherSections, type PublicProduct } from "@/lib/publicSearch";
 import { normalizeShorthand } from "./shorthandNormalizer";
 import {
   brandAgrees,
@@ -35,32 +36,6 @@ import {
   scoreProduct,
   scoreToLevel,
 } from "./matchScore";
-
-// Open Food Facts. The newer search service answers a whole receipt's worth of
-// searches; the older one ranks loosely worded searches better but turns people
-// away after a few a minute, so it's only a backup.
-const SEARCH_URL = "https://search.openfoodfacts.org/search";
-const BACKUP_SEARCH_URL = "https://world.openfoodfacts.org/cgi/search.pl";
-const BACKUP_SEARCH_GAP_MS = 7000;
-const PRODUCT_FIELDS =
-  "code,product_name,product_name_en,brands,quantity,image_url,image_small_url,image_front_small_url,categories_tags,countries_tags";
-const REQUEST_TIMEOUT_MS = 8000;
-
-/** The product database couldn't be reached. Not the same as finding nothing. */
-export class ProductSearchError extends Error {}
-
-interface OFFProduct {
-  code: string;
-  product_name?: string;
-  product_name_en?: string;
-  brands?: string | string[];
-  quantity?: string;
-  image_url?: string;
-  image_small_url?: string;
-  image_front_small_url?: string;
-  categories_tags?: string[];
-  countries_tags?: string[];
-}
 
 /**
  * A learned-memory hit, as returned by convex `shorthandMemory.lookup`.
@@ -94,49 +69,13 @@ export interface ShorthandMemoryProvider {
   recordRejection?(params: { normalized: string; rejectedUpc?: string }): Promise<void>;
 }
 
-async function getJson(url: string): Promise<any> {
-  const response = await fetch(url, { signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS) });
-  if (!response.ok) throw new ProductSearchError(`Product database answered ${response.status}`);
-  return response.json();
-}
-
-/**
- * Every word has to appear in the product's name, so wording matters. It
- * doesn't look at the brand field, so enough come back to find the brand here.
- */
-async function searchOFF(query: string): Promise<OFFProduct[]> {
-  const params = new URLSearchParams({ q: query, page_size: "100", langs: "en", fields: PRODUCT_FIELDS });
-  const url = `${SEARCH_URL}?${params}`;
+/** Products already in OpenAisle, whoever named them. Empty if it can't be asked. */
+async function searchOurs(query: string): Promise<MatchedProduct[]> {
   try {
-    return (await getJson(url)).hits ?? [];
+    const response = await fetch(`/api/products?q=${encodeURIComponent(query)}`, { signal: AbortSignal.timeout(5000) });
+    return response.ok ? ((await response.json()).products ?? []) : [];
   } catch {
-    await new Promise((resolve) => setTimeout(resolve, 600));
-    try {
-      return (await getJson(url)).hits ?? [];
-    } catch (err) {
-      throw err instanceof ProductSearchError ? err : new ProductSearchError(String(err));
-    }
-  }
-}
-
-let lastBackupSearch = 0;
-
-/** Null when it isn't worth asking yet, or it didn't answer. */
-async function searchBackup(query: string): Promise<OFFProduct[] | null> {
-  if (Date.now() - lastBackupSearch < BACKUP_SEARCH_GAP_MS) return null;
-  lastBackupSearch = Date.now();
-  const params = new URLSearchParams({
-    search_terms: query,
-    search_simple: "1",
-    action: "process",
-    json: "1",
-    page_size: "20",
-    fields: PRODUCT_FIELDS,
-  });
-  try {
-    return (await getJson(`${BACKUP_SEARCH_URL}?${params}`)).products ?? [];
-  } catch {
-    return null;
+    return [];
   }
 }
 
@@ -175,7 +114,7 @@ function barcodeAsker(): AskBarcode {
 }
 
 /** Search results list brands as tags: "xx:trader-joe-s" is "Trader Joe's". */
-function readBrand(brands: OFFProduct["brands"]): string | undefined {
+function readBrand(brands: PublicProduct["brands"]): string | undefined {
   const first = (Array.isArray(brands) ? brands[0] : brands?.split(",")[0])?.trim();
   if (!first || /^(\w\w:)?n\/?a$/i.test(first)) return undefined;
   if (!/^\w\w:/.test(first)) return first;
@@ -187,7 +126,7 @@ function readBrand(brands: OFFProduct["brands"]): string | undefined {
     .replace(/(^| )[a-z]/g, (c) => c.toUpperCase());
 }
 
-function toMatchedProduct(product: OFFProduct): MatchedProduct {
+function toMatchedProduct(product: PublicProduct): MatchedProduct {
   return {
     upc: product.code,
     name: product.product_name_en || product.product_name || "Unknown Product",
@@ -216,7 +155,7 @@ export interface ProductSearchContext {
 }
 
 function rank(
-  products: OFFProduct[],
+  products: PublicProduct[],
   line: { productName: string; brand?: string | null },
   storeName?: string | null,
 ): ProductSearchResult[] {
@@ -265,33 +204,43 @@ export function searchPhrases(line: { productName: string; brand?: string | null
 async function findProducts(
   line: { productName: string; brand?: string | null; searchQuery?: string },
   storeName?: string | null,
+  /** Someone typed it, so every section is worth asking. */
+  typed = false,
 ): Promise<ProductSearchResult[]> {
-  const found: OFFProduct[] = [];
+  const found: PublicProduct[] = [];
   const best = () => rank(found, line, storeName)[0]?.matchScore ?? 0;
   // Without a brand nothing scores "high", so a decent fit is as good as it gets.
   const goodEnough = line.brand ? 0.9 : 0.7;
+  const phrases = searchPhrases(line);
   let answered = false;
   let failure: unknown;
 
-  for (const phrase of searchPhrases(line)) {
-    try {
-      found.push(...(await searchOFF(phrase)));
-      answered = true;
-    } catch (err) {
-      failure = err;
-      break;
+  const food = async () => {
+    for (const phrase of phrases) {
+      try {
+        found.push(...(await searchFood(phrase)));
+        answered = true;
+      } catch (err) {
+        failure = err;
+        return;
+      }
+      if (best() >= goodEnough) return;
     }
-    if (best() >= goodEnough) return rank(found, line, storeName);
-  }
+  };
+  const others = async () => {
+    const more = await searchOtherSections(phrases[0], !typed);
+    if (!more) return;
+    found.push(...more);
+    answered = true;
+  };
 
-  if (line.brand || !answered) {
-    const more = await searchBackup(`${line.brand ?? ""} ${line.productName}`.trim());
-    if (more) {
-      found.push(...more);
-      answered = true;
-    }
+  if (!phrases.length) return [];
+  if (typed) await Promise.all([food(), others()]);
+  else {
+    await food();
+    if (best() < goodEnough) await others();
   }
-  if (!answered) throw failure;
+  if (!answered) throw failure ?? new ProductSearchError("No product database answered");
   return rank(found, line, storeName);
 }
 
@@ -311,7 +260,31 @@ export async function searchProductsForItem(
   }
   // What was typed counts for more than the brand on the receipt.
   const typedBrand = brand && brandAgrees(brand, { name: query }) ? brand : null;
-  return findProducts({ productName: query, brand: typedBrand }, storeName);
+  const [ours, listed] = await Promise.all([
+    searchOurs(query),
+    findProducts({ productName: query, brand: typedBrand }, storeName, true).catch((err: unknown) => err as Error),
+  ]);
+  if (listed instanceof Error && ours.length === 0) throw listed;
+  // Ours come first: they're what people here actually buy.
+  const seen = new Set(ours.map((p) => normalizeBarcode(p.upc)));
+  return [
+    ...ours.map((p) => ({ ...p, matchScore: 1, matchReason: "In OpenAisle" })),
+    ...(listed instanceof Error ? [] : byWordsTyped(query, listed).filter((p) => !seen.has(normalizeBarcode(p.upc)))),
+  ];
+}
+
+/** What someone types can hold the brand, so products with every word come first. */
+function byWordsTyped(query: string, products: ProductSearchResult[]): ProductSearchResult[] {
+  const plain = (text: string) => text.toLowerCase().replace(/['’]/g, "");
+  const words = plain(query).split(/[^\p{L}\p{N}]+/u).filter(Boolean).map((w) => (w.length > 3 ? w.replace(/s$/, "") : w));
+  const missing = (p: ProductSearchResult) => {
+    const inside = plain(`${p.brand ?? ""} ${p.name}`);
+    return words.filter((w) => !inside.includes(w)).length;
+  };
+  return products
+    .map((p) => ({ p, missing: missing(p) }))
+    .sort((a, b) => a.missing - b.missing)
+    .map(({ p }) => p);
 }
 
 /** A product barcode printed on the line. Some chains leave off its check digit. */
@@ -413,7 +386,7 @@ export async function matchReceiptItem(
     }
   }
 
-  // ---- 3. Open Food Facts search ----
+  // ---- 3. Open Food Facts search, every section ----
   const results = await findProducts(item, storeName);
   const confidence = scoreToLevel(results[0]?.matchScore ?? 0);
 

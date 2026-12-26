@@ -3,7 +3,8 @@
 import * as React from "react";
 import { cn } from "@/lib/utils";
 import { X, ChevronRight, MapPin, Clock, Check, AlertCircle } from "lucide-react";
-import { ProductImage } from "@/components/ui/product-image";
+import { AddablePhoto } from "@/components/ui/product-image";
+import { useAddProductPhoto } from "@/lib/useAddProductPhoto";
 import { VerificationBadge, type VerificationLevel } from "@/components/ui/verification-badge";
 import type { BasketItem } from "./BasketItemRow";
 import { DealLine } from "@/components/ui/deal-line";
@@ -60,6 +61,9 @@ export function ProductDetailSheet({
   className,
 }: ProductDetailSheetProps) {
   const sheetRef = React.useRef<HTMLDivElement>(null);
+  const { addPhoto, adding } = useAddProductPhoto();
+  /** The item was read when the sheet opened, before its new photo. */
+  const [added, setAdded] = React.useState<{ id: string; url?: string } | null>(null);
   
   // Handle backdrop click
   const handleBackdropClick = React.useCallback((e: React.MouseEvent) => {
@@ -145,11 +149,17 @@ export function ProductDetailSheet({
         <div className="flex-1 overflow-y-auto px-5 pb-6">
           {/* Product Header */}
           <div className="flex gap-4 py-4">
-            <ProductImage
-              src={item.imageUrl}
+            <AddablePhoto
+              src={item.imageUrl ?? (added?.id === item.id ? added.url : undefined)}
               alt={item.name}
               size="lg"
               className="shrink-0 rounded-xl"
+              adding={adding}
+              onAdd={
+                item.upc
+                  ? (file) => void addPhoto({ ...item, upc: item.upc! }, file).then((url) => setAdded({ id: item.id, url }))
+                  : undefined
+              }
             />
             
             <div className="flex-1 min-w-0">

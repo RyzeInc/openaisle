@@ -3,6 +3,7 @@ import { describeDeal } from "../lib/deal";
 import { v } from "convex/values";
 import type { Id } from "./_generated/dataModel";
 import { requireAdmin, resolveOwnerForWrite } from "./lib/auth";
+import { attachPhoto, findInCatalog, searchTextFor } from "./lib/catalog";
 
 // ============================================
 // OFF DATA TYPES (for upsertFromOFF)
@@ -170,6 +171,7 @@ export const upsertFromOFF = mutation({
           sizeText: args.sizeText ?? existing.sizeText,
           productType: args.productType,
           imageUrl: args.imageUrl ?? existing.imageUrl,
+          searchText: searchTextFor(args),
           source: args.source ?? "openfoodfacts",
           updatedAt: now,
         });
@@ -204,6 +206,7 @@ export const upsertFromOFF = mutation({
       offCreatedT: args.offCreatedT,
       offCompleteness: args.offCompleteness,
       isUSProduct: args.isUSProduct,
+      searchText: searchTextFor(args),
       source: args.source ?? "openfoodfacts",
       createdAt: now,
       updatedAt: now,
@@ -237,7 +240,7 @@ export const submitManualProduct = mutation({
       .withIndex("by_upc", (q) => q.eq("upc", args.upc))
       .unique();
 
-    if (existing) {
+    if (existing?.name) {
       // Product already exists - don't allow duplicate submissions
       return {
         success: false,
@@ -253,20 +256,26 @@ export const submitManualProduct = mutation({
     }
 
     // Create product with pending moderation status
-    const productId = await ctx.db.insert("products", {
-      upc: args.upc,
+    const submitted = {
       name: args.name,
       brand: args.brand,
       sizeText: args.sizeText,
-      imageUrl,
-      submittedImageStorageId: args.imageStorageId,
-      source: "manual",
-      moderationStatus: "pending",
+      ...(imageUrl && {
+        imageUrl,
+        submittedImageStorageId: args.imageStorageId,
+        photoAddedBy: owner.ownerKey,
+        photoAddedAt: now,
+      }),
+      searchText: searchTextFor(args),
+      source: "manual" as const,
+      moderationStatus: "pending" as const,
       submittedBy: owner.ownerKey,
       isUSProduct: true, // Assume US since they're in a US store
-      createdAt: now,
       updatedAt: now,
-    });
+    };
+    // Saved before with a price but no name.
+    if (existing) await ctx.db.patch(existing._id, submitted);
+    const productId = existing?._id ?? (await ctx.db.insert("products", { upc: args.upc, ...submitted, createdAt: now }));
 
     return { success: true, productId };
   },
@@ -354,6 +363,56 @@ export const generateUploadUrl = mutation({
   },
 });
 
+/**
+ * A shopper's photo for a product that has none. The product is usually known;
+ * one picked from a public search may not be saved yet.
+ */
+export const addPhoto = mutation({
+  args: {
+    upc: v.string(),
+    storageId: v.id("_storage"),
+    // Honoured only for signed-out `anon_*` callers.
+    ownerKey: v.optional(v.string()),
+    name: v.optional(v.string()),
+    brand: v.optional(v.string()),
+    sizeText: v.optional(v.string()),
+  },
+  handler: async (ctx, { upc, storageId, ownerKey, ...named }) => {
+    const owner = await resolveOwnerForWrite(ctx, ownerKey);
+    const now = Date.now();
+    const existing = await ctx.db.query("products").withIndex("by_upc", (q) => q.eq("upc", upc)).unique();
+    const productId =
+      existing?._id ??
+      (await ctx.db.insert("products", {
+        upc,
+        ...named,
+        searchText: searchTextFor({ ...named, upc }),
+        createdAt: now,
+        updatedAt: now,
+      }));
+    const imageUrl = await attachPhoto(ctx, productId, storageId, owner.ownerKey);
+    if (!imageUrl) throw new Error("That file isn't a photo we can use");
+    return { imageUrl };
+  },
+});
+
+/** Products in OpenAisle by name, for matching receipts and picking a product. */
+export const findByName = query({
+  args: { query: v.string(), limit: v.optional(v.number()) },
+  handler: async (ctx, { query, limit }) => {
+    const found = await findInCatalog(ctx, query, Math.max(1, Math.min(limit ?? 8, 20)));
+    return found.map((p) => ({
+      upc: p.upc,
+      name: p.name!,
+      brand: p.brand,
+      sizeText: p.sizeText,
+      imageUrl: p.imageUrl ?? p.imageUrlSmall,
+      /** Named by a shopper, with no public listing behind it. */
+      byShopper: (!p.source || p.source === "manual") && p.moderationStatus !== "approved",
+    }));
+  },
+});
+
 // ============================================
 // EXISTING FUNCTIONS (preserved)
 // ============================================
@@ -382,6 +441,7 @@ export const upsertByUpc = mutation({
         name,
         brand,
         sizeText,
+        searchText: searchTextFor({ name, brand, upc }),
         createdAt: now,
         updatedAt: now,
       });
@@ -392,6 +452,7 @@ export const upsertByUpc = mutation({
       name: name ?? existing.name,
       brand: brand ?? existing.brand,
       sizeText: sizeText ?? existing.sizeText,
+      searchText: searchTextFor({ name: name ?? existing.name, brand: brand ?? existing.brand, upc }),
       updatedAt: now,
     });
 
@@ -549,46 +610,13 @@ export const searchProductsCatalog = query({
 
       // Filter by brand/type if specified
       const filtered = products
-        .filter(p => !brand || p.brand === brand)
+        .filter(p => p.name && (!brand || p.brand === brand))
         .filter(p => !productType || p.productType === productType);
 
       return enrichWithPrices(filtered);
     }
 
-    // Try search index first (requires searchText to be populated)
-    try {
-      const searchResults = await ctx.db
-        .query("products")
-        .withSearchIndex("search_products", (q) => {
-          let builder = q.search("searchText", text);
-          if (brand) builder = builder.eq("brand", brand);
-          if (productType) builder = builder.eq("productType", productType as "food" | "beauty" | "petfood" | "products" | "other");
-          return builder;
-        })
-        .take(take);
-
-      if (searchResults.length > 0) {
-        return enrichWithPrices(searchResults);
-      }
-    } catch {
-      // Search index may not be ready, fall through to filter
-    }
-
-    // Fallback: filter by name/brand containing search text
-    const allProducts = await ctx.db.query("products").take(500);
-    const lowerText = text.toLowerCase();
-    
-    const filtered = allProducts
-      .filter(p => {
-        const name = (p.name ?? "").toLowerCase();
-        const brandName = (p.brand ?? "").toLowerCase();
-        return name.includes(lowerText) || brandName.includes(lowerText);
-      })
-      .filter(p => !brand || p.brand === brand)
-      .filter(p => !productType || p.productType === productType)
-      .slice(0, take);
-
-    return enrichWithPrices(filtered);
+    return enrichWithPrices(await findInCatalog(ctx, text, take, { brand, productType }));
   },
 });
 
@@ -641,7 +669,7 @@ export const getProductById = query({
       brand: product.brand ?? storeProduct?.brand,
       size: product.sizeText ?? storeProduct?.sizeText,
       description: null, // Add description field to schema if needed
-      imageUrl: null, // Add imageUrl field to storeProducts schema if needed
+      imageUrl: product.imageUrl ?? product.imageUrlSmall ?? null,
     };
   },
 });
