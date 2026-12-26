@@ -41,6 +41,15 @@ describe('ten real shelf tags', () => {
     expect(read(readings.bizzy).promotion).toMatchObject({ quantity: 2, totalCents: 1000, savingsCents: 398, savingsQuantity: 2 })
   })
 
+  it('does not take a shipping case for a multipack', () => {
+    const carton = read({ ...readings.somePulp, packCount: 6, casePack: 6 })
+    expect(carton).toMatchObject({ sizeMin: 46, sizeMax: 46, unitPriceCents: 10.41 })
+    expect(carton.tagDetails?.packCount).toBeUndefined()
+    expect(carton.tagDetails?.casePack).toBe(6)
+    // A real six-pack is priced by all six.
+    expect(read({ ...readings.snapple, sizeText: '16 oz', packCount: 6 })).toMatchObject({ sizeMin: 96 })
+  })
+
   it('saves nothing the database would reject', () => {
     for (const tag of Object.values(readings)) {
       const { promotion, tagDetails } = read(tag)

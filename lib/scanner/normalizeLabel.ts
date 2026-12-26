@@ -76,11 +76,22 @@ export function normalizeLabel(raw: Record<string, unknown>): ShelfLabelData {
   // A unit we don't know is kept as printed, never swapped for another.
   const unit = (v: unknown) => readUnit(str(v)) ?? str(v)?.toLowerCase() ?? null;
   const unitBasis = unit(raw.unitBasis);
-  const size = parsePackageSize(str(raw.sizeText), { packCount: coerceNumber(raw.packCount), unit: unitBasis });
-  const amount = size && unitBasis && size.min === size.max ? convertUnit(size.min, size.unit, unitBasis) : null;
+  const amountFor = (packs: number | null) => {
+    const size = parsePackageSize(str(raw.sizeText), { packCount: packs, unit: unitBasis });
+    return size && unitBasis && size.min === size.max ? convertUnit(size.min, size.unit, unitBasis) : null;
+  };
+  // "6/CS" is six to a shipping case, sometimes misread as a six-pack. When the
+  // unit price fits one item and not the pack, the shopper is buying one item.
+  const printedUnitPrice = coerceNumber(raw.unitPrice);
+  const pays = (amount: number | null) =>
+    !!amount && !!displayPrice && !!printedUnitPrice &&
+    [1, 100].some((scale) => Math.abs((amount * printedUnitPrice) / scale / displayPrice - 1) < 0.05);
+  const readPackCount = coerceNumber(raw.packCount);
+  const packCount = pays(amountFor(null)) && !pays(amountFor(readPackCount)) ? null : readPackCount;
+  const amount = amountFor(packCount);
   const { unitPrice, corrected } = repairUnitPriceMagnitude(
     displayPrice,
-    coerceNumber(raw.unitPrice),
+    printedUnitPrice,
     unitBasis,
     amount,
   );
@@ -110,7 +121,7 @@ export function normalizeLabel(raw: Record<string, unknown>): ShelfLabelData {
     savingsUpTo: raw.savingsUpTo === true,
 
     brand: str(raw.brand),
-    packCount: coerceNumber(raw.packCount),
+    packCount,
     sizeAlternatives: strArray(raw.sizeAlternatives),
     secondaryItems: strArray(raw.secondaryItems),
 
