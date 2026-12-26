@@ -79,7 +79,7 @@ export function SearchBox({
           type="search"
           autoComplete="off"
           enterKeyHint="search"
-          placeholder="Red grapes"
+          placeholder="Eggs"
           aria-labelledby={labelledBy}
         />
         <button type="submit" className={`site-btn ${buttonClass}`}>

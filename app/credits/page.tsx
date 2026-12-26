@@ -15,6 +15,7 @@ function Out({ href, children }: { href: string; children: React.ReactNode }) {
 }
 
 const PHOTOS: [string, string, string][] = [
+  ["A shopper with a full basket", "Tara Clark", "https://unsplash.com/photos/Gk8LG7dsHWA"],
   ["Two shoppers comparing shelves", "Ninthgrid", "https://unsplash.com/photos/Hy4l4WV2vPc"],
   ["A handwritten shopping list", "Torbjørn Helgesen", "https://unsplash.com/photos/C4FbCe4L_pw"],
   ["A shopper picking produce", "ANYA RICHTER", "https://unsplash.com/photos/dT3KPJ2bg7M"],

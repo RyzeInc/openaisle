@@ -105,7 +105,7 @@ function Shop() {
 
 const POSTS = [
   { text: "Eggs are $2.49 at Dot’s", by: "Mellow Maple Sprout, this morning", at: "9% 16%" },
-  { text: "Milk’s $1 less at Maple Market", by: "Brave Fox Stride, yesterday", at: "40% 11%" },
+  { text: "Milk’s $1 less at Maple Market", by: "Brave Fox Stride, yesterday", at: "48% 11%" },
   { text: "Grapes hit $1.98 again", by: "Sunny Finch Scoop, an hour ago", at: "79% 30%" },
 ];
 
@@ -181,7 +181,7 @@ export function Street() {
           <rect y={GROUND} width="1280" height="80" fill="#1f2b4d" />
           <path d="M0 464 H1280" stroke="#ffe6a3" strokeWidth="4" strokeDasharray="44 34" />
         </svg>
-        <ul className="hidden font-site min-[761px]:block [&>li:last-child]:hidden min-[1001px]:[&>li:last-child]:block">
+        <ul className="hidden font-site min-[761px]:block [&>li:last-child]:hidden min-[1300px]:[&>li:last-child]:block">
           {POSTS.map((post) => (
             <Bubble key={post.text} {...post} />
           ))}

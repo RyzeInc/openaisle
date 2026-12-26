@@ -58,7 +58,7 @@ function Strings({ from, to }: { from: [number, number]; to: [number, number][] 
   );
 }
 
-export function HeroTags() {
+export function GrapeTags() {
   return (
     <>
       <svg

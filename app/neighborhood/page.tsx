@@ -8,7 +8,7 @@ import { Scout, SearchBox, Verdict, type VerdictKey } from "@/components/site/ui
 import { EXAMPLE_SHOPPERS, type ShopperName } from "@/lib/exampleShoppers";
 import { APP_POSTS_URL, APP_URL } from "@/lib/site";
 
-import market from "@/public/photos/busy-market.webp";
+import friends from "@/public/photos/friends-comparing.webp";
 
 export const metadata: Metadata = {
   title: "Neighborhood",
@@ -264,11 +264,11 @@ function PassItOn() {
     <section className="site-wrap pb-[clamp(56px,7vw,88px)]">
       <div className="grid grid-cols-1 overflow-hidden rounded-3xl bg-oa-lamp text-oa-night min-[761px]:grid-cols-[minmax(0,1.72fr)_minmax(0,1fr)]">
         <Image
-          src={market}
-          alt="A busy farmers market under a white tent"
+          src={friends}
+          alt="Two shoppers comparing what’s on a store shelf"
           placeholder="blur"
           sizes="(min-width: 1240px) 750px, (min-width: 761px) 63vw, 100vw"
-          className="h-full max-h-[440px] min-h-[300px] w-full object-cover object-[40%_70%]"
+          className="h-full max-h-[440px] min-h-[300px] w-full object-cover object-[50%_25%]"
         />
         <div className="self-center p-[clamp(28px,4vw,48px)]">
           <h2 className="site-head text-[40px]">Saw a good price? Pass it on.</h2>

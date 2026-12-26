@@ -244,7 +244,7 @@ export function FindExperience({ initialQuery }: { initialQuery: string }) {
               onChange={(event) => setInput(event.target.value)}
               autoComplete="off"
               enterKeyHint="search"
-              placeholder="Red grapes"
+              placeholder="Eggs"
             />
             <button type="submit" className="site-btn bg-oa-pear text-oa-leaf">
               Find

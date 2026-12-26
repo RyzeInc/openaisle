@@ -1,8 +1,8 @@
 import Image from "next/image";
 import Link from "next/link";
 import { Gaegu } from "next/font/google";
-import { Art, Grapes, type GRAPE_COLORS, type Mood } from "@/components/site/art";
-import { HeroTags } from "@/components/site/HeroTags";
+import { Art, Eggs, Grapes, type GRAPE_COLORS, type Mood } from "@/components/site/art";
+import { GrapeTags } from "@/components/site/GrapeTags";
 import { PriceCount } from "@/components/site/LiveRecord";
 import { SiteShell } from "@/components/site/SiteShell";
 import { Street } from "@/components/site/Street";
@@ -10,25 +10,102 @@ import { Scout, SearchBox, Verdict, type VerdictKey } from "@/components/site/ui
 import type { ShopperName } from "@/lib/exampleShoppers";
 import { APP_URL } from "@/lib/site";
 
-import friends from "@/public/photos/friends-comparing.webp";
+import market from "@/public/photos/busy-market.webp";
+import basket from "@/public/photos/shopper-with-basket.webp";
 
 const gaegu = Gaegu({ subsets: ["latin"], weight: "700" });
 
+const EGGS: { store: string; miles: string; price: string; verdict: VerdictKey }[] = [
+  { store: "Maple Market", miles: "0.8 mi", price: "$2.49", verdict: "good" },
+  { store: "Corner Fresh", miles: "2.1 mi", price: "$3.29", verdict: "typical" },
+  { store: "Big Lane", miles: "1.1 mi", price: "$4.49", verdict: "high" },
+];
+
+function EggPrices() {
+  return (
+    <div className="overflow-hidden rounded-[22px] bg-white text-oa-plum shadow-[0_18px_50px_-12px_rgb(30_15_50/.45)]">
+      <div className="px-5 pt-5 pb-1.5">
+        <div className="flex items-center gap-3 pb-3">
+          <Art box="0 34 174 88" className="h-9 w-16">
+            <Eggs />
+          </Art>
+          <div>
+            <p className="font-head text-[23px] leading-tight font-medium">A dozen eggs</p>
+            <p className="text-[15px] leading-tight text-oa-soft">Example prices</p>
+          </div>
+        </div>
+        <ul>
+          {EGGS.map(({ store, miles, price, verdict }) => (
+            <li
+              key={store}
+              className="grid grid-cols-[minmax(0,1fr)_auto_auto] items-center gap-2.5 border-t border-oa-rule py-2.5 min-[761px]:grid-cols-[minmax(0,1fr)_auto_96px] min-[761px]:gap-3"
+            >
+              <div className="leading-tight">
+                <p className="text-[17px] font-semibold">{store}</p>
+                <p className="text-[15px] text-oa-soft">{miles}</p>
+              </div>
+              <p className="font-head text-[26px] font-semibold tracking-[-0.02em]">{price}</p>
+              <p className="text-right">
+                <Verdict kind={verdict} small />
+              </p>
+            </li>
+          ))}
+        </ul>
+      </div>
+      <p className="bg-oa-tag px-5 py-3.5 font-head text-[21px] leading-tight font-semibold">
+        You save $2.00 on eggs
+      </p>
+    </div>
+  );
+}
+
 function Hero() {
   return (
-    <section className="bg-oa-lilac">
-      <HeroTags />
-      <div className="bg-oa-plum text-white">
-        <div className="site-wrap grid grid-cols-1 items-center gap-x-[52px] gap-y-[22px] pt-[38px] pb-[42px] min-[761px]:grid-cols-2">
-          <h1 className="site-head site-h1">Buy the grapes here, or keep driving?</h1>
-          <div>
-            <p className="mb-4 text-[19px]">
-              You shouldn’t have to visit five stores to find out. Look it up before you go.
-            </p>
-            <SearchBox id="home-search" />
+    <section className="bg-oa-lilac pb-[clamp(36px,5vw,64px)]">
+      <div className="site-wrap grid grid-cols-1 items-center gap-9 pt-4 min-[1001px]:grid-cols-[minmax(0,1fr)_minmax(0,1.12fr)] min-[1001px]:gap-14">
+        <div>
+          <h1 className="site-head text-[clamp(42px,5.4vw,70px)]">See which store has it for less</h1>
+          <p className="mt-5 mb-7 max-w-[27em] text-xl">
+            Shoppers share the prices they see, so you can compare stores before you leave home. It’s
+            free, with no ads.
+          </p>
+          <SearchBox id="home-search" buttonClass="bg-oa-plum text-white" />
+          <p className="mt-5 text-[17px]">
+            <strong className="font-semibold">
+              <PriceCount />
+            </strong>{" "}
+            added by shoppers so far
+          </p>
+        </div>
+        {/* The card hangs off the photo, so the padding below it makes the room. */}
+        <div className="relative pb-[190px] min-[761px]:pb-[60px]">
+          <Image
+            src={basket}
+            alt="A shopper with a full basket reaching for vegetables"
+            priority
+            placeholder="blur"
+            sizes="(min-width: 1240px) 610px, (min-width: 1001px) 50vw, 100vw"
+            className="aspect-[.84] w-full rounded-[28px] object-cover object-[78%_50%] min-[761px]:aspect-[1.7] min-[1001px]:aspect-[1.16]"
+          />
+          <div className="absolute inset-x-3 bottom-0 min-[761px]:right-auto min-[761px]:left-6 min-[761px]:w-[360px] min-[1001px]:-left-5">
+            <EggPrices />
           </div>
         </div>
       </div>
+    </section>
+  );
+}
+
+function GrapeStory() {
+  return (
+    <section className="bg-oa-lilac pt-[clamp(48px,6vw,84px)] pb-10">
+      <div className="site-wrap mb-6 text-center min-[761px]:mb-12">
+        <h2 className="site-head site-h2">It started with a bunch of grapes</h2>
+        <p className="mx-auto mt-4 max-w-[33em] text-xl text-balance">
+          Buy them here, or keep driving? You shouldn’t have to visit five stores to find out.
+        </p>
+      </div>
+      <GrapeTags />
     </section>
   );
 }
@@ -192,8 +269,8 @@ function KnowBeforeYouGo() {
           </div>
         </div>
         <Image
-          src={friends}
-          alt="Two shoppers comparing what’s on a store shelf"
+          src={market}
+          alt="A busy farmers market under a white tent"
           placeholder="blur"
           sizes="(min-width: 1240px) 510px, (min-width: 761px) 42vw, 100vw"
           className="aspect-[4/4.5] w-full rounded-3xl object-cover object-[56%_50%]"
@@ -234,6 +311,7 @@ export default function Home() {
     >
       <Hero />
       <GoodPrice />
+      <GrapeStory />
       <OnePriceTag />
       <KnowBeforeYouGo />
       <YourStreet />
