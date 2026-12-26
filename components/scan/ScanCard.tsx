@@ -17,6 +17,8 @@ export interface ScanCardProps {
   price?: {
     amount: string;
     detail?: string;
+    /** The sale, when there is one. */
+    deal?: React.ReactNode;
     /** False shows amber: the reader wasn't certain. */
     sure: boolean;
   };
@@ -80,11 +82,14 @@ export function ScanCard({
         <span className="line-clamp-2 text-[17px] font-bold leading-snug text-zinc-900">{title}</span>
         {subtitle && <span className="mt-0.5 block truncate text-[15px] text-zinc-500">{subtitle}</span>}
         {price ? (
-          <span className="mt-1.5 flex items-center gap-2">
-            <span className={cn("size-3.5 shrink-0 rounded-full", price.sure ? "bg-emerald-500" : "bg-amber-500")} />
-            <span className="text-xl font-bold text-zinc-900">{price.amount}</span>
-            {price.detail && <span className="truncate text-sm text-zinc-500">{price.detail}</span>}
-          </span>
+          <>
+            <span className="mt-1.5 flex items-center gap-2">
+              <span className={cn("size-3.5 shrink-0 rounded-full", price.sure ? "bg-emerald-500" : "bg-amber-500")} />
+              <span className="text-xl font-bold text-zinc-900">{price.amount}</span>
+              {price.detail && <span className="truncate text-sm text-zinc-500">{price.detail}</span>}
+            </span>
+            {price.deal}
+          </>
         ) : (
           message && <span className="mt-1.5 block text-sm leading-snug text-zinc-600">{message}</span>
         )}

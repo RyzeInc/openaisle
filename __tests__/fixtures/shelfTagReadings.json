@@ -1,0 +1,296 @@
+{
+ "snapple": {
+  "displayPrice": 8.79,
+  "displayBasis": "each",
+  "unitPrice": 0.0916,
+  "unitBasis": "oz",
+  "isVariableWeight": false,
+  "sizeText": "4-6-16 OZ",
+  "promo": {
+   "type": "bogo",
+   "text": "BUY 1 GET 1 Free of Equal or Lesser Price",
+   "buyQuantity": 1,
+   "getQuantity": 1,
+   "percentOff": 100,
+   "condition": "Of equal or lesser price"
+  },
+  "productName": "SNAPPLE ZERO PEACH TEA",
+  "confidence": 0.85,
+  "savingsAmount": 8.79,
+  "brand": "Snapple",
+  "packCount": 6,
+  "sku": "338963",
+  "upcFragment": "000-76183-00774",
+  "distributor": "DSD",
+  "barcodePresent": true,
+  "qrPresent": false,
+  "storeNumber": "852",
+  "department": "GRO",
+  "batchNumber": "(1053)",
+  "adStartDate": "1204",
+  "tagType": "sale",
+  "labelFormat": "paper",
+  "quantityLimit": "QUANTITY LIMITS PER HOUSEHOLD APPLY",
+  "dietaryLabels": [
+   "Gluten Free"
+  ],
+  "otherText": [
+   "Or Juice Drink, 6-pk. 16-oz bot."
+  ]
+ },
+ "bizzy": {
+  "displayPrice": 5,
+  "displayBasis": "each",
+  "unitPrice": 0.1042,
+  "unitBasis": "oz",
+  "isVariableWeight": false,
+  "sizeText": "48 oz",
+  "promo": {
+   "type": "multibuy",
+   "text": "2 FOR 10.00",
+   "quantity": 2,
+   "totalPrice": 10,
+   "effectiveEach": 5,
+   "memberOnly": false
+  },
+  "productName": "BIZZY COLD BREW COFFEE",
+  "confidence": 0.85,
+  "savingsAmount": 3.98,
+  "savingsQuantity": 2,
+  "savingsUpTo": false,
+  "brand": "Bizzy",
+  "sku": "287494",
+  "barcodePresent": false,
+  "qrPresent": false,
+  "retailer": "Publix",
+  "storeNumber": "852",
+  "department": "GRO",
+  "batchNumber": "(1930)",
+  "adStartDate": "0102",
+  "tagType": "multibuy",
+  "labelFormat": "paper",
+  "badges": [
+   "LOVE TO SAVE HERE"
+  ],
+  "quantityLimit": "QUANTITY LIMITS PER HOUSEHOLD APPLY",
+  "otherText": [
+   "Ready-to-Drink",
+   "Made without (publix.com/thelist)"
+  ]
+ },
+ "cheese": {
+  "displayPrice": 3,
+  "displayBasis": "each",
+  "promo": {
+   "type": "multibuy",
+   "text": "2 FOR 6.00",
+   "quantity": 2,
+   "totalPrice": 6,
+   "effectiveEach": 3
+  },
+  "savingsAmount": 0.98,
+  "savingsQuantity": 2,
+  "productName": "PUBLIX CHEESE SLICES",
+  "confidence": 0.9,
+  "brand": "Publix",
+  "sizeAlternatives": [
+   "6 oz",
+   "8 oz"
+  ],
+  "sku": "70905",
+  "retailer": "Publix",
+  "storeNumber": "852",
+  "department": "MEA",
+  "batchNumber": "(2114)",
+  "adStartDate": "0102",
+  "tagType": "multibuy",
+  "labelFormat": "paper",
+  "quantityLimit": "QUANTITY LIMITS PER HOUSEHOLD APPLY"
+ },
+ "tropicanaLight": {
+  "displayPrice": 4,
+  "displayBasis": "each",
+  "unitPrice": 0.087,
+  "unitBasis": "oz",
+  "sizeText": "46 oz",
+  "promo": {
+   "type": "multibuy",
+   "text": "2 FOR 8.00",
+   "quantity": 2,
+   "totalPrice": 8,
+   "effectiveEach": 4
+  },
+  "productName": "TROPICANA LIGHT ORANGE JUICE BEVERAGE",
+  "confidence": 0.95,
+  "savingsAmount": 1.98,
+  "savingsQuantity": 2,
+  "brand": "Tropicana",
+  "sku": "932136",
+  "barcodePresent": true,
+  "storeNumber": "852",
+  "department": "PRO",
+  "batchNumber": "(2389)",
+  "adStartDate": "0102",
+  "labelFormat": "paper",
+  "tagType": "multibuy",
+  "quantityLimit": "QUANTITY LIMITS PER HOUSEHOLD APPLY",
+  "otherText": [
+   "No Pulp, Not From Concentrate"
+  ]
+ },
+ "chicken": {
+  "promo": {
+   "type": "bogo",
+   "text": "BUY 1 GET 1 Free of Equal or Lesser Price",
+   "buyQuantity": 1,
+   "getQuantity": 1,
+   "percentOff": 100,
+   "condition": "of Equal or Lesser Price",
+   "memberOnly": false
+  },
+  "productName": "BONELESS SKINLESS CHICKEN BREAST",
+  "confidence": 0.6,
+  "savingsAmount": 4.99,
+  "brand": "Publix",
+  "sizeText": "4 LBS OR MORE PKG",
+  "tagType": "multibuy",
+  "labelFormat": "paper",
+  "quantityLimit": "QUANTITY LIMITS PER HOUSEHOLD APPLY",
+  "otherText": [
+   "USDA GRADE A, 97% FAT FREE"
+  ]
+ },
+ "macadamia": {
+  "displayPrice": 13.49,
+  "displayBasis": "each",
+  "unitPrice": 1.69,
+  "unitBasis": "oz",
+  "isVariableWeight": false,
+  "sizeText": "8 OZ",
+  "productName": "Organic Macadamia Nuts",
+  "confidence": 0.9,
+  "brand": "365 by Whole Foods Market",
+  "distributor": "UNFI",
+  "distributorItemNumber": "2643583",
+  "casePack": 12,
+  "upcFragment": "9948249836",
+  "barcodePresent": true,
+  "department": "SB",
+  "printDate": "04/01/26",
+  "tagType": "regular",
+  "labelFormat": "paper",
+  "dietaryLabels": [
+   "Organic"
+  ],
+  "otherText": [
+   "Unit Price $1.69 per OUNCE"
+  ]
+ },
+ "noPulp": {
+  "displayPrice": 4.79,
+  "displayBasis": "each",
+  "unitPrice": 0.1041,
+  "unitBasis": "fl_oz",
+  "isVariableWeight": false,
+  "sizeText": "46 FL OZ",
+  "promo": {
+   "type": null
+  },
+  "productName": "No Pulp Orange Juice",
+  "confidence": 0.9,
+  "brand": "Tropicana",
+  "casePack": 6,
+  "barcodePresent": true,
+  "qrPresent": false,
+  "distributor": "UNFI",
+  "distributorItemNumber": "3108503",
+  "upcFragment": "4850020571",
+  "department": "DAIR",
+  "printDate": "02/13/25",
+  "tagType": "regular",
+  "labelFormat": "paper",
+  "dietaryLabels": [
+   "Kosher"
+  ]
+ },
+ "somePulp": {
+  "displayPrice": 4.79,
+  "displayBasis": "each",
+  "unitPrice": 0.1041,
+  "unitBasis": "fl_oz",
+  "isVariableWeight": false,
+  "sizeText": "46 FL OZ",
+  "productName": "Some Pulp Orange Juice",
+  "confidence": 0.9,
+  "brand": "Tropicana",
+  "casePack": 6,
+  "upcFragment": "4850020S67",
+  "distributor": "UNFI",
+  "distributorItemNumber": "3108479",
+  "barcodePresent": true,
+  "qrPresent": false,
+  "department": "DAIR",
+  "printDate": "02/13/25",
+  "tagType": "regular",
+  "labelFormat": "paper",
+  "dietaryLabels": [
+   "Kosher"
+  ]
+ },
+ "uncleMatts": {
+  "displayPrice": 8.99,
+  "displayBasis": "each",
+  "unitPrice": 0.17,
+  "unitBasis": "fl_oz",
+  "isVariableWeight": false,
+  "sizeText": "52 FL OZ",
+  "productName": "Organic Orange Juice",
+  "confidence": 0.9,
+  "brand": "Uncle Matt's",
+  "casePack": 6,
+  "barcodePresent": true,
+  "qrPresent": false,
+  "distributor": "UNFI",
+  "distributorItemNumber": "2344760",
+  "department": "DAIR",
+  "upcFragment": "69706852012",
+  "printDate": "05/18/26",
+  "tagType": "regular",
+  "labelFormat": "paper",
+  "badges": [],
+  "dietaryLabels": [
+   "Organic"
+  ],
+  "otherText": []
+ },
+ "blueCorn": {
+  "displayPrice": 3.29,
+  "displayBasis": "each",
+  "unitPrice": 0.27,
+  "unitBasis": "oz",
+  "isVariableWeight": false,
+  "sizeText": "12 OZ",
+  "productName": "Organic Blue Corn Tortilla Chips",
+  "confidence": 0.9,
+  "brand": "365 by Whole Foods Market",
+  "casePack": 12,
+  "barcodePresent": true,
+  "qrPresent": false,
+  "distributor": "UNFI",
+  "distributorItemNumber": "2277127",
+  "department": "SB",
+  "tagType": "regular",
+  "labelFormat": "paper",
+  "badges": [
+   "Low Price"
+  ],
+  "otherText": [
+   "Same High Standards"
+  ],
+  "dietaryLabels": [
+   "Organic"
+  ],
+  "printDate": "11/17/25",
+  "sku": "9948247146"
+ }
+}

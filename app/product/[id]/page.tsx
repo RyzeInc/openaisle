@@ -13,6 +13,8 @@ import { UnitPriceDisplay } from "@/components/ui/unit-price";
 import { ConfidenceBadge, DisputeBadge } from "@/components/prices";
 import { DisputeWarning } from "@/components/disputes";
 import { useMemo, useState, useCallback } from "react";
+import type { PricedWithDeal } from "@/lib/deal";
+import { DealLine } from "@/components/ui/deal-line";
 import { DataCredit } from "@/components/find/DataCredit";
 
 export default function ProductDetailPage() {
@@ -67,7 +69,7 @@ export default function ProductDetailPage() {
       chainName: string;
       priceCents: number;
       observedAt: number;
-    }>();
+    } & PricedWithDeal>();
     
     for (const obs of priceObservations) {
       const existing = byStore.get(obs.storeId);
@@ -79,6 +81,10 @@ export default function ProductDetailPage() {
             storeName: store.name,
             chainName: store.chainName,
             priceCents: obs.priceCents,
+            priceBasis: obs.priceBasis,
+            promotionText: obs.promotionText,
+            promotionEffectiveCents: obs.promotionEffectiveCents,
+            promotion: obs.promotion,
             observedAt: obs.observedAt,
           });
         }
@@ -94,6 +100,8 @@ export default function ProductDetailPage() {
     ? storePrices.find(s => s.storeId === selectedStoreId)?.priceCents ?? cheapestPrice
     : cheapestPrice;
   
+  const selectedStorePrice = storePrices.find((s) => s.storeId === selectedStoreId) ?? storePrices[0];
+
   const formatPrice = (cents?: number) => {
     if (cents === undefined) return "$--";
     return `$${(cents / 100).toFixed(2)}`;
@@ -269,6 +277,7 @@ export default function ProductDetailPage() {
             </span>
           )}
         </div>
+        {selectedStorePrice && <DealLine price={selectedStorePrice} />}
       </div>
       
       {/* Store Price Comparison */}
@@ -316,6 +325,7 @@ export default function ProductDetailPage() {
                     <div className={`font-bold ${isSelected ? "text-emerald-700" : "text-zinc-900"}`}>
                       {formatPrice(storePrice.priceCents)}
                     </div>
+                    <DealLine price={storePrice} className="text-xs" />
                     {isCheapest && (
                       <div className="text-xs text-green-600 font-medium">
                         Best price

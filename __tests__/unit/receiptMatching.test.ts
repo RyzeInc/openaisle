@@ -1,7 +1,7 @@
 import { brandAgrees, isOtherStoresBrand, scoreProduct, scoreToLevel } from '@/lib/receipt/matchScore'
 import { matchAllReceiptItems, searchPhrases, searchProductsForItem } from '@/lib/receipt/productMatcher'
 import { parseReceiptDate, toReceiptItem } from '@/lib/receipt/receiptParser'
-import { isMemberPrice, receiptUnitPrice } from '@/lib/receipt/receiptPrice'
+import { isMemberPrice, receiptLines, receiptUnitPrice } from '@/lib/receipt/receiptPrice'
 import { createLocalMemoryProvider } from '@/lib/receipt/memoryProvider'
 
 const line = (over: object = {}) =>
@@ -34,6 +34,7 @@ describe('discounts and weights', () => {
     expect(isMemberPrice(item)).toBe(true)
     expect(receiptUnitPrice(item)).toEqual({
       priceCents: 729, priceBasis: 'each', promotionText: 'Savings with Prime', promotionEffectiveCents: 510,
+      promotion: { type: 'sale', savingsCents: 219, memberOnly: true },
     })
     const two = line({ quantity: 2, unitPrice: 5.1, totalPrice: 10.2, regularPrice: 14.58, discountLabel: 'Savings with Prime' })
     expect(receiptUnitPrice(two)).toMatchObject({ priceCents: 729, promotionEffectiveCents: 510 })
@@ -42,8 +43,23 @@ describe('discounts and weights', () => {
     const fish = line({ quantity: 0.5, unit: 'lb', unitPrice: 20, totalPrice: 8, regularPrice: 10, discountLabel: 'Prime member deal' })
     expect(receiptUnitPrice(fish)).toMatchObject({ priceCents: 2000, priceBasis: 'lb', promotionEffectiveCents: 1600 })
   })
-  it('saves the sale price when everyone gets it', () => {
-    expect(receiptUnitPrice(line({ regularPrice: 7.29, discountLabel: 'You saved' }))!).toEqual({ priceCents: 510, priceBasis: 'each' })
+  it('saves both prices for a sale everyone gets', () => {
+    expect(receiptUnitPrice(line({ regularPrice: 7.29, discountLabel: 'You saved' }))!).toEqual({
+      priceCents: 729, priceBasis: 'each', promotionText: 'On sale', promotionEffectiveCents: 510,
+      promotion: { type: 'sale', savingsCents: 219 },
+    })
+  })
+  it('tells a sale rate per pound from a regular one', () => {
+    const sale = line({ quantity: 2, unit: 'lb', unitPrice: 3, totalPrice: 6, regularPrice: 10, discountLabel: 'You saved' })
+    expect(receiptUnitPrice(sale)).toMatchObject({ priceCents: 500, promotionEffectiveCents: 300 })
+  })
+  it('keeps the size and price per ounce when the line prints a size', () => {
+    expect(receiptUnitPrice(line({ sizeText: '32 OZ' }))).toMatchObject({ sizeMin: 32, sizeUnit: 'oz', unitPriceCents: 15.94, unitBasis: 'oz' })
+  })
+  it('keeps every line, even unmatched, but not the ones skipped', () => {
+    const lines = receiptLines([line({ itemCode: 4011, taxCode: 'F' }), { ...line(), skipped: true }])
+    expect(lines).toHaveLength(1)
+    expect(lines[0]).toMatchObject({ text: 'PFD OG CHICKEN BONE BROTH', totalCents: 510, itemCode: '4011', taxCode: 'F' })
   })
   it('drops a "regular" price that is not higher', () => {
     expect(line({ regularPrice: 5.1, discountLabel: 'Prime' }).regularPrice).toBeNull()

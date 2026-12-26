@@ -4,6 +4,7 @@
  * One item, every store we have a price for, and the cheaper move.
  */
 
+import { DealLine } from "@/components/ui/deal-line";
 import Link from "next/link";
 import { useMemo, useState } from "react";
 import { useQuery } from "convex/react";
@@ -168,9 +169,7 @@ function StoreTable({
                   Seen {seen}
                   {times && `, reported ${times}`}
                 </span>
-                {row.note && (
-                  <span className="block text-base font-normal text-oa-soft">On the tag: {row.note}</span>
-                )}
+                <DealLine price={row} className="text-base" />
               </th>
               <td className="hidden py-3.5 pr-4 text-oa-soft min-[1001px]:table-cell">{seen}</td>
               <td className="hidden py-3.5 pr-4 text-oa-soft min-[1001px]:table-cell">{times}</td>

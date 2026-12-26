@@ -5,12 +5,15 @@
  * to avoid forcing users to manually select "Total price" vs "Unit price".
  */
 
+import { labelDealText, labelPrices, labelPromotion, type Promotion } from "./deal";
+import { parsePackageSize } from "./scanner/packageSize";
+import { tagDetailsFromLabel } from "./scanner/tagDetails";
 import type { ShelfLabelData } from "./scanner/types";
 
 export type PriceBasis = "each" | "lb" | "oz" | "100ct" | "fl_oz" | "gal" | "ct" | "kg" | "g";
 
 export interface InferredPriceData {
-  /** The main display price in cents (the big number on the shelf tag) */
+  /** What one costs without any deal, in cents */
   displayPriceCents: number;
   /** The inferred basis for the display price */
   priceBasis: PriceBasis;
@@ -32,6 +35,10 @@ export interface InferredPriceData {
   promotionText?: string;
   /** Computed effective price per unit if promotion detected */
   promotionEffectiveCents?: number;
+  /** The deal's terms: how many, how much, until when */
+  promotion?: Promotion;
+  /** Everything else the tag printed */
+  tagDetails?: ReturnType<typeof tagDetailsFromLabel>;
   /** Reason for the inference (for UI "why?" explanations) */
   inferenceReason: string;
 }
@@ -129,7 +136,7 @@ export function inferPriceBasis(
   const unitPriceMatch = ocrText.match(/(\d+(?:\.\d+)?)\s*[¢c]\s*(?:\/|per)\s*(oz|lb|fl\s*oz|100\s*ct|ct|g)/i);
   if (unitPriceMatch) {
     const cents = parseFloat(unitPriceMatch[1]);
-    result.unitPriceCents = Math.round(cents);
+    result.unitPriceCents = cents;
     result.unitBasis = normalizeUnit(unitPriceMatch[2]);
   } else {
     // Try dollar format for unit price
@@ -227,9 +234,9 @@ export function formatPriceBasis(basis: PriceBasis): string {
  */
 export function formatUnitPrice(cents: number, unit: string): string {
   if (cents < 100) {
-    return `${cents.toFixed(cents % 1 === 0 ? 0 : 2)}¢/${unit}`;
+    return `${cents.toFixed(cents % 1 === 0 ? 0 : 2)}¢/${unit.replace("_", " ")}`;
   }
-  return `$${(cents / 100).toFixed(2)}/${unit}`;
+  return `$${(cents / 100).toFixed(2)}/${unit.replace("_", " ")}`;
 }
 
 const VALID_BASES: PriceBasis[] = ["each", "lb", "oz", "100ct", "fl_oz", "gal", "ct", "kg", "g"];
@@ -253,61 +260,85 @@ function numberConfidenceToLevel(confidence: number): "high" | "medium" | "low" 
  * when only raw text (no structured label) is available.
  */
 export function shelfLabelToInferred(label: ShelfLabelData): InferredPriceData | null {
-  if (label.displayPrice == null || !Number.isFinite(label.displayPrice)) {
-    return null;
-  }
+  const prices = labelPrices(label);
+  if (!prices) return null;
+  const { priceCents, dealCents } = prices;
 
-  const priceBasis = toPriceBasis(label.displayBasis);
-  const reasons: string[] = [];
-  reasons.push(`Read "${priceBasis}" price from tag`);
+  const size = parsePackageSize(label.sizeText, {
+    alternatives: label.sizeAlternatives,
+    packCount: label.packCount,
+  });
+  // "SAVE 4.99 LB" on "4 lbs or more" gives a price per pound without a "/lb".
+  const soldLoose = label.displayPrice == null && size?.unit === "lb" && size.max === undefined;
+  const priceBasis = toPriceBasis(label.displayBasis ?? label.savingsBasis ?? (soldLoose ? "lb" : null));
+  const reasons: string[] = [`Read "${priceBasis}" price from tag`];
 
   const result: InferredPriceData = {
-    displayPriceCents: Math.round(label.displayPrice * 100),
+    displayPriceCents: priceCents,
     priceBasis,
-    confidence: numberConfidenceToLevel(label.confidence),
+    confidence: prices.uncertain ? "low" : numberConfidenceToLevel(label.confidence),
     isVariableWeight: label.isVariableWeight === true || priceBasis === "lb" || priceBasis === "kg",
+    sizeMin: size?.min,
+    sizeMax: size?.max,
+    sizeUnit: size?.unit,
+    promotionText: labelDealText(label),
+    promotionEffectiveCents: dealCents,
+    promotion: labelPromotion(label),
+    tagDetails: tagDetailsFromLabel(label),
     inferenceReason: "",
   };
 
-  if (label.unitPrice != null && Number.isFinite(label.unitPrice)) {
-    result.unitPriceCents = Math.round(label.unitPrice * 100);
-    result.unitBasis = label.unitBasis ?? undefined;
-    reasons.push(`unit price ${label.unitPrice}/${label.unitBasis ?? "?"}`);
+  const unit = unitPrices(label, prices, priceBasis, size);
+  if (unit) {
+    result.unitPriceCents = unit.regular;
+    result.unitBasis = unit.basis;
+    if (result.promotion && unit.deal !== undefined) result.promotion.unitPriceCents = unit.deal;
+    reasons.push(`unit price ${unit.regular}¢/${unit.basis ?? "?"}`);
   }
-
-  // Parse a single size like "18.8 oz" or a range like "9-14 oz" from sizeText.
-  if (label.sizeText) {
-    const range = label.sizeText.match(/(\d+(?:\.\d+)?)\s*[-–]\s*(\d+(?:\.\d+)?)\s*(oz|lb|fl\s*oz|ct|g|kg|gal)/i);
-    const single = label.sizeText.match(/(\d+(?:\.\d+)?)\s*(oz|lb|fl\s*oz|ct|g|kg|gal)/i);
-    if (range) {
-      result.sizeMin = parseFloat(range[1]);
-      result.sizeMax = parseFloat(range[2]);
-      result.sizeUnit = normalizeUnit(range[3]);
-    } else if (single) {
-      result.sizeMin = parseFloat(single[1]);
-      result.sizeMax = parseFloat(single[1]);
-      result.sizeUnit = normalizeUnit(single[2]);
-    }
-  }
-
-  if (label.promo && (label.promo.text || label.promo.effectiveEach != null)) {
-    result.promotionText = label.promo.text ?? undefined;
-    if (label.promo.effectiveEach != null && Number.isFinite(label.promo.effectiveEach)) {
-      result.promotionEffectiveCents = Math.round(label.promo.effectiveEach * 100);
-    } else if (
-      label.promo.totalPrice != null &&
-      label.promo.quantity != null &&
-      label.promo.quantity > 0
-    ) {
-      result.promotionEffectiveCents = Math.round((label.promo.totalPrice / label.promo.quantity) * 100);
-    }
-    reasons.push(`promo "${label.promo.text ?? label.promo.type}"`);
-  }
+  if (result.promotionText) reasons.push(`promo "${result.promotionText}"`);
 
   result.inferenceReason = reasons.join("; ");
   return result;
 }
 
+/** Unit prices keep fractions of a cent: 9.16¢ an ounce is not 9¢. */
+const roundUnitPrice = (cents: number) => Math.round(cents * 100) / 100;
+
+/**
+ * The price per ounce (or other unit), without and with the deal. A tag prints
+ * only one of them: Publix's "2 for $10.00, 10.42¢ per oz" is the deal's.
+ */
+function unitPrices(
+  label: ShelfLabelData,
+  { priceCents, dealCents }: { priceCents: number; dealCents?: number },
+  priceBasis: PriceBasis,
+  size: ReturnType<typeof parsePackageSize>,
+): { regular: number; deal?: number; basis?: string } | null {
+  const oneSize = priceBasis === "each" && size && size.min === size.max ? size : null;
+  const deal = dealCents !== undefined && dealCents < priceCents ? dealCents : undefined;
+
+  if (label.unitPrice == null || !Number.isFinite(label.unitPrice) || label.unitPrice <= 0) {
+    if (!oneSize) return null;
+    return {
+      regular: roundUnitPrice(priceCents / oneSize.min),
+      deal: deal && roundUnitPrice(deal / oneSize.min),
+      basis: oneSize.unit,
+    };
+  }
+
+  const printed = label.unitPrice * 100;
+  const basis = label.unitBasis ?? undefined;
+  if (deal === undefined) return { regular: roundUnitPrice(printed), basis };
+
+  // Tags write "oz" for liquids too, so those two count as the same unit here.
+  const sameUnit = oneSize && basis && oneSize.unit.replace("fl_", "") === basis.replace("fl_", "");
+  const forDeal = sameUnit
+    ? Math.abs(printed * oneSize.min - deal) < Math.abs(printed * oneSize.min - priceCents)
+    : Math.round((label.displayPrice ?? 0) * 100) === deal;
+  return forDeal
+    ? { regular: roundUnitPrice((printed * priceCents) / deal), deal: roundUnitPrice(printed), basis }
+    : { regular: roundUnitPrice(printed), deal: roundUnitPrice((printed * deal) / priceCents), basis };
+}
 
 /**
  * Bases where the unit price is charged per *small* unit, so it must be far
@@ -360,33 +391,34 @@ export function inferredToShelfLabel(
   inferred: InferredPriceData,
   base?: Partial<ShelfLabelData>
 ): ShelfLabelData {
+  // Whatever the shopper left alone stays exactly as the tag printed it.
+  const read = base ? shelfLabelToInferred(base as ShelfLabelData) : null;
+  const kept = (key: "displayPriceCents" | "priceBasis" | "unitPriceCents" | "unitBasis" | "promotionText") =>
+    read !== null && read[key] === inferred[key];
+
   const promoText = inferred.promotionText ?? null;
   const effectiveEach =
-    inferred.promotionEffectiveCents != null
-      ? inferred.promotionEffectiveCents / 100
-      : null;
+    inferred.promotionEffectiveCents != null ? inferred.promotionEffectiveCents / 100 : null;
+  const { sizeMin, sizeMax, sizeUnit } = inferred;
+  const size = sizeMin != null && sizeUnit
+    ? `${sizeMax != null && sizeMax !== sizeMin ? `${sizeMin}-${sizeMax}` : sizeMin} ${sizeUnit}`
+    : null;
 
   return {
-    displayPrice: inferred.displayPriceCents / 100,
-    displayBasis: inferred.priceBasis,
-    unitPrice: inferred.unitPriceCents != null ? inferred.unitPriceCents / 100 : null,
-    unitBasis: inferred.unitBasis ?? null,
-    isVariableWeight: inferred.isVariableWeight,
-    sizeText:
-      inferred.sizeMin != null && inferred.sizeUnit
-        ? inferred.sizeMax != null && inferred.sizeMax !== inferred.sizeMin
-          ? `${inferred.sizeMin}-${inferred.sizeMax} ${inferred.sizeUnit}`
-          : `${inferred.sizeMin} ${inferred.sizeUnit}`
-        : (base?.sizeText ?? null),
-    promo: promoText || effectiveEach != null
-      ? {
-          type: base?.promo?.type ?? null,
-          text: promoText,
-          quantity: base?.promo?.quantity ?? null,
-          totalPrice: base?.promo?.totalPrice ?? null,
-          effectiveEach,
-        }
-      : null,
+    ...base,
+    displayPrice: kept("displayPriceCents") ? (base!.displayPrice ?? null) : inferred.displayPriceCents / 100,
+    displayBasis: kept("priceBasis") ? (base!.displayBasis ?? null) : inferred.priceBasis,
+    unitPrice: kept("unitPriceCents")
+      ? (base!.unitPrice ?? null)
+      : inferred.unitPriceCents != null ? inferred.unitPriceCents / 100 : null,
+    unitBasis: kept("unitBasis") ? (base!.unitBasis ?? null) : (inferred.unitBasis ?? null),
+    isVariableWeight: kept("priceBasis") ? base!.isVariableWeight === true : inferred.isVariableWeight,
+    sizeText: base?.sizeText ?? (read ? null : size),
+    promo: kept("promotionText")
+      ? (base!.promo ?? null)
+      : promoText || effectiveEach != null
+        ? { type: null, text: promoText, quantity: null, totalPrice: null, effectiveEach }
+        : null,
     productName: base?.productName ?? null,
     confidence:
       inferred.confidence === "high" ? 0.95 : inferred.confidence === "medium" ? 0.7 : 0.4,

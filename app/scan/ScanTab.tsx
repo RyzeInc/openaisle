@@ -14,7 +14,7 @@ import type { ScanResult, ScannerEngine, ShelfLabelData } from "../../lib/scanne
 import { VisionPriceEngine, TAG_IMAGE_MAX_EDGE } from "../../lib/scanner/visionPriceEngine";
 import { grabFrame, shelfCropFromBarcode, videoRectToDisplay } from "../../lib/scanner/focusBox";
 import { readShelfLabel, type LabelReadResult } from "../../lib/scanner/labelProvider";
-import { receiptUnitPrice } from "@/lib/receipt/receiptPrice";
+import { receiptLines, receiptUnitPrice } from "@/lib/receipt/receiptPrice";
 
 import { useOwnerKey } from "@/lib/useOwnerKey";
 import { useLocalStoreIds } from "@/lib/useLocalStoreIds";
@@ -31,8 +31,10 @@ import { ProductPickerSheet } from "@/components/scan/ProductPickerSheet";
 import { ScanCard, type ScanCardProps } from "@/components/scan/ScanCard";
 import { FocusFrame, RoundButton } from "@/components/scan/ScanViewfinder";
 import { basisLabels } from "@/components/ui/price-basis-chip";
+import { DealLine } from "@/components/ui/deal-line";
 
 import {
+  formatUnitPrice,
   inferPriceBasis,
   shelfLabelToInferred,
   inferredToShelfLabel,
@@ -447,6 +449,7 @@ export default function ScanTab() {
   // Price editing state (for UpdatePriceSheet callbacks)
   const [editedPriceCents, setEditedPriceCents] = useState<number | null>(null);
   const [editedPriceBasis, setEditedPriceBasis] = useState<PriceBasis | null>(null);
+  const [dealRemoved, setDealRemoved] = useState(false);
   const [showProductPicker, setShowProductPicker] = useState(false);
   const [evidencePhoto, setEvidencePhoto] = useState<File | null>(null);
 
@@ -563,6 +566,7 @@ export default function ScanTab() {
     if (state.phase === "scanningBarcode") {
       setEditedPriceCents(null);
       setEditedPriceBasis(null);
+      setDealRemoved(false);
       setIsStoreBrand(false);
       setShowManualBarcodeEntry(false);
       resetProductLookup();
@@ -807,7 +811,7 @@ export default function ScanTab() {
       // Enhance inferred data with any flat price data from the engine.
       if (result.priceData) {
         if (result.priceData.unitPrice) {
-          const unitPriceCents = Math.round(parseFloat(result.priceData.unitPrice) * 100);
+          const unitPriceCents = Math.round(parseFloat(result.priceData.unitPrice) * 10_000) / 100;
           if (!isNaN(unitPriceCents)) {
             inferred.unitPriceCents = unitPriceCents;
             inferred.unitBasis = result.priceData.unitBasis || undefined;
@@ -1571,6 +1575,7 @@ export default function ScanTab() {
     lastPriceSeenAtRef.current = null;
     setEditedPriceCents(null);
     setEditedPriceBasis(null);
+    setDealRemoved(false);
     setIsStoreBrand(false);
   };
 
@@ -1583,6 +1588,7 @@ export default function ScanTab() {
     lastPriceSeenAtRef.current = null;
     setEditedPriceCents(null);
     setEditedPriceBasis(null);
+    setDealRemoved(false);
     setIsStoreBrand(false);
     setEvidencePhoto(null);
     setShowProductPicker(false);
@@ -1711,13 +1717,18 @@ export default function ScanTab() {
       priceBasis: editedPriceBasis ?? inferred.priceBasis,
       unitPriceCents: inferred.unitPriceCents,
       unitBasis: inferred.unitBasis,
-      promotionText: inferred.promotionText,
-      promotionEffectiveCents: inferred.promotionEffectiveCents,
+      // A price typed in at or below the sale price means the sale was misread.
+      ...(!dealRemoved && (editedPriceCents ?? Infinity) > (inferred.promotionEffectiveCents ?? 0) && {
+        promotionText: inferred.promotionText,
+        promotionEffectiveCents: inferred.promotionEffectiveCents,
+        promotion: inferred.promotion,
+      }),
+      sizeText: inferred.tagDetails?.sizeText ?? inferred.tagDetails?.sizeAlternatives?.join(" or "),
       sizeMin: inferred.sizeMin,
       sizeMax: inferred.sizeMax,
       sizeUnit: inferred.sizeUnit,
     };
-  }, [state.inferredPrice, editedPriceCents, editedPriceBasis]);
+  }, [state.inferredPrice, editedPriceCents, editedPriceBasis, dealRemoved]);
 
   // ---------- Product match from lookup or state ----------
   const productMatch: ProductMatch | null = useMemo(() => {
@@ -1816,7 +1827,16 @@ export default function ScanTab() {
     // (lastPredictedLabelRef) this yields a supervised training example.
     const predictedLabel = lastPredictedLabelRef.current;
     const correctedLabel = state.inferredPrice
-      ? inferredToShelfLabel(state.inferredPrice, predictedLabel ?? undefined)
+      ? inferredToShelfLabel(
+          {
+            ...state.inferredPrice,
+            displayPriceCents: priceData.priceCents,
+            priceBasis: priceData.priceBasis,
+            promotionText: priceData.promotionText,
+            promotionEffectiveCents: priceData.promotionEffectiveCents,
+          },
+          predictedLabel ?? undefined,
+        )
       : null;
 
     if (!deferredRecord) {
@@ -1859,7 +1879,7 @@ export default function ScanTab() {
         }
       });
     }, 0);
-  }, [state.inferredPrice, selectedStoreId]);
+  }, [state.inferredPrice, priceData, selectedStoreId]);
 
   // ---------- Receipt save ----------
   /**
@@ -1929,8 +1949,8 @@ export default function ScanTab() {
           transactionId: m.transactionId ?? undefined,
           receiptBarcode: m.receiptBarcode ?? undefined,
           laneNumber: m.laneNumber ?? undefined,
-          cashierName: m.cashierName ?? undefined,
-          loyaltyId: m.loyaltyId ?? undefined,
+          storePhone: m.storePhone ?? undefined,
+          lines: receiptLines(receipt.items),
           subtotalCents: toCents(m.subtotal),
           taxCents: toCents(m.taxTotal),
           totalCents: toCents(m.total),
@@ -2021,6 +2041,19 @@ export default function ScanTab() {
   ]);
 
   // ---------- Save handlers ----------
+  /** What we know about the product, for one that's new to the database. */
+  const productForSave = () => {
+    const tag = state.inferredPrice?.tagDetails;
+    const found = state.product;
+    // A tag that covers two sizes doesn't say which one this is.
+    const oneSize = priceData.sizeMin !== undefined && priceData.sizeMin === priceData.sizeMax;
+    return {
+      productName: found?.name ?? tag?.productName,
+      productBrand: found?.brand ?? tag?.brand,
+      productSizeText: found?.sizeText ?? (oneSize ? tag?.sizeText : undefined),
+    };
+  };
+
   const handleSavePrice = async () => {
     const validation = validateScanData();
     if (!validation.valid) {
@@ -2056,6 +2089,9 @@ export default function ScanTab() {
         sizeUnit: priceData.sizeUnit,
         promotionText: priceData.promotionText,
         promotionEffectiveCents: priceData.promotionEffectiveCents,
+        promotion: priceData.promotion,
+        tagDetails: state.inferredPrice?.tagDetails,
+        ...productForSave(),
         matchConfidence: state.inferredPrice?.confidence ?? "medium",
         matchMethod: "shelf_tag",
         isStoreBrand,
@@ -2134,6 +2170,9 @@ export default function ScanTab() {
         sizeUnit: priceData.sizeUnit,
         promotionText: priceData.promotionText,
         promotionEffectiveCents: priceData.promotionEffectiveCents,
+        promotion: priceData.promotion,
+        tagDetails: state.inferredPrice?.tagDetails,
+        ...productForSave(),
         matchConfidence: state.inferredPrice?.confidence ?? "medium",
         matchMethod: "shelf_tag",
         isStoreBrand,
@@ -2262,7 +2301,15 @@ export default function ScanTab() {
           price: known
             ? {
                 amount: `$${(priceData.priceCents / 100).toFixed(2)}`,
-                detail: priceData.promotionText || basisLabels[priceData.priceBasis],
+                detail: [
+                  basisLabels[priceData.priceBasis],
+                  priceData.unitPriceCents &&
+                    priceData.unitBasis &&
+                    formatUnitPrice(priceData.unitPriceCents, priceData.unitBasis),
+                ]
+                  .filter(Boolean)
+                  .join(" · "),
+                deal: <DealLine price={priceData} className="text-sm" />,
                 sure,
               }
             : undefined,
@@ -2788,6 +2835,7 @@ export default function ScanTab() {
         onChangeStore={(storeId) => setSelectedStoreId(storeId)}
         onChangePriceBasis={(basis) => setEditedPriceBasis(basis)}
         onEditPrice={(cents) => setEditedPriceCents(cents)}
+        onRemoveDeal={() => setDealRemoved(true)}
         onToggleStoreBrand={(val) => setIsStoreBrand(val)}
         onAddPhoto={(file) => {
           setEvidencePhoto(file);

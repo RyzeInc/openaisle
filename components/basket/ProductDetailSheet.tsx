@@ -6,6 +6,7 @@ import { X, ChevronRight, MapPin, Clock, Check, AlertCircle } from "lucide-react
 import { ProductImage } from "@/components/ui/product-image";
 import { VerificationBadge, type VerificationLevel } from "@/components/ui/verification-badge";
 import type { BasketItem } from "./BasketItemRow";
+import { DealLine } from "@/components/ui/deal-line";
 
 interface ProductDetailSheetProps {
   item: BasketItem | null;
@@ -176,6 +177,10 @@ export function ProductDetailSheet({
                 <p className="text-3xl font-bold text-zinc-900">
                   {formatPrice(item.currentPriceCents)}
                 </p>
+                <DealLine
+                  price={{ ...item, priceCents: item.currentPriceCents, priceBasis: item.currentPriceBasis }}
+                  className="mt-1 text-sm"
+                />
               </div>
               
               <div className="text-right">

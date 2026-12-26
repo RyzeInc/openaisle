@@ -3,6 +3,7 @@ import { v } from "convex/values";
 import type { Id } from "./_generated/dataModel";
 import { resolveOwnerForWrite } from "./lib/auth";
 import { recordContribution } from "./lib/contributions";
+import { promotionFields, receiptLineFields, tagDetailFields } from "./lib/priceFields";
 
 /**
  * Confirm a shelf scan / update price:
@@ -32,6 +33,15 @@ export const confirmShelfScan = mutation({
     // Promotions
     promotionText: v.optional(v.string()),
     promotionEffectiveCents: v.optional(v.number()),
+    promotion: v.optional(promotionFields),
+
+    // Everything else the tag printed
+    tagDetails: v.optional(tagDetailFields),
+
+    // The product as the shopper saw it. Fills blanks, never overwrites.
+    productName: v.optional(v.string()),
+    productBrand: v.optional(v.string()),
+    productSizeText: v.optional(v.string()),
 
     // Match confidence
     matchConfidence: v.optional(v.union(v.literal("high"), v.literal("medium"), v.literal("low"))),
@@ -72,7 +82,20 @@ export const confirmShelfScan = mutation({
         updatedAt: now,
       }));
 
-    const product = existingProduct ?? (await ctx.db.get(productId));
+    const known = {
+      name: existingProduct?.name || args.productName,
+      brand: existingProduct?.brand || args.productBrand,
+      sizeText: existingProduct?.sizeText || args.productSizeText,
+    };
+    if (
+      known.name !== existingProduct?.name ||
+      known.brand !== existingProduct?.brand ||
+      known.sizeText !== existingProduct?.sizeText
+    ) {
+      await ctx.db.patch(productId, { ...known, updatedAt: now });
+    }
+
+    const product = await ctx.db.get(productId);
     const name = product?.name ?? fallbackName;
     const brand = product?.brand ?? undefined;
     const sizeText = product?.sizeText ?? undefined;
@@ -96,6 +119,11 @@ export const confirmShelfScan = mutation({
 
       promotionText: args.promotionText,
       promotionEffectiveCents: args.promotionEffectiveCents,
+      promotion: args.promotion,
+      tagDetails: args.tagDetails,
+      observedSizeText: args.tagDetails?.sizeText,
+      observedSizeNumeric: args.sizeMin === args.sizeMax ? args.sizeMin : undefined,
+      observedSizeUnit: args.sizeUnit,
 
       matchConfidence: args.matchConfidence,
       matchMethod: args.matchMethod,
@@ -130,6 +158,7 @@ export const confirmShelfScan = mutation({
       sizeUnit: args.sizeUnit,
       promotionText: args.promotionText,
       promotionEffectiveCents: args.promotionEffectiveCents,
+      promotion: args.promotion,
       matchConfidence: args.matchConfidence,
       observedAt: now,
       updatedAt: now,
@@ -154,6 +183,7 @@ export const confirmShelfScan = mutation({
         sizeUnit: args.sizeUnit,
         promotionText: args.promotionText,
         promotionEffectiveCents: args.promotionEffectiveCents,
+        promotion: args.promotion,
         matchConfidence: args.matchConfidence,
         observedAt: now,
         updatedAt: now,
@@ -221,6 +251,41 @@ export const confirmShelfScan = mutation({
 
 // Note: To save a price without adding to basket, call confirmShelfScan with addToBasket: false
 
+type UnitAndSize = {
+  unitPriceCents?: number;
+  unitBasis?: string;
+  sizeMin?: number;
+  sizeMax?: number;
+  sizeUnit?: string;
+};
+
+/**
+ * Receipts rarely print a size, so what a shelf tag told us earlier is kept.
+ * The unit price moves with the price: same package, new price.
+ */
+function receiptUnitAndSize(
+  item: UnitAndSize & { priceCents: number },
+  priceBasis: string,
+  before: (UnitAndSize & { priceCents: number; priceBasis?: string }) | null,
+): UnitAndSize {
+  if (item.unitPriceCents !== undefined || item.sizeMin !== undefined || !before) {
+    const { unitPriceCents, unitBasis, sizeMin, sizeMax, sizeUnit } = item;
+    return { unitPriceCents, unitBasis, sizeMin, sizeMax, sizeUnit };
+  }
+  const { unitBasis, sizeMin, sizeMax, sizeUnit } = before;
+  const sameBasis = (before.priceBasis ?? "each") === priceBasis && before.priceCents > 0;
+  return {
+    unitPriceCents:
+      before.unitPriceCents !== undefined && sameBasis
+        ? Math.round((before.unitPriceCents * item.priceCents * 100) / before.priceCents) / 100
+        : undefined,
+    unitBasis: sameBasis ? unitBasis : undefined,
+    sizeMin,
+    sizeMax,
+    sizeUnit,
+  };
+}
+
 /**
  * Confirm a receipt scan with multiple items
  * Batch saves all validated receipt items as price observations
@@ -235,9 +300,16 @@ export const confirmReceiptScan = mutation({
       productName: v.optional(v.string()),
       priceCents: v.number(),
       priceBasis: v.optional(v.string()),
-      // A price only members get, e.g. "Savings with Prime".
+      // A sale or member price, e.g. "Savings with Prime".
       promotionText: v.optional(v.string()),
       promotionEffectiveCents: v.optional(v.number()),
+      promotion: v.optional(promotionFields),
+      unitPriceCents: v.optional(v.number()),
+      unitBasis: v.optional(v.string()),
+      sizeText: v.optional(v.string()),
+      sizeMin: v.optional(v.number()),
+      sizeMax: v.optional(v.number()),
+      sizeUnit: v.optional(v.string()),
       quantity: v.optional(v.number()),
       matchConfidence: v.optional(v.union(v.literal("high"), v.literal("medium"), v.literal("low"))),
       matchMethod: v.optional(v.string()),
@@ -269,8 +341,11 @@ export const confirmReceiptScan = mutation({
         transactionId: v.optional(v.string()),
         receiptBarcode: v.optional(v.string()),
         laneNumber: v.optional(v.string()),
+        storePhone: v.optional(v.string()),
+        // Sent by older versions of the app. Personal, so not saved.
         cashierName: v.optional(v.string()),
         loyaltyId: v.optional(v.string()),
+        lines: v.optional(v.array(receiptLineFields)),
 
         subtotalCents: v.optional(v.number()),
         taxCents: v.optional(v.number()),
@@ -323,13 +398,17 @@ export const confirmReceiptScan = mutation({
         catalogItemId: undefined,
         priceCents: item.priceCents,
         priceBasis: item.priceBasis || "each",
-        unitPriceCents: undefined,
-        unitBasis: undefined,
-        sizeMin: undefined,
-        sizeMax: undefined,
-        sizeUnit: undefined,
+        unitPriceCents: item.unitPriceCents,
+        unitBasis: item.unitBasis,
+        sizeMin: item.sizeMin,
+        sizeMax: item.sizeMax,
+        sizeUnit: item.sizeUnit,
+        observedSizeText: item.sizeText,
+        observedSizeNumeric: item.sizeMin === item.sizeMax ? item.sizeMin : undefined,
+        observedSizeUnit: item.sizeUnit,
         promotionText: item.promotionText,
         promotionEffectiveCents: item.promotionEffectiveCents,
+        promotion: item.promotion,
         matchConfidence: item.matchConfidence,
         matchMethod: item.matchMethod || "receipt_ocr",
         evidencePhotoUrl: args.receiptImageUrl,
@@ -350,23 +429,22 @@ export const confirmReceiptScan = mutation({
       // validation and aborted the whole receipt — so a receipt containing any
       // already-recorded item could never be saved twice. Keep them out of the
       // patch entirely.
+      const observedAt = args.receiptDate || now;
+      const priceBasis = item.priceBasis || "each";
       const mutableStoreProductData = {
         name,
         brand,
         sizeText,
         searchText,
-        isStoreBrand: false,
+        isStoreBrand: existingStoreProduct?.isStoreBrand ?? false,
         priceCents: item.priceCents,
-        priceBasis: item.priceBasis || "each",
-        unitPriceCents: undefined,
-        unitBasis: undefined,
-        sizeMin: undefined,
-        sizeMax: undefined,
-        sizeUnit: undefined,
+        priceBasis,
+        ...receiptUnitAndSize(item, priceBasis, existingStoreProduct),
         promotionText: item.promotionText,
         promotionEffectiveCents: item.promotionEffectiveCents,
+        promotion: item.promotion,
         matchConfidence: item.matchConfidence,
-        observedAt: args.receiptDate || now,
+        observedAt,
         updatedAt: now,
       };
 
@@ -377,7 +455,8 @@ export const confirmReceiptScan = mutation({
           upc: item.upc,
           ...mutableStoreProductData,
         });
-      } else {
+      } else if (observedAt >= existingStoreProduct.observedAt) {
+        // An old receipt is history. It never replaces a newer price.
         await ctx.db.patch(existingStoreProduct._id, mutableStoreProductData);
       }
 
@@ -411,8 +490,8 @@ export const confirmReceiptScan = mutation({
       transactionId: meta?.transactionId,
       receiptBarcode: meta?.receiptBarcode,
       laneNumber: meta?.laneNumber,
-      cashierName: meta?.cashierName,
-      loyaltyId: meta?.loyaltyId,
+      storePhone: meta?.storePhone,
+      lines: meta?.lines,
 
       subtotalCents: meta?.subtotalCents,
       taxCents: meta?.taxCents,

@@ -19,6 +19,7 @@ import {
   X
 } from "lucide-react";
 import type { PriceBasis } from "@/lib/priceBasisInference";
+import type { Promotion } from "@/lib/deal";
 
 // ============================================
 // TYPES
@@ -41,6 +42,9 @@ export interface PriceData {
   unitBasis?: string;
   promotionText?: string;
   promotionEffectiveCents?: number;
+  promotion?: Promotion;
+  /** Package size as the tag prints it */
+  sizeText?: string;
   sizeMin?: number;
   sizeMax?: number;
   sizeUnit?: string;
@@ -86,6 +90,8 @@ export interface UpdatePriceSheetProps {
   onChangeStore: (storeId: string) => void;
   onChangePriceBasis: (basis: PriceBasis) => void;
   onEditPrice: (newPriceCents: number) => void;
+  /** Takes off a sale that was read by mistake */
+  onRemoveDeal?: () => void;
   onToggleStoreBrand: (isStoreBrand: boolean) => void;
   /** Attach a shelf-tag photo to this observation. Omit to hide the control. */
   onAddPhoto?: (file: File) => void;
@@ -262,6 +268,7 @@ export function UpdatePriceSheet({
   onChangeStore,
   onChangePriceBasis,
   onEditPrice,
+  onRemoveDeal,
   onToggleStoreBrand,
   onAddPhoto,
   attachedPhotoName,
@@ -400,11 +407,9 @@ export function UpdatePriceSheet({
                   )}
                 </div>
 
-                {/* Range size indicator */}
-                {priceData.sizeMin && priceData.sizeMax && (
-                  <div className="text-xs text-black/50 mt-1">
-                    Size range: {priceData.sizeMin}–{priceData.sizeMax} {priceData.sizeUnit}
-                  </div>
+                {/* The tag can cover several sizes, or know one we don't */}
+                {priceData.sizeText && (
+                  <div className="text-xs text-black/50 mt-1">Size on the tag: {priceData.sizeText}</div>
                 )}
 
                 {/* Match info row */}
@@ -476,6 +481,8 @@ export function UpdatePriceSheet({
               observedAt={observedAt}
               promotionText={priceData.promotionText}
               promotionEffectiveCents={priceData.promotionEffectiveCents}
+              promotion={priceData.promotion}
+              onRemoveDeal={onRemoveDeal}
               onEditBasis={() => setShowBasisSelector(true)}
               editable
               onEditPrice={() => setIsEditingPrice(true)}

@@ -15,6 +15,7 @@ import { useToast } from "@/components/ui/toast";
 
 // New UI components
 import { type Store } from "./StoreLensSwitcher";
+import type { Promotion } from "@/lib/deal";
 import { BasketItemRow, type BasketItem } from "./BasketItemRow";
 import { StoreComparisonView, type StoreTotal } from "./StoreComparisonView";
 import { StoreCompareChips, SubstitutionBanner, BasketTotal } from "./StoreCompareChips";
@@ -133,6 +134,10 @@ function BasketContent() {
       sizeText?: string;
       quantity: number;
       currentPriceCents?: number;
+      currentPriceBasis?: string | null;
+      promotionText?: string | null;
+      promotionEffectiveCents?: number | null;
+      promotion?: Promotion | null;
       comparePriceCents?: number;
       currentObservedAt?: number;
       updatedAt?: number;
@@ -152,6 +157,10 @@ function BasketContent() {
         sizeText: line.sizeText ?? undefined,
         quantity: line.quantity,
         currentPriceCents: line.currentPriceCents ?? undefined,
+        currentPriceBasis: line.currentPriceBasis ?? undefined,
+        promotionText: line.promotionText ?? undefined,
+        promotionEffectiveCents: line.promotionEffectiveCents ?? undefined,
+        promotion: line.promotion ?? undefined,
         comparePriceCents: line.comparePriceCents ?? undefined,
         observedAt: line.currentObservedAt ?? line.updatedAt,
         matchType: line.matchType,

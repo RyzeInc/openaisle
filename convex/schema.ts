@@ -1,5 +1,6 @@
 import { defineSchema, defineTable } from "convex/server";
 import { v } from "convex/values";
+import { promotionFields, receiptLineFields, tagDetailFields } from "./lib/priceFields";
 import { beanAvatarFields } from "./lib/avatars";
 
 /**
@@ -360,7 +361,11 @@ const schema = defineSchema({
 
     // Promotions (e.g., "BOGO", "2/$5")
     promotionText: v.optional(v.string()), // raw text from tag
-    promotionEffectiveCents: v.optional(v.number()), // computed effective unit price
+    promotionEffectiveCents: v.optional(v.number()), // what one costs with the deal; priceCents is without it
+    promotion: v.optional(promotionFields), // the deal's terms: how many, how much, until when
+
+    // Everything else the shelf tag printed
+    tagDetails: v.optional(tagDetailFields),
 
     // Match confidence
     matchConfidence: v.optional(v.union(v.literal("high"), v.literal("medium"), v.literal("low"))),
@@ -427,6 +432,7 @@ const schema = defineSchema({
     // Promotions
     promotionText: v.optional(v.string()),
     promotionEffectiveCents: v.optional(v.number()),
+    promotion: v.optional(promotionFields),
 
     // Confidence (original field from scan)
     matchConfidence: v.optional(v.union(v.literal("high"), v.literal("medium"), v.literal("low"))),
@@ -1310,8 +1316,13 @@ const schema = defineSchema({
     transactionId: v.optional(v.string()),         // POS internal id
     receiptBarcode: v.optional(v.string()),
     laneNumber: v.optional(v.string()),
+    storePhone: v.optional(v.string()),
+    // Personal details, no longer written. Kept so older rows stay valid.
     cashierName: v.optional(v.string()),
     loyaltyId: v.optional(v.string()),
+
+    // ── What was bought, matched to a product or not ───────────────────
+    lines: v.optional(v.array(receiptLineFields)),
 
     // ── Money (integer cents throughout, consistent with priceObservations) ──
     subtotalCents: v.optional(v.number()),

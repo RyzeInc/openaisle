@@ -4,7 +4,9 @@ import * as React from "react";
 import { cn } from "@/lib/utils";
 import { PriceBasisChip } from "./price-basis-chip";
 import { Clock } from "lucide-react";
-import type { PriceBasis } from "@/lib/priceBasisInference";
+import { formatUnitPrice, type PriceBasis } from "@/lib/priceBasisInference";
+import type { Promotion } from "@/lib/deal";
+import { DealLine } from "./deal-line";
 
 interface PriceModuleProps {
   /** Main display price in cents */
@@ -23,6 +25,10 @@ interface PriceModuleProps {
   promotionText?: string;
   /** Effective price with promotion */
   promotionEffectiveCents?: number;
+  /** The deal's terms */
+  promotion?: Promotion;
+  /** Takes the deal off when it was read by mistake */
+  onRemoveDeal?: () => void;
   /** Whether to allow editing the basis */
   onEditBasis?: () => void;
   /** Whether to show as editable */
@@ -36,13 +42,6 @@ interface PriceModuleProps {
 
 function formatPrice(cents: number): string {
   return `$${(cents / 100).toFixed(2)}`;
-}
-
-function formatUnitPrice(cents: number, unit: string): string {
-  if (cents < 100) {
-    return `${cents.toFixed(cents % 1 === 0 ? 0 : 2)}¢/${unit}`;
-  }
-  return `$${(cents / 100).toFixed(2)}/${unit}`;
 }
 
 function formatRelativeTime(timestamp: number): string {
@@ -66,7 +65,7 @@ function formatRelativeTime(timestamp: number): string {
  * - Unit price (if available)
  * - Price basis chip (Each, Per lb, etc.)
  * - Store + timestamp
- * - Promotion badge (if applicable)
+ * - The sale, if there is one
  */
 export function PriceModule({
   priceCents,
@@ -77,6 +76,8 @@ export function PriceModule({
   observedAt,
   promotionText,
   promotionEffectiveCents,
+  promotion,
+  onRemoveDeal,
   onEditBasis,
   editable = false,
   onEditPrice,
@@ -122,14 +123,24 @@ export function PriceModule({
           size={isLarge ? "default" : "sm"}
           onClick={onEditBasis}
         />
-
-        {/* Promotion Badge */}
-        {promotionText && (
-          <span className="inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-bold bg-rose-100 text-rose-700 uppercase">
-            {promotionText}
-          </span>
-        )}
       </div>
+
+      {/* The sale, beside the regular price */}
+      {promotionText && (
+        <div className="flex items-start justify-between gap-3 text-sm">
+          <div>
+            <DealLine price={{ priceCents, priceBasis, promotionText, promotionEffectiveCents, promotion, observedAt }} />
+            {promotion?.unitPriceCents && unitBasis && (
+              <span className="text-zinc-500">{formatUnitPrice(promotion.unitPriceCents, unitBasis)} with the sale</span>
+            )}
+          </div>
+          {onRemoveDeal && (
+            <button type="button" onClick={onRemoveDeal} className="-my-2.5 shrink-0 py-2.5 text-xs font-medium text-[#6c47ff]">
+              Not on sale
+            </button>
+          )}
+        </div>
+      )}
 
       {/* Store + Timestamp */}
       {(storeName || observedAt) && (
@@ -147,13 +158,6 @@ export function PriceModule({
               {formatRelativeTime(observedAt)}
             </span>
           )}
-        </div>
-      )}
-
-      {/* Promotion effective price */}
-      {promotionText && promotionEffectiveCents && (
-        <div className="text-xs text-emerald-600 font-medium">
-          Effective: {formatPrice(promotionEffectiveCents)} each with deal
         </div>
       )}
     </div>

@@ -297,6 +297,7 @@ function SearchContent() {
       categories: item.categories,
       storeCount: item.storeCount,
       minPriceCents: item.minPriceCents,
+      deal: item.deal,
       maxPriceCents: item.maxPriceCents,
       hasPriceData: item.hasPriceData,
     }));

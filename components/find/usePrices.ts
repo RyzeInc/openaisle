@@ -47,6 +47,8 @@ type StorePrice = {
   priceCents: number;
   priceBasis?: string;
   promotionText?: string;
+  promotionEffectiveCents?: number;
+  promotion?: PriceRow["promotion"];
   observedAt: number;
 };
 
@@ -66,7 +68,9 @@ export function toPriceRows(
         priceCents: price.priceCents,
         priceBasis: price.priceBasis,
         observedAt: price.observedAt,
-        note: price.promotionText,
+        promotionText: price.promotionText,
+        promotionEffectiveCents: price.promotionEffectiveCents,
+        promotion: price.promotion,
       },
     ];
   });

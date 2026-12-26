@@ -93,6 +93,14 @@ export interface ShelfLabelData {
     quantity: number | null;
     totalPrice: number | null;
     effectiveEach: number | null;
+    /** "Buy 1 Get 1 Free": buy 1, get 1, 100% off the ones you get. */
+    buyQuantity?: number | null;
+    getQuantity?: number | null;
+    percentOff?: number | null;
+    /** What it takes to get the deal: "Must buy 2", "With card". */
+    condition?: string | null;
+    /** Needs a card, membership, app or coupon. */
+    memberOnly?: boolean;
   } | null;
   /** Product name printed on the tag */
   productName: string | null;
@@ -106,9 +114,15 @@ export interface ShelfLabelData {
   savingsAmount?: number | null;
   /** Quantity the savings applies to: the 2 in "SAVE 3.96 ON 2". */
   savingsQuantity?: number | null;
+  /** "lb" for "SAVE 4.99 LB". */
+  savingsBasis?: string | null;
+  /** "SAVE UP TO 3.96": the most, not the amount for this product. */
+  savingsUpTo?: boolean;
 
   // ── Product identity ───────────────────────────────────────────────────
   brand?: string | null;
+  /** Items inside one package: the 6 in "6-pk. 16-oz bot.". */
+  packCount?: number | null;
   /**
    * Alternate sizes the tag price covers: "10.7 or 12-oz pkg." →
    * ["10.7 oz", "12 oz"]. Critical for matching — the same sign can price
@@ -124,8 +138,13 @@ export interface ShelfLabelData {
   // ── Codes printed on the tag ───────────────────────────────────────────
   /** Store/chain item number: ALDI "5601", Kroger "71116", Walmart "3080". */
   sku?: string | null;
-  /** Partial UPC some ESLs print, e.g. "UPC 0530". Not a full barcode. */
+  /** Product code as printed, often partial, e.g. "UPC 0530". Not a scan. */
   upcFragment?: string | null;
+  /** Who supplies it and their number for it: "UNFI 2643583". */
+  distributor?: string | null;
+  distributorItemNumber?: string | null;
+  /** Packages in a shipping case: the 12 in "12/CS". */
+  casePack?: number | null;
   /** A scannable 1D barcode is present on the tag itself. */
   barcodePresent?: boolean;
   /** A QR / 2D code is present — usually far easier to read than the text. */
@@ -143,6 +162,8 @@ export interface ShelfLabelData {
   adStartDate?: string | null;
   /** Expiry printed on clearance/seasonal tags ("05/07/2025"). */
   priceValidUntil?: string | null;
+  /** The lone date in the small print: when the tag was printed. */
+  printDate?: string | null;
   /** "FAC 1 CAP 6" — facings and shelf capacity. */
   planogram?: PlanogramInfo | null;
 
@@ -153,6 +174,10 @@ export interface ShelfLabelData {
   badges?: string[];
   /** "QUANTITY LIMITS PER HOUSEHOLD APPLY", "Limit 4". */
   quantityLimit?: string | null;
+  /** "Gluten Free", "Kosher", "Organic". */
+  dietaryLabels?: string[];
+  /** Anything else about the product or price: "97% fat free". */
+  otherText?: string[];
 
   // ── Nutrition callout panel ────────────────────────────────────────────
   nutritionCallout?: NutritionCallout | null;

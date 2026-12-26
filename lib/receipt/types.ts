@@ -34,6 +34,14 @@ export interface ReceiptItem {
   totalPrice: number;        // Total for line item
   /** Brand, spelled out: "PFD" is "Pacific Foods". */
   brand?: string | null;
+  /** Package size printed on the line: "12 OZ". */
+  sizeText?: string | null;
+  /** The store's number for the item, or a produce code. */
+  itemCode?: string | null;
+  /** The heading the line was printed under: "GROCERY". */
+  department?: string | null;
+  /** The letters beside the price that say how it's taxed: "T F". */
+  taxCode?: string | null;
   /** Set when the item was weighed, so `quantity` is a weight. */
   unit?: "lb" | "kg" | "oz" | null;
   /** What the line would have cost without the discount, when one was printed. */
@@ -121,7 +129,6 @@ export interface ReceiptMetadata {
   receiptDate: Date | null;
   receiptTime: string | null;
   
-  cashierName: string | null;
   registerNumber: string | null;
   transactionId: string | null;
   
@@ -161,8 +168,6 @@ export interface ReceiptMetadata {
   itemCountPrinted?: number | null;
   /** Total savings/discounts the receipt reports. */
   totalSavings?: number | null;
-  /** Loyalty/rewards identifier if printed. */
-  loyaltyId?: string | null;
 
   // ── Provenance ──────────────────────────────────────────────────────────
   /**
@@ -238,6 +243,10 @@ export interface LLMReceiptParseResponse {
     unit?: string | null;
     regularPrice?: number | null;
     discountLabel?: string | null;
+    sizeText?: string | null;
+    itemCode?: string | number | null;
+    department?: string | null;
+    taxCode?: string | null;
   }>;
   
   subtotal: number | null;

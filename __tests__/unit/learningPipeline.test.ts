@@ -333,7 +333,8 @@ describe('extended tag schema — real-world chain variants', () => {
       tagType: 'multibuy', retailer: 'Kroger',
     }
     const inferred = shelfLabelToInferred(kroger)!
-    expect(inferred.displayPriceCents).toBe(350)
+    // Saving 3.96 on 2 means one is 1.98 more without the deal
+    expect(inferred.displayPriceCents).toBe(548)
     expect(inferred.promotionEffectiveCents).toBe(350)
     // One sign can price several sizes AND a second product
     expect(kroger.sizeAlternatives).toHaveLength(2)

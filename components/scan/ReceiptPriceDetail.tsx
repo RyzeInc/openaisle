@@ -1,5 +1,4 @@
 import { cn } from "@/lib/utils";
-import { isMemberPrice } from "@/lib/receipt/receiptPrice";
 import type { ReceiptItem } from "@/lib/receipt/types";
 
 /** The fine print of a receipt line: weight, count, and any discount. */
@@ -20,8 +19,7 @@ export function ReceiptPriceDetail({ item, className }: { item: ReceiptItem; cla
           <span className="font-medium text-emerald-700">
             {item.discountLabel || "On sale"} (-${(item.regularPrice - item.totalPrice).toFixed(2)})
           </span>{" "}
-          Reg. ${item.regularPrice.toFixed(2)}
-          {isMemberPrice(item) && ". Both prices are saved."}
+          Reg. ${item.regularPrice.toFixed(2)}. Both prices are saved.
         </p>
       )}
     </div>

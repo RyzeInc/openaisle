@@ -1,4 +1,5 @@
 import { mutation, query } from "./_generated/server";
+import { describeDeal } from "../lib/deal";
 import { v } from "convex/values";
 import type { Id } from "./_generated/dataModel";
 import { requireAdmin, resolveOwnerForWrite } from "./lib/auth";
@@ -471,9 +472,11 @@ export const searchProductsCatalog = query({
           const storeIds = new Set<string>();
           let minPriceCents: number | undefined;
           let maxPriceCents: number | undefined;
+          const latest = new Map<string, (typeof observations)[number]>();
 
           for (const obs of observations) {
             storeIds.add(obs.storeId);
+            if (obs.observedAt >= (latest.get(obs.storeId)?.observedAt ?? 0)) latest.set(obs.storeId, obs);
             if (minPriceCents === undefined || obs.priceCents < minPriceCents) {
               minPriceCents = obs.priceCents;
             }
@@ -482,12 +485,25 @@ export const searchProductsCatalog = query({
             }
           }
 
+          // The lowest sale price still running, from each store's newest price.
+          const [bestDeal] = [...latest.values()]
+            .filter((obs) => describeDeal(obs)?.cents !== undefined)
+            .sort((a, b) => a.promotionEffectiveCents! - b.promotionEffectiveCents!);
+
           return {
             _id: p._id,
             upc: p.upc,
             name: p.name ?? `Product ${p.upc}`,
             brand: p.brand,
             sizeText: p.sizeText,
+            deal: bestDeal && {
+              priceCents: bestDeal.priceCents,
+              priceBasis: bestDeal.priceBasis,
+              promotionText: bestDeal.promotionText,
+              promotionEffectiveCents: bestDeal.promotionEffectiveCents,
+              promotion: bestDeal.promotion,
+              observedAt: bestDeal.observedAt,
+            },
             imageUrl: p.imageUrl ?? p.imageUrlSmall,
             productType: p.productType,
             categories: p.categories,
@@ -628,6 +644,7 @@ export const getPriceObservationsForProduct = query({
       sizeUnit: sp.sizeUnit,
       promotionText: sp.promotionText,
       promotionEffectiveCents: sp.promotionEffectiveCents,
+      promotion: sp.promotion,
       isStoreBrand: sp.isStoreBrand,
       matchConfidence: sp.matchConfidence,
       observedAt: sp.observedAt,
@@ -683,6 +700,7 @@ export const getProductWithPrices = query({
           unitBasis: sp.unitBasis,
           promotionText: sp.promotionText,
           promotionEffectiveCents: sp.promotionEffectiveCents,
+          promotion: sp.promotion,
           isStoreBrand: sp.isStoreBrand,
           matchConfidence: sp.matchConfidence,
           observedAt: sp.observedAt,

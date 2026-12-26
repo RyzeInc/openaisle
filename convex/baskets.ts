@@ -1,6 +1,6 @@
 import { mutation, query, type QueryCtx } from "./_generated/server";
 import { v } from "convex/values";
-import type { Id } from "./_generated/dataModel";
+import type { Doc, Id } from "./_generated/dataModel";
 import {
   assertOwns,
   isAnonymousOwnerKey,
@@ -62,6 +62,10 @@ async function latestObservation(ctx: QueryCtx, storeId: Id<"stores">, productId
   if (storeProduct) {
     return {
       priceCents: storeProduct.priceCents,
+      priceBasis: storeProduct.priceBasis,
+      promotionText: storeProduct.promotionText,
+      promotionEffectiveCents: storeProduct.promotionEffectiveCents,
+      promotion: storeProduct.promotion,
       observedAt: storeProduct.observedAt,
       matchConfidence: storeProduct.matchConfidence,
     };
@@ -477,6 +481,10 @@ export const getDetailedBasketView = query({
       comparePriceCents: number | null;
       deltaCents: number | null;
       currentObservedAt: number | null;
+      currentPriceBasis: string | null;
+      promotionText: string | null;
+      promotionEffectiveCents: number | null;
+      promotion: Doc<"priceObservations">["promotion"] | null;
       compareObservedAt: number | null;
       matchType: "exact" | "equivalent" | "different-size" | "substitute" | "missing";
       addedAt: number;
@@ -527,6 +535,10 @@ export const getDetailedBasketView = query({
         quantity: it.quantity,
         quantityUnit: it.quantityUnit ?? "ea",
         currentPriceCents: currentCents,
+        currentPriceBasis: currentObs?.priceBasis ?? null,
+        promotionText: currentObs?.promotionText ?? null,
+        promotionEffectiveCents: currentObs?.promotionEffectiveCents ?? null,
+        promotion: currentObs?.promotion ?? null,
         comparePriceCents: compareCents,
         deltaCents,
         currentObservedAt: currentObs?.observedAt ?? null,

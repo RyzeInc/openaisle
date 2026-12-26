@@ -3,6 +3,8 @@
 import * as React from "react";
 import Image from "next/image";
 import { cn } from "@/lib/utils";
+import type { PricedWithDeal } from "@/lib/deal";
+import { DealLine } from "@/components/ui/deal-line";
 import { AddStepper } from "@/components/ui/add-stepper";
 import { Package, Store, TrendingDown } from "lucide-react";
 
@@ -20,6 +22,8 @@ export interface CatalogSearchItem {
   minPriceCents?: number;
   maxPriceCents?: number;
   hasPriceData: boolean;
+  /** The lowest sale price still running, with the regular price it's off. */
+  deal?: PricedWithDeal;
 }
 
 interface CatalogSearchResultRowProps {
@@ -129,6 +133,8 @@ export function CatalogSearchResultRow({
             {item.brand && item.sizeText && <span>·</span>}
             {item.sizeText && <span>{item.sizeText}</span>}
           </div>
+
+          {item.deal && <DealLine price={item.deal} className="mt-1.5 text-xs" />}
 
           {/* Price Range & Store Count */}
           <div className="mt-2 flex items-center gap-2">

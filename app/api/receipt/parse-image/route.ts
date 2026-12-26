@@ -19,6 +19,7 @@ Return EXACTLY this JSON schema — no extra keys, no markdown, no commentary:
 {
   "storeName": string | null,
   "storeAddress": string | null,
+  "storePhone": string | null,
   "storeNumber": string | null,        // "Store #1234" — distinguishes locations of the same chain
   "city": string | null,
   "state": string | null,              // 2-letter code
@@ -29,10 +30,8 @@ Return EXACTLY this JSON schema — no extra keys, no markdown, no commentary:
   "transactionId": string | null,         // POS/internal transaction id, if separate
   "receiptBarcode": string | null,        // digits under the receipt's barcode, if legible
   "laneNumber": string | null,
-  "cashierName": string | null,
   "itemCountPrinted": number | null,      // "# ITEMS SOLD 23" as printed
   "totalSavings": number | null,
-  "loyaltyId": string | null,
   "paymentMethod": string | null,
   "items": [
     {
@@ -46,6 +45,10 @@ Return EXACTLY this JSON schema — no extra keys, no markdown, no commentary:
       "totalPrice": <number>,               // what was actually paid for the line
       "regularPrice": <number | null>,      // the line's price before a discount, if printed
       "discountLabel": string | null,       // the discount as printed, e.g. "Savings with Prime"
+      "sizeText": string | null,            // package size on the line, e.g. "12 OZ"
+      "itemCode": string | null,            // the store's item number or produce code on the line, not the barcode
+      "department": string | null,          // the heading the line is printed under, e.g. "GROCERY"
+      "taxCode": string | null,             // the letters beside the price, e.g. "T F"
       "confidence": <0.0–1.0>,
       "isPromotion": <boolean>,
       "searchQuery": "<query to search a grocery product database>"
@@ -74,6 +77,7 @@ Rules:
 13. If the receipt shows a barcode with legible digits beneath it, put those digits in "receiptBarcode".
 14. Add a warning to "warnings" for anything unreadable, cut off, or ambiguous — a faded line is far better flagged than guessed.
 15. "paymentMethod" is only the kind of payment ("American Express", "Debit", "Cash"). Never include any card digits.
+16. Never return anything about the shopper or the cashier, in any field or warning: names, phone numbers, email, member or loyalty numbers, points, card digits, or prescriptions. Leave prescription lines out of items and say in "warnings" only that a line was left out.
 
 Return ONLY the JSON object. No wrapping, no markdown fences.`;
 

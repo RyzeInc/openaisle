@@ -7,6 +7,8 @@
  * different units are never ranked against each other.
  */
 
+import type { Promotion } from "./deal";
+
 /** Past this age a price is shown as old and left out of verdicts. */
 export const STALE_AFTER_DAYS = 30;
 
@@ -23,8 +25,10 @@ export type PriceRow = {
   /** "each", "lb", "oz"… Absent means each. */
   priceBasis?: string;
   observedAt: number;
-  /** Promotion text printed on the tag, such as "2 for $5". */
-  note?: string;
+  /** A sale beside the regular price. Prices are ranked without it. */
+  promotionText?: string;
+  promotionEffectiveCents?: number;
+  promotion?: Promotion;
 };
 
 export type Verdict = "cheapest" | "typical" | "high";

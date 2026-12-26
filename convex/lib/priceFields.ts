@@ -1,0 +1,81 @@
+import { v } from "convex/values";
+
+/** The terms of a deal. See `Promotion` in lib/deal.ts. */
+export const promotionFields = v.object({
+  type: v.optional(v.string()),
+  quantity: v.optional(v.number()),
+  totalCents: v.optional(v.number()),
+  savingsCents: v.optional(v.number()),
+  savingsQuantity: v.optional(v.number()),
+  savingsUpTo: v.optional(v.boolean()),
+  buyQuantity: v.optional(v.number()),
+  getQuantity: v.optional(v.number()),
+  percentOff: v.optional(v.number()),
+  condition: v.optional(v.string()),
+  memberOnly: v.optional(v.boolean()),
+  unitPriceCents: v.optional(v.number()),
+  startsOn: v.optional(v.string()),
+  endsOn: v.optional(v.string()),
+});
+
+/** Everything else printed on a shelf tag. Prices here are dollars, as printed. */
+export const tagDetailFields = v.object({
+  printedPrice: v.optional(v.number()),
+  printedBasis: v.optional(v.string()),
+  printedUnitPrice: v.optional(v.number()),
+  printedUnitBasis: v.optional(v.string()),
+  wasPrice: v.optional(v.number()),
+  productName: v.optional(v.string()),
+  brand: v.optional(v.string()),
+  sizeText: v.optional(v.string()),
+  sizeAlternatives: v.optional(v.array(v.string())),
+  packCount: v.optional(v.number()),
+  casePack: v.optional(v.number()),
+  secondaryItems: v.optional(v.array(v.string())),
+  sku: v.optional(v.string()),
+  upcPrinted: v.optional(v.string()),
+  distributor: v.optional(v.string()),
+  distributorItemNumber: v.optional(v.string()),
+  retailer: v.optional(v.string()),
+  storeNumber: v.optional(v.string()),
+  department: v.optional(v.string()),
+  batchNumber: v.optional(v.string()),
+  printedOn: v.optional(v.string()),
+  facings: v.optional(v.number()),
+  shelfCapacity: v.optional(v.number()),
+  tagType: v.optional(v.string()),
+  labelFormat: v.optional(v.string()),
+  badges: v.optional(v.array(v.string())),
+  quantityLimit: v.optional(v.string()),
+  dietaryLabels: v.optional(v.array(v.string())),
+  nutrition: v.optional(
+    v.object({
+      program: v.optional(v.string()),
+      servingSize: v.optional(v.string()),
+      calories: v.optional(v.number()),
+      sugarG: v.optional(v.number()),
+      sodiumMg: v.optional(v.number()),
+      fiberG: v.optional(v.number()),
+      satFatG: v.optional(v.number()),
+    }),
+  ),
+  otherText: v.optional(v.array(v.string())),
+});
+
+/** One product line of a receipt, matched or not. */
+export const receiptLineFields = v.object({
+  text: v.string(),
+  productName: v.optional(v.string()),
+  brand: v.optional(v.string()),
+  upc: v.optional(v.string()),
+  quantity: v.optional(v.number()),
+  unit: v.optional(v.string()),
+  unitPriceCents: v.optional(v.number()),
+  totalCents: v.optional(v.number()),
+  regularCents: v.optional(v.number()),
+  discountLabel: v.optional(v.string()),
+  sizeText: v.optional(v.string()),
+  itemCode: v.optional(v.string()),
+  department: v.optional(v.string()),
+  taxCode: v.optional(v.string()),
+});

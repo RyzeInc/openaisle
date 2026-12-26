@@ -9,6 +9,8 @@ import { ProductImage } from "@/components/ui/product-image";
 import { VerificationBadge, TimeStamp, type VerificationLevel } from "@/components/ui/verification-badge";
 import { ChevronRight, RefreshCw, Scale, Trash2 } from "lucide-react";
 import type { PriceBasis } from "@/lib/priceBasisInference";
+import type { Promotion } from "@/lib/deal";
+import { DealLine } from "@/components/ui/deal-line";
 
 export interface BasketItem {
   id: string;
@@ -34,6 +36,7 @@ export interface BasketItem {
   // Promotions
   promotionText?: string;
   promotionEffectiveCents?: number;
+  promotion?: Promotion;
   
   // Match information (when store differs from intent)
   matchType?: MatchType;
@@ -259,6 +262,11 @@ export function BasketItemRow({
             />
           )}
         </div>
+
+        <DealLine
+          price={{ ...item, priceCents: item.currentPriceCents, priceBasis: item.currentPriceBasis }}
+          className="mt-1 text-sm"
+        />
 
         {/* Quantity control — the row is the only place most people will look */}
         {!selectionMode && onQuantityChange && (

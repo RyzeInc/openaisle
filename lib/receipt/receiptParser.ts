@@ -165,6 +165,10 @@ export function toReceiptItem(
     brand: item.brand?.trim() || null,
     quantity: item.quantity ?? 1,
     unit,
+    sizeText: item.sizeText?.trim() || null,
+    itemCode: item.itemCode ? String(item.itemCode) : null,
+    department: item.department?.trim() || null,
+    taxCode: item.taxCode?.trim() || null,
     unitPrice: item.unitPrice ?? null,
     totalPrice: item.totalPrice,
     regularPrice: discounted ? item.regularPrice : null,
@@ -217,7 +221,6 @@ export async function parseReceiptWithLLM(
     storePhone: null,
     receiptDate,
     receiptTime: response.receiptTime ?? null,
-    cashierName: null,
     registerNumber: null,
     transactionId: null,
     subtotal: response.subtotal ?? null,
@@ -328,10 +331,9 @@ export async function parseReceiptWithVision(
   const metadata: ReceiptMetadata = {
     storeName: response.storeName ?? null,
     storeAddress: response.storeAddress ?? null,
-    storePhone: null,
+    storePhone: str("storePhone"),
     receiptDate,
     receiptTime: response.receiptTime ?? null,
-    cashierName: str("cashierName"),
     registerNumber: str("laneNumber"),
     transactionId: str("transactionId"),
     subtotal: response.subtotal ?? null,
@@ -349,7 +351,6 @@ export async function parseReceiptWithVision(
     laneNumber: str("laneNumber"),
     itemCountPrinted: num("itemCountPrinted"),
     totalSavings: num("totalSavings"),
-    loyaltyId: str("loyaltyId"),
     captureMode: null, // set by the caller (archive vs live)
   };
 
@@ -524,7 +525,6 @@ export function parseReceiptFallback(
       storePhone: null,
       receiptDate: null,
       receiptTime: null,
-      cashierName: null,
       registerNumber: null,
       transactionId: null,
       subtotal: null,
