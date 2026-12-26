@@ -46,7 +46,10 @@ export default function CreditsPage() {
             <p>
               Store locations come from{" "}
               <Out href="https://www.openstreetmap.org/copyright">OpenStreetMap contributors</Out>.
-              Map tiles are by <Out href="https://carto.com/attributions">CARTO</Out>.
+              The map comes from{" "}
+              <Out href="https://openfreemap.org">OpenFreeMap</Out>, built on{" "}
+              <Out href="https://www.openmaptiles.org/">OpenMapTiles</Out>, in colors adapted from{" "}
+              <Out href="https://github.com/maputnik/osm-liberty">OSM Liberty</Out>.
             </p>
           </div>
 

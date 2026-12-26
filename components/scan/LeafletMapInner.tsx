@@ -3,6 +3,8 @@
 import { useEffect, useRef } from "react";
 import L from "leaflet";
 import "leaflet/dist/leaflet.css";
+import "maplibre-gl/dist/maplibre-gl.css";
+import "@maplibre/maplibre-gl-leaflet";
 
 interface StoreOption {
   id: string;
@@ -119,6 +121,34 @@ function createUserIcon(): L.DivIcon {
   });
 }
 
+/** Built from elements, not an HTML string: store names and addresses come from outside. */
+function createStorePopup(store: StoreOption, onSelect: () => void): HTMLElement {
+  const popup = document.createElement("div");
+  popup.style.cssText = "padding: 8px; min-width: 150px;";
+
+  const addLine = (text: string, style: string) => {
+    const line = document.createElement("p");
+    line.textContent = text;
+    line.style.cssText = style;
+    popup.append(line);
+  };
+  addLine(store.chainName || store.name, "font-weight: 600; margin: 0 0 4px 0;");
+  addLine(store.name, "font-size: 12px; color: #666; margin: 0 0 8px 0;");
+  if (store.address) {
+    addLine(store.address, "font-size: 11px; color: #999; margin: 0 0 8px 0;");
+  }
+
+  const button = document.createElement("button");
+  button.type = "button";
+  button.textContent = "Select Store";
+  button.style.cssText =
+    "width: 100%; padding: 8px 12px; background: #6c47ff; color: white; border: none; border-radius: 8px; font-size: 13px; font-weight: 500; cursor: pointer;";
+  button.addEventListener("click", onSelect);
+  popup.append(button);
+
+  return popup;
+}
+
 export function LeafletMapInner({
   center,
   zoom,
@@ -141,22 +171,31 @@ export function LeafletMapInner({
     const map = L.map(mapContainerRef.current, {
       center: center,
       zoom: zoom,
-      zoomControl: true,
+      zoomControl: false,
+      // Without a tile layer, Leaflet has no zoom limit of its own
+      maxZoom: 19,
     });
+    // The search bar covers the top, so zoom sits bottom right like Google Maps
+    L.control.zoom({ position: "bottomright" }).addTo(map);
     // Keep the credit, drop the "Leaflet" prefix that would crowd a small map
     map.attributionControl.setPrefix(false);
     // Bottom right is taken by the re-center button
     map.attributionControl.setPosition("bottomleft");
 
-    // Add colorful but clean tile layer (CartoDB Voyager - like Apple Maps style)
-    L.tileLayer("https://{s}.basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}{r}.png", {
-      // Required by OpenStreetMap's and CARTO's terms
-      attribution:
-        '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors &copy; <a href="https://carto.com/attributions">CARTO</a>',
-      maxZoom: 19,
-      subdomains: "abcd",
-      crossOrigin: "anonymous",
-    }).addTo(map);
+    // OpenFreeMap needs no key or account. The colors live in our own style file.
+    try {
+      L.maplibreGL({
+        style: "/map/style.json",
+        // Required by OpenFreeMap's, OpenMapTiles' and OpenStreetMap's terms
+        attributionControl: false,
+      }).addTo(map);
+      map.attributionControl.addAttribution(
+        '<a href="https://openfreemap.org">OpenFreeMap</a> &copy; <a href="https://www.openmaptiles.org/">OpenMapTiles</a> &copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>'
+      );
+    } catch (error) {
+      // No WebGL: the pins and the store list still work on a plain background.
+      console.warn("Couldn't draw the background map", error);
+    }
 
     mapRef.current = map;
 
@@ -196,48 +235,13 @@ export function LeafletMapInner({
         icon: createStoreIcon(isSelected, isNearest),
       });
 
-      // Create popup content
-      const popupContent = document.createElement("div");
-      popupContent.innerHTML = `
-        <div style="padding: 8px; min-width: 150px;">
-          <p style="font-weight: 600; margin: 0 0 4px 0;">${store.chainName || store.name}</p>
-          <p style="font-size: 12px; color: #666; margin: 0 0 8px 0;">${store.name}</p>
-          ${store.address ? `<p style="font-size: 11px; color: #999; margin: 0 0 8px 0;">${store.address}</p>` : ""}
-          <button 
-            id="select-store-${store.id}"
-            style="
-              width: 100%;
-              padding: 8px 12px;
-              background: #6c47ff;
-              color: white;
-              border: none;
-              border-radius: 8px;
-              font-size: 13px;
-              font-weight: 500;
-              cursor: pointer;
-            "
-          >
-            Select Store
-          </button>
-        </div>
-      `;
-
-      marker.bindPopup(popupContent, {
+      marker.bindPopup(createStorePopup(store, () => onSelectStore(store.id)), {
         closeButton: false,
         className: "store-popup",
       });
 
       marker.on("click", () => {
         onPinClick(store.id);
-      });
-
-      marker.on("popupopen", () => {
-        const btn = document.getElementById(`select-store-${store.id}`);
-        if (btn) {
-          btn.onclick = () => {
-            onSelectStore(store.id);
-          };
-        }
       });
 
       marker.addTo(map);
@@ -282,6 +286,7 @@ export function LeafletMapInner({
       <style>{`
         .leaflet-container {
           background: #f5f5f0;
+          container-type: size;
           font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
         }
         
@@ -318,6 +323,18 @@ export function LeafletMapInner({
           color: #333 !important;
         }
         
+        /* Sit above the re-center button, and line up with it */
+        .leaflet-bottom.leaflet-right .leaflet-control-zoom {
+          margin: 0 20px 70px 0;
+        }
+
+        /* When the store list leaves only a strip of map, there's no room */
+        @container (max-height: 280px) {
+          .leaflet-control-zoom {
+            display: none;
+          }
+        }
+
         /* Remove default leaflet styles */
         .leaflet-control-container {
           font-size: 14px;
