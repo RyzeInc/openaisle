@@ -11,13 +11,13 @@ import {
   Search,
   Edit3,
   SkipForward,
-  ChevronDown,
-  ChevronUp,
   AlertCircle,
   Store,
   Loader2,
+  ScanBarcode,
 } from "lucide-react";
 import type { ReceiptItem, ProductSearchResult } from "@/lib/receipt/types";
+import { ReceiptPriceDetail } from "./ReceiptPriceDetail";
 
 interface ReceiptItemReviewProps {
   item: ReceiptItem;
@@ -25,8 +25,12 @@ interface ReceiptItemReviewProps {
   onEdit: (data: Partial<ReceiptItem>) => void;
   onSkip: () => void;
   onSearchProduct: (query: string) => void;
+  /** Point the camera at the package instead. */
+  onScanBarcode?: () => void;
   searchResults: ProductSearchResult[];
   isSearching: boolean;
+  /** What went wrong or wasn't found, once a search has finished. */
+  searchMessage?: string | null;
   onSelectProduct: (product: ProductSearchResult) => void;
   onClose: () => void;
   className?: string;
@@ -37,7 +41,7 @@ interface ReceiptItemReviewProps {
  * 
  * Allows user to:
  * - Confirm matched product
- * - Search for a different product
+ * - Scan the package's barcode, or search for the product
  * - Edit price/quantity
  * - Skip item
  */
@@ -47,27 +51,23 @@ export function ReceiptItemReview({
   onEdit,
   onSkip,
   onSearchProduct,
+  onScanBarcode,
   searchResults,
   isSearching,
+  searchMessage,
   onSelectProduct,
   onClose,
   className,
 }: ReceiptItemReviewProps) {
   const [isEditing, setIsEditing] = React.useState(false);
-  const [showSearch, setShowSearch] = React.useState(false);
-  const [searchQuery, setSearchQuery] = React.useState(item.productName);
+  // With nothing linked, picking a product is the whole job.
+  const [showSearch, setShowSearch] = React.useState(!item.matchedProduct);
+  const [searchQuery, setSearchQuery] = React.useState([item.brand, item.productName].filter(Boolean).join(" "));
   const [editedPrice, setEditedPrice] = React.useState(item.totalPrice.toFixed(2));
   const [editedQuantity, setEditedQuantity] = React.useState(item.quantity.toString());
-  const [showAlternatives, setShowAlternatives] = React.useState(false);
-  
-  const searchInputRef = React.useRef<HTMLInputElement>(null);
-  
-  // Focus search input when search is shown
-  React.useEffect(() => {
-    if (showSearch && searchInputRef.current) {
-      searchInputRef.current.focus();
-    }
-  }, [showSearch]);
+
+  // Until they search, show what the matcher already found.
+  const results = (searchResults.length > 0 ? searchResults : item.suggestions ?? []).slice(0, 8);
   
   // Handle search submit
   const handleSearch = (e: React.FormEvent) => {
@@ -80,12 +80,15 @@ export function ReceiptItemReview({
   // Handle price edit save
   const handleSaveEdit = () => {
     const price = parseFloat(editedPrice);
-    const quantity = parseInt(editedQuantity, 10);
+    const quantity = parseFloat(editedQuantity); // Weights aren't whole numbers.
     
     if (!isNaN(price) && price > 0 && !isNaN(quantity) && quantity > 0) {
       onEdit({
         totalPrice: price,
         quantity,
+        unitPrice: Math.round((price / quantity) * 100) / 100,
+        // A corrected price may now be at or above the "regular" one.
+        regularPrice: item.regularPrice && item.regularPrice > price ? item.regularPrice : null,
         userCorrected: true,
         correctedData: {
           ...item.correctedData,
@@ -106,7 +109,7 @@ export function ReceiptItemReview({
   return (
     <div className={cn(
       "fixed inset-x-0 bottom-0 z-50 bg-[#F4EFE6] rounded-t-3xl shadow-2xl",
-      "max-h-[85vh] overflow-y-auto",
+      "max-h-[94%] overflow-y-auto overscroll-contain",
       "pb-[calc(env(safe-area-inset-bottom)+16px)]",
       className
     )}>
@@ -124,6 +127,7 @@ export function ReceiptItemReview({
           </div>
           <button
             onClick={onClose}
+            aria-label="Close"
             className="p-2 rounded-full bg-black/5 hover:bg-black/10"
           >
             <X className="size-5 text-black/60" />
@@ -156,45 +160,77 @@ export function ReceiptItemReview({
                 {item.matchedProduct?.name || item.productName}
               </h4>
               
-              {item.matchedProduct && (
-                <div className="flex flex-wrap items-center gap-1.5 mt-1 text-sm text-black/50">
-                  {item.matchedProduct.brand && <span>{item.matchedProduct.brand}</span>}
-                  {item.matchedProduct.brand && item.matchedProduct.sizeText && <span>·</span>}
-                  {item.matchedProduct.sizeText && <span>{item.matchedProduct.sizeText}</span>}
-                </div>
-              )}
+              <p className="mt-1 text-sm text-black/50">
+                {[item.matchedProduct?.brand || item.brand, item.matchedProduct?.sizeText].filter(Boolean).join(" · ")}
+              </p>
               
-              <div className="flex items-center gap-2 mt-2">
-                <ConfidencePill confidence={item.matchConfidence} />
-                <span className="text-xs text-black/40">
-                  via {item.matchMethod.replace("_", " ")}
-                </span>
-              </div>
+              {item.matchedProduct ? (
+                <div className="flex items-center gap-2 mt-2">
+                  {!item.checkNote && <ConfidencePill confidence={item.matchConfidence} />}
+                  <span className="text-xs text-black/40">
+                    {item.scannedBarcode ? "from its barcode" : `via ${item.matchMethod.replace("_", " ")}`}
+                  </span>
+                </div>
+              ) : (
+                <p className="mt-2 text-sm font-medium text-amber-700">
+                  {item.searchFailed
+                    ? "The product search didn't answer. Try it again below."
+                    : "Not matched to a product yet"}
+                </p>
+              )}
             </div>
           </div>
           
-          {/* Change product button */}
-          <button
-            onClick={() => setShowSearch(!showSearch)}
-            className="mt-3 text-sm text-[#6c47ff] font-medium hover:underline"
-          >
-            Not correct? Search for different product →
-          </button>
+          {item.checkNote && (
+            <p className="mt-3 flex items-start gap-2 rounded-xl bg-amber-50 p-3 text-sm text-amber-800">
+              <AlertCircle className="mt-0.5 size-4 shrink-0 text-amber-600" />
+              {item.checkNote}
+            </p>
+          )}
+
+          {/* The barcode on the package settles it; a search is a good guess. */}
+          <p className="mt-4 text-sm text-black/60">
+            {item.matchedProduct ? "Not the right product?" : "Have the product with you?"}
+          </p>
+          <div className="mt-2 flex gap-2">
+            {onScanBarcode && (
+              <button
+                onClick={onScanBarcode}
+                className={cn(
+                  "flex h-12 flex-1 items-center justify-center gap-2 rounded-xl text-sm font-semibold",
+                  item.matchedProduct ? "bg-[#6c47ff]/10 text-[#5a37e0]" : "bg-[#6c47ff] text-white",
+                )}
+              >
+                <ScanBarcode className="size-5" />
+                Scan barcode
+              </button>
+            )}
+            {!showSearch && (
+              <button
+                onClick={() => setShowSearch(true)}
+                className="flex h-12 flex-1 items-center justify-center gap-2 rounded-xl bg-black/5 text-sm font-semibold text-black/70"
+              >
+                <Search className="size-4" />
+                Search
+              </button>
+            )}
+          </div>
         </div>
         
         {/* Product Search */}
         {showSearch && (
           <div className="p-4 rounded-2xl bg-white/70 border border-black/10 space-y-3">
-            <form onSubmit={handleSearch} className="flex gap-2">
+            <p className="text-sm text-black/60">{onScanBarcode ? "Or search by name" : "Search by name"}</p>
+            <form onSubmit={handleSearch} className="flex items-center gap-2">
               <div className="relative flex-1">
                 <Search className="absolute left-3 top-1/2 -translate-y-1/2 size-4 text-black/40" />
                 <input
-                  ref={searchInputRef}
                   type="text"
+                  aria-label="Product name or barcode number"
                   value={searchQuery}
                   onChange={(e) => setSearchQuery(e.target.value)}
-                  placeholder="Search products..."
-                  className="w-full pl-10 pr-4 py-2.5 rounded-xl bg-black/5 border border-black/10 text-sm"
+                  placeholder="Name or barcode number"
+                  className="w-full pl-10 pr-4 py-2.5 rounded-xl bg-black/5 border border-black/10 text-base"
                 />
               </div>
               <Button type="submit" size="sm" disabled={isSearching}>
@@ -202,10 +238,12 @@ export function ReceiptItemReview({
               </Button>
             </form>
             
+            {searchMessage && !isSearching && <p className="text-sm text-amber-700">{searchMessage}</p>}
+
             {/* Search results */}
-            {searchResults.length > 0 && (
-              <div className="space-y-2 max-h-48 overflow-y-auto">
-                {searchResults.map((result) => (
+            {!isSearching && results.length > 0 && (
+              <div className="space-y-2">
+                {results.map((result) => (
                   <button
                     key={result.upc}
                     onClick={() => handleSelectProduct(result)}
@@ -224,10 +262,9 @@ export function ReceiptItemReview({
                     )}
                     <div className="flex-1 min-w-0">
                       <p className="text-sm font-medium text-black truncate">{result.name}</p>
-                      <p className="text-xs text-black/50">{result.brand} · {result.sizeText}</p>
-                    </div>
-                    <div className="text-xs text-black/40">
-                      {Math.round(result.matchScore * 100)}% match
+                      <p className="truncate text-xs text-black/50">
+                        {[result.brand, result.sizeText].filter(Boolean).join(" · ") || `Barcode ${result.upc}`}
+                      </p>
                     </div>
                   </button>
                 ))}
@@ -271,10 +308,12 @@ export function ReceiptItemReview({
                 </div>
               </div>
               <div className="flex items-center gap-3">
-                <label className="text-sm text-black/60 w-20">Quantity</label>
+                <label className="text-sm text-black/60 w-20">{item.unit ? `Weight (${item.unit})` : "Quantity"}</label>
                 <input
                   type="number"
-                  min="1"
+                  inputMode="decimal"
+                  min="0"
+                  step="any"
                   value={editedQuantity}
                   onChange={(e) => setEditedQuantity(e.target.value)}
                   className="flex-1 px-3 py-2 rounded-xl bg-black/5 border border-black/10 text-sm"
@@ -288,26 +327,27 @@ export function ReceiptItemReview({
             <div className="flex items-center justify-between">
               <div>
                 <p className="text-2xl font-bold text-black">${item.totalPrice.toFixed(2)}</p>
-                {item.quantity > 1 && (
-                  <p className="text-sm text-black/50">
-                    {item.quantity} × ${item.unitPrice?.toFixed(2) || (item.totalPrice / item.quantity).toFixed(2)}
-                  </p>
-                )}
+                <ReceiptPriceDetail item={item} className="text-sm" />
               </div>
-              <div className="text-right text-sm text-black/50">
-                <p>Qty: {item.quantity}</p>
-              </div>
+              {!item.unit && (
+                <div className="text-right text-sm text-black/50">
+                  <p>Qty: {item.quantity}</p>
+                </div>
+              )}
             </div>
           )}
         </div>
         
         {/* Flags/Warnings */}
-        {(item.flags.mayBePromotion || item.flags.needsReview) && (
+        {item.matchedProduct && item.matchConfidence !== "high" && !item.checkNote && (
           <div className="p-3 rounded-xl bg-amber-50 border border-amber-200/50 flex items-start gap-2">
             <AlertCircle className="size-4 text-amber-600 shrink-0 mt-0.5" />
             <div className="text-sm text-amber-800">
-              {item.flags.mayBePromotion && <p>This may be a promotional price</p>}
-              {item.flags.needsReview && !item.flags.mayBePromotion && <p>Low confidence match - please verify</p>}
+              <p>
+                {item.brand
+                  ? "Close, but not certain. Scan its barcode to be sure."
+                  : "The receipt doesn't show a brand. Check that it's the same product, or scan its barcode."}
+              </p>
             </div>
           </div>
         )}
@@ -323,10 +363,11 @@ export function ReceiptItemReview({
           </button>
           <button
             onClick={onConfirm}
-            className="flex-1 flex items-center justify-center gap-2 rounded-2xl px-4 py-3.5 bg-[#6c47ff] text-white font-medium active:scale-[0.98] transition-transform"
+            disabled={!item.matchedProduct}
+            className="disabled:bg-black/10 disabled:text-black/40 flex-1 flex items-center justify-center gap-2 rounded-2xl px-4 py-3.5 bg-[#6c47ff] text-white font-medium active:scale-[0.98] transition-transform"
           >
             <Check className="size-4" />
-            Confirm
+            {item.matchedProduct ? "Confirm" : "Scan or search first"}
           </button>
         </div>
       </div>

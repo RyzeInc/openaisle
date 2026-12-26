@@ -36,12 +36,16 @@ Return EXACTLY this JSON schema — no extra keys, no markdown, no commentary:
   "paymentMethod": string | null,
   "items": [
     {
-      "lineText": "<the text as printed on the receipt line>",
-      "productName": "<human-readable product name>",
+      "lineText": "<the product line exactly as printed, without its price or the weight, quantity and discount lines under it>",
+      "brand": "<brand, spelled out>" | null,
+      "productName": "<human-readable product name, WITHOUT the brand>",
       "barcode": "<UPC/EAN barcode if visible on receipt, null otherwise>",
       "quantity": <number, default 1>,
+      "unit": "lb" | "kg" | "oz" | null,   // only for items sold by weight
       "unitPrice": <number | null>,
-      "totalPrice": <number>,
+      "totalPrice": <number>,               // what was actually paid for the line
+      "regularPrice": <number | null>,      // the line's price before a discount, if printed
+      "discountLabel": string | null,       // the discount as printed, e.g. "Savings with Prime"
       "confidence": <0.0–1.0>,
       "isPromotion": <boolean>,
       "searchQuery": "<query to search a grocery product database>"
@@ -58,16 +62,18 @@ Rules:
 2. Only include purchasable product line items. Exclude subtotals, tax lines, totals, payment lines, change lines, loyalty/rewards lines, store headers, and dates.
 3. Prices are numbers (3.99 not "$3.99"). Negative prices indicate refunds.
 4. "productName" should expand common receipt abbreviations into readable names (e.g. "ORG BLK BEANS" → "Organic Black Beans", "GRN BELL PEPR" → "Green Bell Pepper"). Use your best judgment — do NOT skip items just because the abbreviation is unclear. If you can't expand it, use the raw text.
+   "brand" is who makes it, spelled out from the receipt's abbreviation ("CHOB" → "Chobani", "KRFT" → "Kraft"). Brand codes usually come first on the line. A store's own brand is a brand too ("GV" → "Great Value"). Name the brand the letters most likely stand for, given the product and the store, and use that same brand in "searchQuery"; the shopper checks it. Return the letters as printed only when no real brand fits them. Use null when nothing on the line stands for a brand, as with most loose produce.
 5. "searchQuery" should be a natural-language query suitable for searching the Open Food Facts database. Include likely brand or category if inferable.
 6. "confidence" is 0.0–1.0 reflecting how sure you are the line is a real product with correct price. Use lower values for blurry or hard-to-read lines.
-7. "isPromotion" is true if the line represents a discount, coupon, or sale price adjustment.
+7. A discount printed near a product ("Reg $7.29", "Savings with Prime ($2.19)", "You saved 1.00", a coupon) belongs to that product. Do not return it as its own item. Put the price before the discount in "regularPrice", what was paid in "totalPrice", and the wording in "discountLabel" without the amount. Set "isPromotion" to true on that product. A discount that applies to the whole receipt is not an item either.
 8. If quantity > 1, unitPrice should be the per-unit price and totalPrice the line total.
-9. For weighted items (e.g. "1.23 lb @ $2.99/lb"), set quantity to the weight and unitPrice to the per-unit rate.
+9. For weighted items (e.g. "1.23 lb @ $2.99/lb"), set quantity to the weight, unit to the unit of weight, and unitPrice to the per-unit rate. A package size in the name ("CARROT 2LB") is not a weight: quantity stays 1 and unit null.
 10. Capture store identity precisely. "storeNumber" is the store's own number ("Store #1234", "#0812"), NOT the transaction id — it is what distinguishes two locations of the same chain.
 11. Receipts often print BOTH a customer-facing receipt number and an internal transaction id. Put the human-quotable one in "printedReceiptNumber" and the POS id in "transactionId". If only one is present, use "printedReceiptNumber".
 12. "itemCountPrinted" is the receipt's own tally ("# ITEMS SOLD 23", "TOTAL ITEMS 12") — report it even though you also return the items array. It is used to detect lines you may have missed.
 13. If the receipt shows a barcode with legible digits beneath it, put those digits in "receiptBarcode".
 14. Add a warning to "warnings" for anything unreadable, cut off, or ambiguous — a faded line is far better flagged than guessed.
+15. "paymentMethod" is only the kind of payment ("American Express", "Debit", "Cash"). Never include any card digits.
 
 Return ONLY the JSON object. No wrapping, no markdown fences.`;
 

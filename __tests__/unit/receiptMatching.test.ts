@@ -1,0 +1,127 @@
+import { brandAgrees, isOtherStoresBrand, scoreProduct, scoreToLevel } from '@/lib/receipt/matchScore'
+import { matchAllReceiptItems, searchPhrases, searchProductsForItem } from '@/lib/receipt/productMatcher'
+import { parseReceiptDate, toReceiptItem } from '@/lib/receipt/receiptParser'
+import { isMemberPrice, receiptUnitPrice } from '@/lib/receipt/receiptPrice'
+import { createLocalMemoryProvider } from '@/lib/receipt/memoryProvider'
+
+const line = (over: object = {}) =>
+  toReceiptItem(
+    {
+      lineText: 'PFD OG CHICKEN BONE BROTH', brand: 'Pacific Foods', productName: 'Organic Chicken Bone Broth',
+      quantity: 1, unitPrice: 5.1, totalPrice: 5.1, confidence: 0.9, isPromotion: false,
+      searchQuery: 'Pacific Foods organic chicken bone broth', ...over,
+    },
+    0,
+  )
+const level = (l: Parameters<typeof scoreProduct>[0], p: Parameters<typeof scoreProduct>[1]) => scoreToLevel(scoreProduct(l, p))
+
+describe('receipt date', () => {
+  it('is the day printed on the receipt, in the local time zone', () => {
+    const d = parseReceiptDate('2026-11-29', '18:02')!
+    expect([d.getFullYear(), d.getMonth(), d.getDate(), d.getHours(), d.getMinutes()]).toEqual([2026, 10, 29, 18, 2])
+    expect(parseReceiptDate('2026-11-29')!.getDate()).toBe(29)
+  })
+  it('rejects dates that do not exist', () => {
+    expect(parseReceiptDate('2026-13-02')).toBeNull()
+    expect(parseReceiptDate('11/29/2026')).toBeNull()
+    expect(parseReceiptDate(null)).toBeNull()
+  })
+})
+
+describe('discounts and weights', () => {
+  it('saves the regular price when the discount was for members', () => {
+    const item = line({ regularPrice: 7.29, discountLabel: 'Savings with Prime' })
+    expect(isMemberPrice(item)).toBe(true)
+    expect(receiptUnitPrice(item)).toEqual({ priceCents: 729, priceBasis: 'each' })
+  })
+  it('saves the sale price when everyone gets it', () => {
+    expect(receiptUnitPrice(line({ regularPrice: 7.29, discountLabel: 'You saved' }))!.priceCents).toBe(510)
+  })
+  it('drops a "regular" price that is not higher', () => {
+    expect(line({ regularPrice: 5.1, discountLabel: 'Prime' }).regularPrice).toBeNull()
+  })
+  it('keeps the weight and saves the price per pound', () => {
+    const onion = line({ quantity: 0.84, unit: 'lb', unitPrice: 2.49, totalPrice: 2.09 })
+    expect(onion.unit).toBe('lb')
+    expect(receiptUnitPrice(onion)).toEqual({ priceCents: 249, priceBasis: 'lb' })
+    expect(receiptUnitPrice(line({ quantity: 2, unit: 'lb', unitPrice: 0.59, totalPrice: 1.18 }))).toEqual({ priceCents: 59, priceBasis: 'lb' })
+  })
+})
+
+describe('matching by brand and store', () => {
+  const broth = { productName: 'Organic Chicken Bone Broth', brand: 'Pacific Foods' }
+
+  it('accepts the same product from the same brand', () => {
+    expect(level(broth, { name: 'Organic Bone Broth Chicken', brand: 'Pacific Foods' })).toBe('high')
+    expect(level({ productName: 'Large Brown Eggs', brand: 'Latta' }, { name: 'Large Brown Eggs', brand: 'Latta’s Egg Ranch' })).toBe('high')
+    expect(level({ productName: 'Organic Chicken Broth', brand: '365 by Whole Foods Market' }, { name: '365 Organic Chicken Broth', brand: 'Whole Foods Market' })).toBe('high')
+  })
+  it('does not link the same name from another brand, or from no brand', () => {
+    expect(level(broth, { name: 'Organic Chicken Bone Broth', brand: "Trader Joe's" })).toBe('low')
+    expect(level(broth, { name: 'Organic Chicken Bone Broth' })).toBe('low')
+  })
+  it('does not link a different product from the same brand', () => {
+    expect(level(broth, { name: 'Organic Vegetable Broth', brand: 'Pacific Foods' })).toBe('low')
+    expect(level({ productName: 'Organic Carrots', brand: '365' }, { name: '365 everyday value, organic dressing, sweet carrot & ginger miso', brand: '365 Everyday Value' })).toBe('low')
+  })
+  it('asks when the receipt shows no brand', () => {
+    expect(level({ productName: 'Organic Yellow Onion' }, { name: 'Organic Yellow Onions', brand: 'Devine Organics' })).toBe('medium')
+  })
+  it("knows a store's own brand can't come from another store", () => {
+    expect(isOtherStoresBrand({ brand: "Trader Joe's" }, 'Whole Foods Market')).toBe(true)
+    expect(isOtherStoresBrand({ brand: "Trader Joe's" }, "TRADER JOE'S #741")).toBe(false)
+    expect(isOtherStoresBrand({ brand: '365 Everyday Value' }, 'Whole Foods Market')).toBe(false)
+    expect(isOtherStoresBrand({ brand: 'General Mills' }, 'Whole Foods Market')).toBe(false)
+    expect(isOtherStoresBrand({ brand: "Trader Joe's" }, null)).toBe(false)
+  })
+  it('reads brands past their filler words', () => {
+    expect(brandAgrees('Lundberg Family Farms', { name: 'Rice wild blend lundberg farms' })).toBe(true)
+    expect(brandAgrees('Simply Nature', { name: 'Orange Juice', brand: 'Simply Orange' })).toBe(false)
+  })
+  it("tries the reader's own phrase and simpler ones", () => {
+    const phrases = searchPhrases({ productName: 'Plant-Based Creamer', brand: 'Califia Farms', searchQuery: 'califia almond creamer' })
+    expect(phrases).toEqual(expect.arrayContaining(['califia plant based creamer', 'califia almond creamer', 'califia creamer']))
+  })
+})
+
+describe('looking products up', () => {
+  const realFetch = global.fetch
+  afterEach(() => { global.fetch = realFetch })
+  const answer = (handler: (url: string) => object | null) => {
+    global.fetch = (async (url: string) => {
+      const body = handler(String(url))
+      return { ok: !!body, status: body ? 200 : 503, json: async () => body }
+    }) as unknown as typeof fetch
+  }
+
+  it('drops a remembered match from another chain and finds the right one', async () => {
+    answer((url) =>
+      url.includes('/api/v2/product/00582179')
+        ? { status: 1, product: { code: '00582179', product_name: 'Organic Chicken Bone Broth', brands: "Trader Joe's" } }
+        : { hits: [
+            { code: '00582179', product_name: 'Organic Chicken Bone Broth', brands: ['xx:trader-joe-s'] },
+            { code: '0052603284752', product_name: 'Organic Bone Broth Chicken', brands: ['xx:pacific-foods'] },
+          ] })
+    const memory = createLocalMemoryProvider({
+      'pfd organic chicken bone broth': { upc: '00582179', displayName: 'Organic Chicken Bone Broth', confidenceScore: 0.85, confidenceLevel: 'high', confirmCount: 1, scope: 'chain' },
+    })
+    const [item] = await matchAllReceiptItems([line()], undefined, memory, 'Whole Foods Market')
+    expect(item.matchedProduct).toMatchObject({ upc: '0052603284752', brand: 'Pacific Foods' })
+    expect(item.suggestions!.map((s) => s.upc)).not.toContain('00582179')
+  })
+
+  it('says so when the database is down, instead of "no match"', async () => {
+    answer(() => null)
+    const [item] = await matchAllReceiptItems([line()], undefined, undefined, 'Whole Foods Market')
+    expect(item).toMatchObject({ matchedProduct: null, searchFailed: true })
+    await expect(searchProductsForItem('oat milk')).rejects.toThrow()
+  })
+
+  it('suggests, but does not link, a poor fit', async () => {
+    answer(() => ({ hits: [{ code: '1', product_name: 'Organic Chicken Bone Broth', brands: ['xx:Kirkland'] }, { code: '2', product_name: 'Organic Chicken Bone Broth' }], products: [] }))
+    const [item] = await matchAllReceiptItems([line()], undefined, undefined, 'Whole Foods Market')
+    expect(item.matchedProduct).toBeNull()
+    expect(item.suggestions!.map((s) => s.upc)).toEqual(['2'])
+    expect(item.flags.needsReview).toBe(true)
+  })
+})

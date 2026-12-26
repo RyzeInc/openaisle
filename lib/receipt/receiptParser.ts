@@ -125,6 +125,60 @@ function buildItemFlags(confidence: number, lineText: string): ReceiptItemFlags 
 }
 
 /**
+ * The date printed on the receipt, in the shopper's own time zone.
+ *
+ * `new Date("2026-11-29")` means midnight in London, which is still the 28th
+ * anywhere in the US. With no printed time, noon keeps it on the right day.
+ */
+export function parseReceiptDate(date?: string | null, time?: string | null): Date | null {
+  const d = date?.match(/^(\d{4})-(\d{1,2})-(\d{1,2})/);
+  if (!d) return null;
+  const [year, month, day] = d.slice(1).map(Number);
+  const t = time?.match(/^(\d{1,2}):(\d{2})/);
+  const [hour, minute] = t ? [Number(t[1]), Number(t[2])] : [12, 0];
+  const parsed = new Date(year, month - 1, day, hour, minute);
+  // Rolls over on nonsense like month 13, so check it stuck.
+  return parsed.getMonth() === month - 1 && parsed.getDate() === day ? parsed : null;
+}
+
+const WEIGHT_UNITS = { lb: "lb", lbs: "lb", kg: "kg", oz: "oz" } as const;
+
+/** One line from the reader, as the app keeps it. */
+export function toReceiptItem(
+  item: LLMReceiptParseResponse["items"][number],
+  index: number,
+  ocrConfidence?: number,
+): ReceiptItem {
+  const confidence = typeof item.confidence === "number" ? item.confidence : 0.5;
+  const flags = buildItemFlags(confidence, item.lineText || "");
+  if (item.isPromotion) flags.mayBePromotion = true;
+
+  const unit = WEIGHT_UNITS[item.unit?.toLowerCase().replace(/\.$/, "") as keyof typeof WEIGHT_UNITS] ?? null;
+  const discounted = typeof item.regularPrice === "number" && item.regularPrice > item.totalPrice;
+
+  return {
+    id: generateId(),
+    lineNumber: index + 1,
+    rawText: item.lineText || item.productName,
+    ocrConfidence: ocrConfidence ?? confidence,
+    productName: item.productName,
+    brand: item.brand?.trim() || null,
+    quantity: item.quantity ?? 1,
+    unit,
+    unitPrice: item.unitPrice ?? null,
+    totalPrice: item.totalPrice,
+    regularPrice: discounted ? item.regularPrice : null,
+    discountLabel: discounted ? item.discountLabel?.trim() || null : null,
+    searchQuery: item.searchQuery || undefined,
+    matchedProduct: item.barcode ? { upc: item.barcode, name: item.productName } : null,
+    matchConfidence: scoreToConfidence(confidence),
+    matchMethod: item.barcode ? "upc_receipt" : "unmatched",
+    flags,
+    userCorrected: false,
+  };
+}
+
+/**
  * Parse receipt using LLM (via secure API route)
  */
 export async function parseReceiptWithLLM(
@@ -152,45 +206,10 @@ export async function parseReceiptWithLLM(
       // Safety: skip anything without a product name or price
       return item.productName && typeof item.totalPrice === "number" && item.totalPrice !== 0;
     })
-    .map((item, index) => {
-      const confidence = typeof item.confidence === "number" ? item.confidence : 0.5;
-      const flags = buildItemFlags(confidence, item.lineText || "");
-      
-      // If LLM flagged as promotion, mark it
-      if (item.isPromotion) {
-        flags.mayBePromotion = true;
-      }
-      
-      return {
-        id: generateId(),
-        lineNumber: index + 1,
-        rawText: item.lineText || item.productName,
-        ocrConfidence: ocrLines[index]?.ocrConfidence ?? 0.5,
-        productName: item.productName,
-        quantity: item.quantity ?? 1,
-        unitPrice: item.unitPrice ?? null,
-        totalPrice: item.totalPrice,
-        matchedProduct: item.barcode ? {
-          upc: item.barcode,
-          name: item.productName,
-        } : null,
-        matchConfidence: scoreToConfidence(confidence),
-        matchMethod: item.barcode ? "upc_receipt" as const : "unmatched" as const,
-        flags,
-        userCorrected: false,
-      };
-    });
+    .map((item, index) => toReceiptItem(item, index, ocrLines[index]?.ocrConfidence ?? 0.5));
   
   // Parse date
-  let receiptDate: Date | null = null;
-  if (response.receiptDate) {
-    try {
-      receiptDate = new Date(response.receiptDate);
-      if (isNaN(receiptDate.getTime())) receiptDate = null;
-    } catch {
-      receiptDate = null;
-    }
-  }
+  const receiptDate = parseReceiptDate(response.receiptDate, response.receiptTime);
   
   const metadata: ReceiptMetadata = {
     storeName: response.storeName ?? null,
@@ -237,7 +256,7 @@ export async function parseReceiptWithLLM(
  * Returns a JPEG data URL. Keeps aspect ratio.
  * This runs client-side (browser canvas) to avoid sending huge payloads to the API.
  */
-function resizeImageForVision(dataUrl: string, maxDim = 1536): Promise<string> {
+export function resizeImageForVision(dataUrl: string, maxDim = 1536): Promise<string> {
   return new Promise((resolve, reject) => {
     const img = new window.Image();
     img.onload = () => {
@@ -296,44 +315,10 @@ export async function parseReceiptWithVision(
     .filter(item => {
       return item.productName && typeof item.totalPrice === "number" && item.totalPrice !== 0;
     })
-    .map((item, index) => {
-      const confidence = typeof item.confidence === "number" ? item.confidence : 0.5;
-      const flags = buildItemFlags(confidence, item.lineText || "");
-
-      if (item.isPromotion) {
-        flags.mayBePromotion = true;
-      }
-
-      return {
-        id: generateId(),
-        lineNumber: index + 1,
-        rawText: item.lineText || item.productName,
-        ocrConfidence: confidence, // Vision model's own confidence
-        productName: item.productName,
-        quantity: item.quantity ?? 1,
-        unitPrice: item.unitPrice ?? null,
-        totalPrice: item.totalPrice,
-        matchedProduct: item.barcode ? {
-          upc: item.barcode,
-          name: item.productName,
-        } : null,
-        matchConfidence: scoreToConfidence(confidence),
-        matchMethod: item.barcode ? "upc_receipt" as const : "unmatched" as const,
-        flags,
-        userCorrected: false,
-      };
-    });
+    .map((item, index) => toReceiptItem(item, index)); // The vision model rates its own reading.
 
   // Parse date
-  let receiptDate: Date | null = null;
-  if (response.receiptDate) {
-    try {
-      receiptDate = new Date(response.receiptDate);
-      if (isNaN(receiptDate.getTime())) receiptDate = null;
-    } catch {
-      receiptDate = null;
-    }
-  }
+  const receiptDate = parseReceiptDate(response.receiptDate, response.receiptTime);
 
   // The model returns richer metadata than the legacy response type declares.
   const raw = response as unknown as Record<string, unknown>;
@@ -376,7 +361,8 @@ export async function parseReceiptWithVision(
   // parse is incomplete rather than something we have to guess at.
   if (metadata.itemCountPrinted != null) {
     const parsedUnits = items.reduce(
-      (sum, i) => sum + (Number.isFinite(i.quantity) && i.quantity > 0 ? Math.round(i.quantity) : 1),
+      // Something weighed counts as one item, however heavy it is.
+      (sum, i) => sum + (!i.unit && Number.isFinite(i.quantity) && i.quantity > 0 ? Math.round(i.quantity) : 1),
       0,
     );
     if (parsedUnits !== metadata.itemCountPrinted) {

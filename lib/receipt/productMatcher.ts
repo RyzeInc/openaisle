@@ -10,6 +10,8 @@
  *   3. Open Food Facts search                   → network, generic
  *   4. Unmatched → user picks, and we LEARN it  → feeds step 2 forever
  *
+ * How a search result is judged (brand, store, name) is in matchScore.ts.
+ *
  * Step 2 is the difference between a system that stays the same forever and
  * one that gets better every time somebody scans a receipt. The memory is
  * keyed by `normalizeShorthand()` (see shorthandNormalizer.ts), so "GRN BELL
@@ -24,28 +26,40 @@ import type {
   ConfidenceLevel,
   MatchMethod,
 } from "./types";
-import { normalizeShorthand, shorthandSimilarity } from "./shorthandNormalizer";
+import { normalizeShorthand } from "./shorthandNormalizer";
+import {
+  brandAgrees,
+  brandKeywords,
+  isOtherStoresBrand,
+  scoreProduct,
+  scoreToLevel,
+} from "./matchScore";
 
-// Open Food Facts API
-const OFF_SEARCH_URL = "https://world.openfoodfacts.org/cgi/search.pl";
+// Open Food Facts. The newer search service answers a whole receipt's worth of
+// searches; the older one ranks loosely worded searches better but turns people
+// away after a few a minute, so it's only a backup.
+const SEARCH_URL = "https://search.openfoodfacts.org/search";
+const BACKUP_SEARCH_URL = "https://world.openfoodfacts.org/cgi/search.pl";
+const BACKUP_SEARCH_GAP_MS = 7000;
 const OFF_PRODUCT_URL = "https://world.openfoodfacts.org/api/v2/product";
+const PRODUCT_FIELDS =
+  "code,product_name,product_name_en,brands,quantity,image_url,image_small_url,image_front_small_url,categories_tags,countries_tags";
+const REQUEST_TIMEOUT_MS = 8000;
+
+/** The product database couldn't be reached. Not the same as finding nothing. */
+export class ProductSearchError extends Error {}
 
 interface OFFProduct {
   code: string;
   product_name?: string;
   product_name_en?: string;
-  brands?: string;
+  brands?: string | string[];
   quantity?: string;
   image_url?: string;
   image_small_url?: string;
+  image_front_small_url?: string;
   categories_tags?: string[];
-}
-
-interface OFFSearchResponse {
-  count: number;
-  page: number;
-  page_size: number;
-  products: OFFProduct[];
+  countries_tags?: string[];
 }
 
 /**
@@ -80,144 +94,225 @@ export interface ShorthandMemoryProvider {
   recordRejection?(params: { normalized: string; rejectedUpc?: string }): Promise<void>;
 }
 
-/**
- * Search Open Food Facts for products matching a query
- */
-async function searchOFF(
-  query: string,
-  limit: number = 5
-): Promise<OFFProduct[]> {
-  const url = new URL(OFF_SEARCH_URL);
-  url.searchParams.set("search_terms", query);
-  url.searchParams.set("search_simple", "1");
-  url.searchParams.set("action", "process");
-  url.searchParams.set("json", "1");
-  url.searchParams.set("page_size", limit.toString());
-  url.searchParams.set("fields", "code,product_name,product_name_en,brands,quantity,image_url,image_small_url,categories_tags");
-
-  try {
-    const response = await fetch(url.toString());
-    if (!response.ok) {
-      console.error("[ProductMatcher] OFF search failed:", response.status);
-      return [];
-    }
-
-    const data: OFFSearchResponse = await response.json();
-    return data.products || [];
-  } catch (error) {
-    console.error("[ProductMatcher] OFF search error:", error);
-    return [];
-  }
+async function getJson(url: string): Promise<any> {
+  const response = await fetch(url, { signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS) });
+  if (!response.ok) throw new ProductSearchError(`Product database answered ${response.status}`);
+  return response.json();
 }
 
 /**
- * Get a single product by UPC from OFF
+ * Every word has to appear in the product's name, so wording matters. It
+ * doesn't look at the brand field, so enough come back to find the brand here.
  */
-async function getProductByUPC(upc: string): Promise<OFFProduct | null> {
-  const url = `${OFF_PRODUCT_URL}/${upc}.json`;
-
+async function searchOFF(query: string): Promise<OFFProduct[]> {
+  const params = new URLSearchParams({ q: query, page_size: "100", langs: "en", fields: PRODUCT_FIELDS });
+  const url = `${SEARCH_URL}?${params}`;
   try {
-    const response = await fetch(url);
-    if (!response.ok) return null;
+    return (await getJson(url)).hits ?? [];
+  } catch {
+    await new Promise((resolve) => setTimeout(resolve, 600));
+    try {
+      return (await getJson(url)).hits ?? [];
+    } catch (err) {
+      throw err instanceof ProductSearchError ? err : new ProductSearchError(String(err));
+    }
+  }
+}
 
-    const data = await response.json();
-    if (data.status === 0) return null;
+let lastBackupSearch = 0;
 
-    return data.product;
+/** Null when it isn't worth asking yet, or it didn't answer. */
+async function searchBackup(query: string): Promise<OFFProduct[] | null> {
+  if (Date.now() - lastBackupSearch < BACKUP_SEARCH_GAP_MS) return null;
+  lastBackupSearch = Date.now();
+  const params = new URLSearchParams({
+    search_terms: query,
+    search_simple: "1",
+    action: "process",
+    json: "1",
+    page_size: "20",
+    fields: PRODUCT_FIELDS,
+  });
+  try {
+    return (await getJson(`${BACKUP_SEARCH_URL}?${params}`)).products ?? [];
   } catch {
     return null;
   }
 }
 
-/**
- * Calculate match score between product name and search query.
- *
- * Uses the shorthand normalizer on BOTH sides so an abbreviated receipt line
- * is compared against an expanded product name on equal footing.
- */
-function calculateMatchScore(productName: string, query: string): number {
-  const normalizedProduct = productName.toLowerCase().trim();
-  const normalizedQuery = query.toLowerCase().trim();
-
-  // Exact match
-  if (normalizedProduct === normalizedQuery) return 1.0;
-
-  // Contains check
-  if (normalizedProduct.includes(normalizedQuery) || normalizedQuery.includes(normalizedProduct)) {
-    return 0.8;
+/** A single product by barcode, or null if it isn't listed or can't be fetched. */
+async function getProductByUPC(upc: string): Promise<OFFProduct | null> {
+  try {
+    const data = await getJson(`${OFF_PRODUCT_URL}/${upc}.json?fields=${PRODUCT_FIELDS}`);
+    return data.status === 0 ? null : data.product ?? null;
+  } catch {
+    return null;
   }
-
-  // Normalized token similarity — handles abbreviation expansion
-  const simScore = shorthandSimilarity(
-    normalizeShorthand(productName),
-    normalizeShorthand(query)
-  );
-  if (simScore >= 0.75) return Math.min(0.9, 0.6 + simScore * 0.35);
-
-  // Word overlap scoring
-  const productWords = new Set(normalizedProduct.split(/\s+/));
-  const queryWords = normalizedQuery.split(/\s+/);
-
-  let matchedWords = 0;
-  for (const word of queryWords) {
-    if (word.length < 2) continue;
-    for (const productWord of productWords) {
-      if (productWord.includes(word) || word.includes(productWord)) {
-        matchedWords++;
-        break;
-      }
-    }
-  }
-
-  const overlapRatio = matchedWords / Math.max(queryWords.length, 1);
-  return Math.max(simScore, Math.min(overlapRatio * 0.7 + 0.1, 0.7)); // Max 0.7 for partial matches
 }
 
-/**
- * Convert OFF product to our ProductSearchResult format
- */
-function offProductToSearchResult(
-  product: OFFProduct,
-  query: string
-): ProductSearchResult {
-  const name = product.product_name_en || product.product_name || "Unknown Product";
-  const score = calculateMatchScore(name, query);
+/** Search results list brands as tags: "xx:trader-joe-s" is "Trader Joe's". */
+function readBrand(brands: OFFProduct["brands"]): string | undefined {
+  const first = (Array.isArray(brands) ? brands[0] : brands?.split(",")[0])?.trim();
+  if (!first || /^(\w\w:)?n\/?a$/i.test(first)) return undefined;
+  if (!/^\w\w:/.test(first)) return first;
+  const name = first.slice(3).trim();
+  if (/[A-Z ]/.test(name)) return name;
+  return name
+    .replace(/-s(?=-|$)/g, "'s")
+    .replace(/-/g, " ")
+    .replace(/(^| )[a-z]/g, (c) => c.toUpperCase());
+}
 
+function toMatchedProduct(product: OFFProduct): MatchedProduct {
   return {
     upc: product.code,
-    name,
-    brand: product.brands?.split(",")[0]?.trim(),
-    sizeText: product.quantity,
-    imageUrl: product.image_small_url || product.image_url,
+    name: product.product_name_en || product.product_name || "Unknown Product",
+    brand: readBrand(product.brands),
+    sizeText: product.quantity || undefined,
+    imageUrl: product.image_front_small_url || product.image_small_url || product.image_url,
     categories: product.categories_tags?.slice(0, 5),
-    matchScore: score,
-    matchReason: score >= 0.8 ? "Strong name match" : score >= 0.5 ? "Partial name match" : "Weak match",
   };
 }
 
+/** Printed by the store's own scale. It holds the weight or price, not a product. */
+export function isScaleLabel(barcode: string): boolean {
+  return (barcode.length === 12 && barcode[0] === "2") || (barcode.length === 13 && /^(02|2)/.test(barcode));
+}
+
+/** A leading 2 or 4 is a code the store made up, reused by other stores. */
+function isStoreMadeCode(upc: string): boolean {
+  return /^0?[24]/.test(upc) || /^0{8}/.test(upc);
+}
+
+export interface ProductSearchContext {
+  /** Brand on the receipt, spelled out. */
+  brand?: string | null;
+  /** Where it was bought. Rules out other chains' own brands. */
+  storeName?: string | null;
+}
+
+function rank(
+  products: OFFProduct[],
+  line: { productName: string; brand?: string | null },
+  storeName?: string | null,
+): ProductSearchResult[] {
+  const seen = new Set<string>();
+  return products
+    .filter((p) => p.code && (p.product_name_en || p.product_name) && !seen.has(p.code) && seen.add(p.code))
+    .map((p) => {
+      const product = toMatchedProduct(p);
+      const countries = p.countries_tags ?? [];
+      const abroad = countries.length > 0 && !countries.includes("en:united-states");
+      let matchScore = Math.max(0, scoreProduct(line, product) - (abroad ? 0.25 : 0));
+      // Fine to suggest, not to assume: the same code is another item elsewhere.
+      if (p.code.length > 8 && isStoreMadeCode(p.code)) matchScore = Math.min(matchScore, 0.75);
+      return {
+        ...product,
+        matchScore,
+        matchReason: matchScore >= 0.8 ? "Strong match" : matchScore >= 0.65 ? "Partial match" : "Weak match",
+      };
+    })
+    .filter((p) => !isOtherStoresBrand(p, storeName))
+    // Equal otherwise, one with a picture is easier to recognize.
+    .sort((a, b) => b.matchScore - a.matchScore || Number(!!b.imageUrl) - Number(!!a.imageUrl));
+}
+
+/** Wordings to try, most exact first. */
+export function searchPhrases(line: { productName: string; brand?: string | null; searchQuery?: string }): string[] {
+  const brand = brandKeywords(line.brand).join(" ");
+  const words = line.productName
+    .toLowerCase()
+    .replace(/\d+(\.\d+)?\s*(oz|lb|lbs|g|kg|ml|l|ct|pk)\b/g, " ")
+    .replace(/[^a-z0-9' ]+/g, " ")
+    .split(/\s+/)
+    .filter((w) => w && w !== brand && !/^(bunch|bag|dozen|pack|the|and|with|of)$/.test(w));
+  const phrases = [
+    `${brand} ${words.join(" ")}`,
+    brand && words.join(" "),
+    line.searchQuery ?? "",
+    brand && `${brand} ${words.slice(-2).join(" ")}`,
+    brand && `${brand} ${words.slice(-1).join(" ")}`,
+    words.slice(-2).join(" "),
+  ];
+  return [...new Set(phrases.map((p) => p.trim()).filter(Boolean))];
+}
+
+/** Try each wording until something fits well. Throws if nothing could be reached. */
+async function findProducts(
+  line: { productName: string; brand?: string | null; searchQuery?: string },
+  storeName?: string | null,
+): Promise<ProductSearchResult[]> {
+  const found: OFFProduct[] = [];
+  const best = () => rank(found, line, storeName)[0]?.matchScore ?? 0;
+  // Without a brand nothing scores "high", so a decent fit is as good as it gets.
+  const goodEnough = line.brand ? 0.9 : 0.7;
+  let answered = false;
+  let failure: unknown;
+
+  for (const phrase of searchPhrases(line)) {
+    try {
+      found.push(...(await searchOFF(phrase)));
+      answered = true;
+    } catch (err) {
+      failure = err;
+      break;
+    }
+    if (best() >= goodEnough) return rank(found, line, storeName);
+  }
+
+  if (line.brand || !answered) {
+    const more = await searchBackup(`${line.brand ?? ""} ${line.productName}`.trim());
+    if (more) {
+      found.push(...more);
+      answered = true;
+    }
+  }
+  if (!answered) throw failure;
+  return rank(found, line, storeName);
+}
+
 /**
- * Search for products matching a receipt item.
+ * Search for a product by name, or by the number under its barcode.
  *
- * Uses the normalizer's expanded search query when no explicit query is
- * supplied — "GV SHRD MZZRLLA 8Z" becomes "great value shredded mozzarella
- * 8 oz", which OFF can actually find.
+ * Throws `ProductSearchError` when the database can't be reached.
  */
 export async function searchProductsForItem(
-  productName: string,
-  searchQuery?: string
+  query: string,
+  { brand, storeName }: ProductSearchContext = {},
 ): Promise<ProductSearchResult[]> {
-  const normalized = normalizeShorthand(productName);
-  // Prefer explicit query, then our expanded query, then the raw name
-  const query = searchQuery || normalized.searchQuery || productName;
+  const digits = query.replace(/[\s-]/g, "");
+  if (/^\d{8,14}$/.test(digits)) {
+    const product = await getProductByUPC(digits);
+    return product ? [{ ...toMatchedProduct(product), matchScore: 1, matchReason: "Same barcode" }] : [];
+  }
+  // What was typed counts for more than the brand on the receipt.
+  const typedBrand = brand && brandAgrees(brand, { name: query }) ? brand : null;
+  return findProducts({ productName: query, brand: typedBrand }, storeName);
+}
 
-  const offProducts = await searchOFF(query, 10);
-
-  // Convert and sort by match score
-  const results = offProducts
-    .map(p => offProductToSearchResult(p, productName))
-    .sort((a, b) => b.matchScore - a.matchScore);
-
-  return results;
+/**
+ * Check a remembered match before using it. Someone may have confirmed a wrong
+ * one, and it would otherwise come back on every receipt after that.
+ */
+async function checkMemory(
+  item: ReceiptItem,
+  hit: MemoryHit,
+  storeName?: string | null,
+): Promise<Pick<ReceiptItem, "matchedProduct" | "matchConfidence" | "matchMethod"> | null> {
+  const listed = await getProductByUPC(hit.upc);
+  const product = listed && toMatchedProduct(listed);
+  const matchedProduct: MatchedProduct = {
+    ...product,
+    upc: hit.upc,
+    name: hit.displayName || product?.name || item.productName,
+  };
+  if (isOtherStoresBrand(matchedProduct, storeName)) return null;
+  const otherBrand = !!item.brand && !!product?.brand && !brandAgrees(item.brand, matchedProduct);
+  return {
+    matchedProduct,
+    matchConfidence: otherBrand && hit.confidenceLevel === "high" ? "medium" : hit.confidenceLevel,
+    matchMethod: "historical",
+  };
 }
 
 /**
@@ -228,8 +323,8 @@ export async function searchProductsForItem(
  */
 export async function matchReceiptItem(
   item: ReceiptItem,
-  searchQuery?: string,
-  memory?: ShorthandMemoryProvider
+  memory?: ShorthandMemoryProvider,
+  storeName?: string | null
 ): Promise<{
   matchedProduct: MatchedProduct | null;
   matchConfidence: ConfidenceLevel;
@@ -245,23 +340,14 @@ export async function matchReceiptItem(
     const product = await getProductByUPC(printedUpc);
     if (product) {
       return {
-        matchedProduct: {
-          upc: product.code,
-          name: product.product_name_en || product.product_name || "Unknown",
-          brand: product.brands?.split(",")[0]?.trim(),
-          sizeText: product.quantity,
-          imageUrl: product.image_small_url || product.image_url,
-          categories: product.categories_tags?.slice(0, 5),
-        },
+        matchedProduct: toMatchedProduct(product),
         matchConfidence: "high",
         matchMethod: "upc_receipt",
         alternativeMatches: [],
       };
     }
     const { isValid, checkDigitValid, normalized } = validateBarcode(printedUpc);
-    // A leading 2 or 4 is a code the store made up, reused by other stores.
-    const madeByStore = /^0?[24]/.test(normalized) || /^0{8}/.test(normalized);
-    if (isValid && checkDigitValid && !madeByStore) {
+    if (isValid && checkDigitValid && !isStoreMadeCode(normalized)) {
       return {
         matchedProduct: { upc: normalized, name: item.productName },
         matchConfidence: "high",
@@ -279,15 +365,8 @@ export async function matchReceiptItem(
         const hits = await memory.lookupBatch([normalized.normalized]);
         const hit = hits[normalized.normalized];
         if (hit && hit.confidenceLevel !== "low") {
-          return {
-            matchedProduct: {
-              upc: hit.upc,
-              name: hit.displayName || item.productName,
-            },
-            matchConfidence: hit.confidenceLevel,
-            matchMethod: "historical",
-            alternativeMatches: [],
-          };
+          const remembered = await checkMemory(item, hit, storeName);
+          if (remembered) return { ...remembered, alternativeMatches: [] };
         }
       } catch (err) {
         // Memory is an optimization — never let it break matching
@@ -297,46 +376,26 @@ export async function matchReceiptItem(
   }
 
   // ---- 3. Open Food Facts search ----
-  const searchResults = await searchProductsForItem(item.productName, searchQuery);
+  const results = await findProducts(item, storeName);
+  const confidence = scoreToLevel(results[0]?.matchScore ?? 0);
 
-  if (searchResults.length === 0) {
+  // A poor fit is offered as a suggestion, never linked: once it's linked, one
+  // tap files the price under the wrong product.
+  if (confidence === "low") {
     return {
       matchedProduct: null,
       matchConfidence: "low",
       matchMethod: "unmatched",
-      alternativeMatches: [],
+      alternativeMatches: results.slice(0, 6),
     };
   }
 
-  const bestMatch = searchResults[0];
-
-  // Determine confidence based on match score
-  let confidence: ConfidenceLevel;
-  let method: MatchMethod;
-
-  if (bestMatch.matchScore >= 0.85) {
-    confidence = "high";
-    method = "exact_name";
-  } else if (bestMatch.matchScore >= 0.6) {
-    confidence = "medium";
-    method = "fuzzy_name";
-  } else {
-    confidence = "low";
-    method = "llm_semantic";
-  }
-
+  const { matchScore: _score, matchReason: _reason, ...matchedProduct } = results[0];
   return {
-    matchedProduct: {
-      upc: bestMatch.upc,
-      name: bestMatch.name,
-      brand: bestMatch.brand,
-      sizeText: bestMatch.sizeText,
-      imageUrl: bestMatch.imageUrl,
-      categories: bestMatch.categories,
-    },
+    matchedProduct,
     matchConfidence: confidence,
-    matchMethod: method,
-    alternativeMatches: searchResults.slice(1, 5),
+    matchMethod: confidence === "high" ? "exact_name" : "fuzzy_name",
+    alternativeMatches: results.slice(1, 7),
   };
 }
 
@@ -351,9 +410,9 @@ export async function matchReceiptItem(
 export async function matchAllReceiptItems(
   items: ReceiptItem[],
   onProgress?: (current: number, total: number) => void,
-  memory?: ShorthandMemoryProvider
+  memory?: ShorthandMemoryProvider,
+  storeName?: string | null
 ): Promise<ReceiptItem[]> {
-  const results: ReceiptItem[] = [];
 
   const isProductLine = (item: ReceiptItem) =>
     !(item.flags.isTaxLine || item.flags.isSubtotal || item.flags.isTotal || item.flags.isPaymentLine);
@@ -380,54 +439,57 @@ export async function matchAllReceiptItems(
     }
   }
 
-  let processed = 0;
-  for (let i = 0; i < items.length; i++) {
-    const item = items[i];
-    processed++;
-    onProgress?.(processed, items.length);
-
-    // Skip items flagged as non-products
-    if (!isProductLine(item)) {
-      results.push(item);
-      continue;
-    }
+  const matchOne = async (item: ReceiptItem): Promise<ReceiptItem> => {
+    if (!isProductLine(item)) return item;
 
     // ---- Fast path: learned memory ----
     const normKey = normalizedByItemId.get(item.id);
     const hit = normKey ? memoryHits[normKey] : undefined;
     if (hit && hit.confidenceLevel !== "low") {
-      results.push({
-        ...item,
-        matchedProduct: { upc: hit.upc, name: hit.displayName || item.productName },
-        matchConfidence: hit.confidenceLevel,
-        matchMethod: "historical",
-        flags: { ...item.flags, needsReview: hit.confidenceLevel !== "high" },
-      });
-      continue;
+      const remembered = await checkMemory(item, hit, storeName);
+      if (remembered) {
+        return {
+          ...item,
+          ...remembered,
+          flags: { ...item.flags, needsReview: remembered.matchConfidence !== "high" },
+        };
+      }
     }
 
     // ---- Slow path: network search ----
     try {
-      const matchResult = await matchReceiptItem(item, undefined, undefined);
-
-      results.push({
+      const { alternativeMatches, ...match } = await matchReceiptItem(item, undefined, storeName);
+      return {
         ...item,
-        matchedProduct: matchResult.matchedProduct,
-        matchConfidence: matchResult.matchConfidence,
-        matchMethod: matchResult.matchMethod,
-        flags: {
-          ...item.flags,
-          needsReview: matchResult.matchConfidence === "low",
-        },
-      });
-
-      // Small delay to avoid rate limiting (only on the network path)
-      await new Promise(resolve => setTimeout(resolve, 200));
+        ...match,
+        suggestions: alternativeMatches,
+        flags: { ...item.flags, needsReview: match.matchConfidence !== "high" },
+      };
     } catch (error) {
-      console.error(`[ProductMatcher] Error matching item ${i}:`, error);
-      results.push(item);
+      console.error("[ProductMatcher] Couldn't look up an item:", error);
+      return {
+        ...item,
+        matchedProduct: null,
+        matchConfidence: "low",
+        matchMethod: "unmatched",
+        searchFailed: true,
+        flags: { ...item.flags, needsReview: true },
+      };
     }
-  }
+  };
+
+  // A few at a time: quick for the shopper, easy on a free database.
+  const results: ReceiptItem[] = [];
+  let next = 0;
+  let done = 0;
+  const worker = async () => {
+    while (next < items.length) {
+      const i = next++;
+      results[i] = await matchOne(items[i]);
+      onProgress?.(++done, items.length);
+    }
+  };
+  await Promise.all(Array.from({ length: 3 }, worker));
 
   return results;
 }

@@ -32,11 +32,25 @@ export interface ReceiptItem {
   quantity: number;
   unitPrice: number | null;  // Price per unit if available
   totalPrice: number;        // Total for line item
+  /** Brand, spelled out: "PFD" is "Pacific Foods". */
+  brand?: string | null;
+  /** Set when the item was weighed, so `quantity` is a weight. */
+  unit?: "lb" | "kg" | "oz" | null;
+  /** What the line would have cost without the discount, when one was printed. */
+  regularPrice?: number | null;
+  /** The discount as printed, e.g. "Savings with Prime". */
+  discountLabel?: string | null;
   
   // Product matching (from OFF database via LLM)
   matchedProduct: MatchedProduct | null;
   matchConfidence: ConfidenceLevel;
   matchMethod: MatchMethod;
+  /** Phrase to search the product database with, from the reader. */
+  searchQuery?: string;
+  /** Possible products, when none was certain enough to link. */
+  suggestions?: ProductSearchResult[];
+  /** The database couldn't be reached, which isn't the same as "no match". */
+  searchFailed?: boolean;
   
   // Flags for review
   flags: ReceiptItemFlags;
@@ -47,6 +61,14 @@ export interface ReceiptItem {
   
   // UI state
   skipped?: boolean;  // User skipped this item during review
+  /** The shopper scanned the package, so the product is certain. */
+  scannedBarcode?: boolean;
+  /** The product we had linked before the shopper chose another. */
+  replacedUpc?: string;
+  /** The match that got a second look. See matchReview.ts. */
+  checkedKey?: string;
+  /** What the second look found odd about the match. */
+  checkNote?: string;
 }
 
 export interface MatchedProduct {
@@ -212,6 +234,10 @@ export interface LLMReceiptParseResponse {
     isPromotion: boolean;
     possibleUpcHint?: string;
     searchQuery: string;  // Query to search OFF database
+    brand?: string | null;
+    unit?: string | null;
+    regularPrice?: number | null;
+    discountLabel?: string | null;
   }>;
   
   subtotal: number | null;

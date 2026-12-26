@@ -36,6 +36,8 @@ export interface VisionRequest {
   imageBase64: string;
   mimeType?: string;
   maxTokens?: number;
+  /** How hard to think. Claude only; reading is easy, judging is less so. */
+  effort?: "low" | "medium";
 }
 
 export interface VisionResponse {
@@ -99,7 +101,7 @@ async function callAnthropic(req: VisionRequest): Promise<VisionResponse> {
     const message = await getAnthropic().messages.create({
       model: ANTHROPIC_MODEL,
       max_tokens: maxTokens,
-      ...(SUPPORTS_EFFORT ? { output_config: { effort: "low" as const } } : {}),
+      ...(SUPPORTS_EFFORT ? { output_config: { effort: req.effort ?? ("low" as const) } } : {}),
       system: req.systemPrompt,
       messages: [
         {

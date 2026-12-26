@@ -11,8 +11,9 @@
  */
 
 export * from "./types";
+export { checkMatches, matchKey, uncheckedMatches, type MatchCheck } from "./matchReview";
 export { performReceiptOCR, terminateReceiptOCR } from "./receiptOCR";
-export { parseReceiptWithLLM, parseReceiptWithVision, parseReceiptFallback } from "./receiptParser";
+export { parseReceiptWithLLM, parseReceiptWithVision, parseReceiptFallback, resizeImageForVision } from "./receiptParser";
 export { postprocessReceiptOCR } from "./receiptPostprocess";
 export {
   searchProductsForItem,
@@ -20,6 +21,8 @@ export {
   matchAllReceiptItems,
   getHistoricalMatches,
   learnFromConfirmation,
+  ProductSearchError,
+  isScaleLabel,
   type ShorthandMemoryProvider,
   type MemoryHit,
 } from "./productMatcher";
@@ -139,7 +142,8 @@ export async function processReceipt(
     (current, total) => {
       onProgress?.("matching", Math.round((current / total) * 100));
     },
-    memory
+    memory,
+    parsedReceipt.metadata.storeName || storeContext?.chainName || storeContext?.storeName
   );
   onProgress?.("matching", 100);
   

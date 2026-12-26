@@ -11,12 +11,13 @@ import {
   Store,
   Calendar,
   Receipt,
-  Edit3,
   SkipForward,
   CheckCircle2,
-  XCircle,
+  Loader2,
+  ScanBarcode,
 } from "lucide-react";
-import type { ReceiptItem, ReceiptMetadata, ConfidenceLevel } from "@/lib/receipt/types";
+import type { ReceiptItem, ReceiptMetadata } from "@/lib/receipt/types";
+import { ReceiptPriceDetail } from "./ReceiptPriceDetail";
 
 interface ReceiptItemsGridProps {
   items: ReceiptItem[];
@@ -27,6 +28,9 @@ interface ReceiptItemsGridProps {
   onConfirmItem: (id: string) => void;
   onSkipItem: (id: string) => void;
   onConfirmAll: () => void;
+  /** The second look at every match, once they've all been reviewed. */
+  check?: "checking" | "failed" | "done";
+  onRetryCheck?: () => void;
   className?: string;
 }
 
@@ -48,8 +52,16 @@ export function ReceiptItemsGrid({
   onConfirmItem,
   onSkipItem,
   onConfirmAll,
+  check,
+  onRetryCheck,
   className,
 }: ReceiptItemsGridProps) {
+  // The list is rebuilt after each item, so go back to where they were.
+  const selectedRef = React.useRef<HTMLDivElement>(null);
+  React.useEffect(() => {
+    if (currentReviewIndex > 0) selectedRef.current?.scrollIntoView({ block: "center" });
+  }, [currentReviewIndex]);
+
   // Filter to only product items (not tax, subtotal, etc.)
   const productItems = items.filter(
     item => !item.flags.isTaxLine && !item.flags.isSubtotal && !item.flags.isTotal && !item.flags.isPaymentLine
@@ -57,10 +69,14 @@ export function ReceiptItemsGrid({
   
   const confirmedCount = productItems.filter(i => reviewedItems.has(i.id)).length;
   const totalCount = productItems.length;
+  const savedCount = productItems.filter(i => reviewedItems.has(i.id) && !i.skipped && i.matchedProduct).length;
   const progressPercent = totalCount > 0 ? Math.round((confirmedCount / totalCount) * 100) : 0;
   
   // Items needing review (low confidence or flagged)
   const needsReviewItems = productItems.filter(i => i.flags.needsReview && !reviewedItems.has(i.id));
+  const doubted = productItems.filter(i => i.checkNote && !reviewedItems.has(i.id)).length;
+  const allReviewed = confirmedCount >= totalCount;
+  const canSave = allReviewed && savedCount > 0 && check !== "checking";
   
   // Format price
   const formatPrice = (cents: number) => `$${(cents / 100).toFixed(2)}`;
@@ -77,7 +93,9 @@ export function ReceiptItemsGrid({
   };
 
   return (
-    <div className={cn("flex flex-col min-h-full bg-[#F4EFE6]", className)}>
+    <div className={cn("flex h-full flex-col bg-[#F4EFE6]", className)}>
+      {/* Everything but the save button scrolls */}
+      <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain">
       {/* Header with receipt info */}
       <div className="px-4 pt-6 pb-4 border-b border-black/10">
         <div className="flex items-start gap-3 mb-4">
@@ -93,6 +111,8 @@ export function ReceiptItemsGrid({
                 <span className="flex items-center gap-1">
                   <Calendar className="size-3.5" />
                   {formatDate(metadata.receiptDate)}
+                  {metadata.receiptTime &&
+                    `, ${metadata.receiptDate.toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit" })}`}
                 </span>
               )}
               {metadata.total && (
@@ -123,26 +143,44 @@ export function ReceiptItemsGrid({
           <div className="mt-3 p-3 rounded-xl bg-amber-50 border border-amber-200/50 flex items-start gap-2">
             <AlertCircle className="size-4 text-amber-600 shrink-0 mt-0.5" />
             <div className="text-sm text-amber-800">
-              <span className="font-medium">{needsReviewItems.length} items</span> need your review
+              {doubted > 0 ? (
+                <>
+                  <span className="font-medium">{doubted} {doubted === 1 ? "match" : "matches"}</span>{" "}
+                  didn&apos;t look right on the double-check
+                </>
+              ) : (
+                <>
+                  <span className="font-medium">{needsReviewItems.length} {needsReviewItems.length === 1 ? "item" : "items"}</span>{" "}
+                  {needsReviewItems.length === 1 ? "needs" : "need"} your review
+                </>
+              )}
             </div>
           </div>
         )}
       </div>
       
       {/* Items list */}
-      <div className="flex-1 overflow-y-auto px-4 py-3 space-y-2">
-        {productItems.map((item, index) => {
+      <div className="px-4 py-3 space-y-2">
+        {productItems.map((item) => {
+          const index = items.indexOf(item);
           const isReviewed = reviewedItems.has(item.id);
           const isSelected = index === currentReviewIndex;
+          // Only something that will really be saved gets a green check.
+          const isDone = isReviewed && !item.skipped && !!item.matchedProduct;
+          const brand = item.matchedProduct?.brand || item.brand;
+          const detail = [brand, item.matchedProduct?.sizeText].filter(Boolean).join(" · ");
           
           return (
             <div
               key={item.id}
+              ref={isSelected ? selectedRef : undefined}
               onClick={() => onSelectItem(index)}
               className={cn(
                 "w-full flex items-center gap-3 p-3 rounded-2xl transition-all text-left cursor-pointer",
                 isSelected && "ring-2 ring-[#6c47ff] bg-white shadow-lg",
-                isReviewed && !isSelected && "bg-emerald-50/50 border border-emerald-200/50",
+                isDone && !isSelected && "bg-emerald-50/50 border border-emerald-200/50",
+                item.skipped && "opacity-60",
+                isReviewed && !isDone && !isSelected && "bg-white/40 border border-black/10",
                 !isReviewed && !isSelected && "bg-white/70 border border-black/10",
                 item.flags.needsReview && !isReviewed && "border-amber-300"
               )}
@@ -162,7 +200,7 @@ export function ReceiptItemsGrid({
                 )}
                 
                 {/* Status badge */}
-                {isReviewed && (
+                {isDone && (
                   <div className="absolute -top-1 -right-1 p-0.5 rounded-full bg-emerald-500">
                     <Check className="size-3 text-white" />
                   </div>
@@ -173,7 +211,7 @@ export function ReceiptItemsGrid({
               <div className="flex-1 min-w-0">
                 <p className={cn(
                   "font-medium truncate",
-                  isReviewed ? "text-emerald-700" : "text-black"
+                  isDone ? "text-emerald-700" : "text-black"
                 )}>
                   {item.matchedProduct?.name || item.productName}
                 </p>
@@ -182,22 +220,25 @@ export function ReceiptItemsGrid({
                   <span className="text-sm font-semibold text-black">
                     ${item.totalPrice.toFixed(2)}
                   </span>
-                  {item.quantity > 1 && (
-                    <span className="text-xs text-black/50">
-                      x{item.quantity}
-                    </span>
+                  {item.skipped ? (
+                    <span className="text-xs text-black/50">Skipped</span>
+                  ) : (
+                    item.matchedProduct && !(item.checkNote && !isReviewed) && (
+                      <ConfidencePill confidence={item.matchConfidence} className="scale-90" />
+                    )
                   )}
-                  <ConfidencePill 
-                    confidence={item.matchConfidence} 
-                    className="scale-90"
-                  />
                 </div>
+                <ReceiptPriceDetail item={item} className="text-xs" />
                 
                 {/* Match info */}
-                {item.matchedProduct && (
-                  <p className="text-xs text-black/40 mt-0.5 truncate">
-                    Matched: {item.matchedProduct.brand || ""} {item.matchedProduct.sizeText || ""}
+                {detail && <p className="mt-0.5 truncate text-xs text-black/50">{detail}</p>}
+                {!item.matchedProduct && !item.skipped && (
+                  <p className="mt-0.5 text-xs font-medium text-amber-700">
+                    {item.searchFailed ? "Couldn't search. Tap to try again" : "Tap to scan or search"}
                   </p>
+                )}
+                {item.checkNote && !isReviewed && (
+                  <p className="mt-1 text-xs font-medium text-amber-700">{item.checkNote}</p>
                 )}
               </div>
               
@@ -205,20 +246,35 @@ export function ReceiptItemsGrid({
               <div className="flex items-center gap-1 shrink-0">
                 {!isReviewed && (
                   <>
-                    <button
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        onConfirmItem(item.id);
-                      }}
-                      className="p-2 rounded-full bg-emerald-100 text-emerald-600 hover:bg-emerald-200 transition-colors"
-                    >
-                      <CheckCircle2 className="size-4" />
-                    </button>
+                    {item.matchedProduct ? (
+                      <button
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          onConfirmItem(item.id);
+                        }}
+                        aria-label={`Confirm ${item.productName}`}
+                        className="p-2 rounded-full bg-emerald-100 text-emerald-600 hover:bg-emerald-200 transition-colors"
+                      >
+                        <CheckCircle2 className="size-4" />
+                      </button>
+                    ) : (
+                      <button
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          onSelectItem(index);
+                        }}
+                        aria-label={`Scan or search for ${item.productName}`}
+                        className="p-2 rounded-full bg-amber-100 text-amber-700 hover:bg-amber-200 transition-colors"
+                      >
+                        <ScanBarcode className="size-4" />
+                      </button>
+                    )}
                     <button
                       onClick={(e) => {
                         e.stopPropagation();
                         onSkipItem(item.id);
                       }}
+                      aria-label={`Skip ${item.productName}`}
                       className="p-2 rounded-full bg-black/5 text-black/40 hover:bg-black/10 transition-colors"
                     >
                       <SkipForward className="size-4" />
@@ -244,6 +300,12 @@ export function ReceiptItemsGrid({
               <span>${metadata.subtotal.toFixed(2)}</span>
             </div>
           )}
+          {!!metadata.totalSavings && (
+            <div className="flex justify-between text-black/60">
+              <span>Savings</span>
+              <span>-${Math.abs(metadata.totalSavings).toFixed(2)}</span>
+            </div>
+          )}
           {metadata.taxTotal && (
             <div className="flex justify-between text-black/60">
               <span>Tax</span>
@@ -259,23 +321,40 @@ export function ReceiptItemsGrid({
         </div>
       </div>
       
+      </div>
+
       {/* Bottom action */}
-      <div className="p-4 pb-8 border-t border-black/10 bg-white">
+      <div className="shrink-0 border-t border-black/10 bg-white p-4">
+        {allReviewed && check === "failed" && (
+          <p role="status" className="mb-3 text-center text-sm text-amber-800">
+            Couldn&apos;t double-check the matches.{" "}
+            <button onClick={onRetryCheck} className="font-semibold underline">Try again</button>
+          </p>
+        )}
+        {allReviewed && check === "done" && savedCount > 0 && (
+          <p role="status" className="mb-3 flex items-center justify-center gap-1.5 text-sm text-emerald-700">
+            <CheckCircle2 className="size-4" /> Every match double-checked against the receipt
+          </p>
+        )}
         <button
           onClick={onConfirmAll}
-          disabled={confirmedCount < totalCount}
+          disabled={!canSave}
           className={cn(
             "w-full flex items-center justify-center gap-2 rounded-2xl px-4 py-3.5",
             "text-sm font-semibold transition-all active:scale-[0.98]",
-            confirmedCount >= totalCount
+            canSave
               ? "bg-[#6c47ff] text-white"
               : "bg-black/10 text-black/40 cursor-not-allowed"
           )}
         >
-          <Check className="size-4" />
-          {confirmedCount >= totalCount 
-            ? "Save All Prices" 
-            : `Review ${totalCount - confirmedCount} more items`
+          {check === "checking" ? <Loader2 className="size-4 animate-spin" /> : <Check className="size-4" />}
+          {allReviewed
+            ? check === "checking"
+              ? "Double-checking every match…"
+              : savedCount > 0
+              ? `Save ${savedCount} ${savedCount === 1 ? "price" : "prices"}`
+              : "Nothing to save"
+            : `Review ${totalCount - confirmedCount} more ${totalCount - confirmedCount === 1 ? "item" : "items"}`
           }
         </button>
         

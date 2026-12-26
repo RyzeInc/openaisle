@@ -59,11 +59,17 @@ import {
   learnFromConfirmation,
   normalizeShorthand,
   toChainKey,
+  isScaleLabel,
+  checkMatches,
+  matchKey,
+  uncheckedMatches,
+  resizeImageForVision,
+  type MatchCheck,
   type ParsedReceipt,
   type ReceiptItem,
   type ProcessingStep,
   type ProductSearchResult,
-
+  type MatchedProduct,
 } from "@/lib/receipt";
 
 // New utilities
@@ -117,7 +123,8 @@ type ScanPhase =
   | "scanningReceipt"
   | "processingReceipt"
   | "reviewingReceipt"
-  | "reviewingReceiptItem";
+  | "reviewingReceiptItem"
+  | "scanningReceiptItem";
 
 /** A barcode is looked for, or followed, in these. */
 const DECODING_PHASES: ReadonlySet<ScanPhase> = new Set([
@@ -126,6 +133,7 @@ const DECODING_PHASES: ReadonlySet<ScanPhase> = new Set([
   "productNotFound",
   "scanningPrice",
   "confirm",
+  "scanningReceiptItem",
 ]);
 
 interface ScanState {
@@ -145,6 +153,8 @@ interface ScanState {
   currentReceiptItemIndex?: number;
   reviewedReceiptItems?: Set<string>;
   receiptSearchResults?: ProductSearchResult[];
+  /** The second look at every match, before saving. */
+  receiptCheck?: "checking" | "failed" | "done";
 }
 
 type ScanEvent =
@@ -168,6 +178,11 @@ type ScanEvent =
   | { type: "RECEIPT_ITEM_SELECT"; index: number }
   | { type: "RECEIPT_ITEM_REVIEWED"; itemId: string }
   | { type: "RECEIPT_ITEM_UPDATE"; itemId: string; updates: Partial<ReceiptItem> }
+  | { type: "RECEIPT_ITEM_SCAN" }
+  | { type: "RECEIPT_ITEM_SCAN_CANCEL" }
+  | { type: "RECEIPT_CHECK_START" }
+  | { type: "RECEIPT_CHECK_RETRY" }
+  | { type: "RECEIPT_CHECKED"; receiptId: string; checks: MatchCheck[]; complete: boolean }
   | { type: "RECEIPT_COMPLETE" };
 
 const initialState: ScanState = {
@@ -196,6 +211,7 @@ const clearReceiptState = (state: ScanState): Partial<ScanState> => ({
   currentReceiptItemIndex: undefined,
   reviewedReceiptItems: undefined,
   receiptSearchResults: undefined,
+  receiptCheck: undefined,
 });
 
 function scanReducer(state: ScanState, event: ScanEvent): ScanState {
@@ -288,7 +304,7 @@ function scanReducer(state: ScanState, event: ScanEvent): ScanState {
       // index -1 means close item detail view (go back to review grid)
       if (event.index === -1) {
         return state.phase === "reviewingReceiptItem" 
-          ? { ...state, phase: "reviewingReceipt", currentReceiptItemIndex: undefined }
+          ? { ...state, phase: "reviewingReceipt" }
           : state;
       }
       if (state.phase !== "reviewingReceipt") return state;
@@ -297,7 +313,7 @@ function scanReducer(state: ScanState, event: ScanEvent): ScanState {
     case "RECEIPT_ITEM_REVIEWED":
       const newReviewed = new Set(state.reviewedReceiptItems);
       newReviewed.add(event.itemId);
-      if (state.phase === "reviewingReceiptItem") {
+      if (state.phase === "reviewingReceiptItem" || state.phase === "scanningReceiptItem") {
         return { ...state, phase: "reviewingReceipt", reviewedReceiptItems: newReviewed };
       }
       return { ...state, reviewedReceiptItems: newReviewed };
@@ -313,6 +329,46 @@ function scanReducer(state: ScanState, event: ScanEvent): ScanState {
           ),
         },
       };
+
+    case "RECEIPT_ITEM_SCAN":
+      return state.phase === "reviewingReceiptItem" ? { ...state, phase: "scanningReceiptItem" } : state;
+
+    case "RECEIPT_ITEM_SCAN_CANCEL":
+      return state.phase === "scanningReceiptItem" ? { ...state, phase: "reviewingReceiptItem" } : state;
+
+    case "RECEIPT_CHECK_START":
+      return { ...state, receiptCheck: "checking" };
+
+    case "RECEIPT_CHECK_RETRY":
+      return { ...state, receiptCheck: undefined };
+
+    case "RECEIPT_CHECKED": {
+      if (state.parsedReceipt?.id !== event.receiptId) return state;
+      const reviewed = new Set(state.reviewedReceiptItems);
+      const items = state.parsedReceipt.items.map((item) => {
+        const check = event.checks.find((c) => c.itemId === item.id);
+        // Changed since it was sent, so the answer is about something else.
+        if (!check || check.key !== matchKey(item)) return item;
+        if (check.verdict === "right") return { ...item, checkedKey: check.key, checkNote: undefined };
+        // Back on the list with the reason. Confirming it again settles it.
+        reviewed.delete(item.id);
+        return {
+          ...item,
+          checkedKey: check.key,
+          checkNote: check.reason || "This may not be the same product.",
+          flags: { ...item.flags, needsReview: true },
+        };
+      });
+      const firstDoubt = items.findIndex((i) => i.checkNote && !reviewed.has(i.id));
+      return {
+        ...state,
+        parsedReceipt: { ...state.parsedReceipt, items },
+        reviewedReceiptItems: reviewed,
+        receiptCheck: event.complete ? "done" : "failed",
+        currentReceiptItemIndex:
+          firstDoubt >= 0 && state.phase === "reviewingReceipt" ? firstDoubt : state.currentReceiptItemIndex,
+      };
+    }
 
     case "RECEIPT_COMPLETE":
       return { ...state, phase: "scanningBarcode", ...clearReceiptState(state) };
@@ -383,6 +439,7 @@ export default function ScanTab() {
   const [capturedReceiptImage, setCapturedReceiptImage] = useState<string | null>(null);
   const [isReceiptSearching, setIsReceiptSearching] = useState(false);
   const [receiptSearchResults, setReceiptSearchResults] = useState<ProductSearchResult[]>([]);
+  const [receiptSearchMessage, setReceiptSearchMessage] = useState<string | null>(null);
   const documentDetectorRef = useRef<DocumentDetector | null>(null);
   const receiptOverlayCanvasRef = useRef<HTMLCanvasElement>(null);
   const receiptDetectionFrameRef = useRef<number>(0);
@@ -612,14 +669,18 @@ export default function ScanTab() {
     hintTimerRef.current = window.setTimeout(() => setBarcodeHint(null), RESCAN_AFTER_MS);
   }, []);
 
+  /** Links the scanned package to the receipt line being matched. */
+  const receiptBarcodeRef = useRef<(barcode: string) => void>(() => {});
+
   const handleBarcodeResult = useCallback((result: ScanResult) => {
     if (result.kind !== "barcode") return;
 
     const value = result.value;
     const now = Date.now();
+    const forReceipt = phaseRef.current === "scanningReceiptItem";
 
     // With a card up, the camera only keeps the outline on that barcode.
-    if (phaseRef.current !== "scanningBarcode") {
+    if (phaseRef.current !== "scanningBarcode" && !forReceipt) {
       if (value !== cardBarcodeRef.current) return;
       lastSeenRef.current = { value, at: now };
       showOutline(result.outline);
@@ -640,10 +701,15 @@ export default function ScanTab() {
       return;
     }
 
+    if (forReceipt && isScaleLabel(value)) {
+      showBarcodeHint("That's the store's weight label, not a product barcode. Go back and search by name.");
+      return;
+    }
+
     lastSeenRef.current = { value, at: now };
 
     const done = doneBarcodeRef.current;
-    if (done?.value === value && now - done.at < RESCAN_AFTER_MS) {
+    if (!forReceipt && done?.value === value && now - done.at < RESCAN_AFTER_MS) {
       done.at = now;
       setScanSeemsStuck(false);
       showBarcodeHint("Already scanned. Move away to scan it again.");
@@ -663,8 +729,12 @@ export default function ScanTab() {
       playBarcodeLockSound();
       triggerHaptic("medium");
 
-      startAutoRead(value, result.frameRect);
-      dispatch({ type: "BARCODE_LOCKED", value, normalized });
+      if (forReceipt) {
+        receiptBarcodeRef.current(value);
+      } else {
+        startAutoRead(value, result.frameRect);
+        dispatch({ type: "BARCODE_LOCKED", value, normalized });
+      }
 
       lastBarcodeValueRef.current = null;
       lastBarcodeSeenAtRef.current = null;
@@ -1196,24 +1266,158 @@ export default function ScanTab() {
   }, []);
 
   // Search products for receipt item
+  const receiptItem =
+    state.currentReceiptItemIndex !== undefined
+      ? state.parsedReceipt?.items[state.currentReceiptItemIndex]
+      : undefined;
+  const receiptStoreName = state.parsedReceipt?.metadata.storeName;
+
+  // Results belong to the item they were searched for.
+  const receiptSearchRef = useRef(0);
+  useEffect(() => {
+    receiptSearchRef.current++;
+    setReceiptSearchResults([]);
+    setReceiptSearchMessage(null);
+    setIsReceiptSearching(false);
+  }, [receiptItem?.id]);
+
   const handleReceiptProductSearch = useCallback(async (query: string) => {
+    const search = ++receiptSearchRef.current;
+    const isCurrent = () => search === receiptSearchRef.current;
     setIsReceiptSearching(true);
     setReceiptSearchResults([]);
-    
+    setReceiptSearchMessage(null);
+
     try {
-      const results = await searchProductsForItem(query);
+      const results = await searchProductsForItem(query, {
+        brand: receiptItem?.brand,
+        storeName: receiptStoreName,
+      });
+      if (!isCurrent()) return;
+
+      const digits = query.replace(/[\s-]/g, "");
+      const barcode = /^\d{8,14}$/.test(digits) ? validateBarcode(digits) : null;
+      if (results.length === 0 && receiptItem && barcode?.isValid && barcode.checkDigitValid) {
+        // A real barcode nobody has listed yet. It's still enough to save under.
+        setReceiptSearchMessage("Nobody has listed this barcode yet. You can still use it:");
+        setReceiptSearchResults([
+          {
+            upc: digits,
+            name: receiptItem.productName,
+            brand: receiptItem.brand ?? undefined,
+            matchScore: 1,
+            matchReason: "Typed barcode",
+          },
+        ]);
+        return;
+      }
       setReceiptSearchResults(results);
+      if (results.length === 0) {
+        setReceiptSearchMessage(
+          barcode
+            ? "That number isn't a valid barcode. Check the digits."
+            : "Nothing found. Try fewer words, or type the number under the package's barcode.",
+        );
+      }
     } catch (error) {
       console.error("[ScanTab] Receipt product search error:", error);
-      addToast({
-        type: "error",
-        title: "Search failed",
-        message: "Failed to search products",
-      });
+      if (isCurrent()) setReceiptSearchMessage("The product search didn't answer. Try again in a moment.");
     } finally {
-      setIsReceiptSearching(false);
+      if (isCurrent()) setIsReceiptSearching(false);
     }
-  }, [addToast]);
+  }, [receiptItem, receiptStoreName]);
+
+  /**
+   * Link the open receipt line to the product the shopper chose or scanned.
+   * It's only remembered for next time once the receipt is saved, after the
+   * second look, so a slip here doesn't come back on every later receipt.
+   */
+  const linkReceiptItem = useCallback((product: MatchedProduct, scannedBarcode: boolean) => {
+    if (!receiptItem) return;
+    const before = receiptItem.matchedProduct?.upc;
+    dispatch({
+      type: "RECEIPT_ITEM_UPDATE",
+      itemId: receiptItem.id,
+      updates: {
+        matchedProduct: product,
+        matchConfidence: "high",
+        matchMethod: "user_selected",
+        scannedBarcode,
+        replacedUpc: receiptItem.replacedUpc ?? (before !== product.upc ? before : undefined),
+        checkNote: undefined,
+        skipped: false,
+        userCorrected: true,
+        correctedData: {
+          ...receiptItem.correctedData,
+          selectedProductUpc: product.upc,
+          productName: product.name,
+        },
+      },
+    });
+    dispatch({ type: "RECEIPT_ITEM_REVIEWED", itemId: receiptItem.id });
+  }, [receiptItem]);
+
+  const [isLinkingBarcode, setIsLinkingBarcode] = useState(false);
+  /** Bumped whenever the scan is left, so a slow lookup can't link afterwards. */
+  const receiptScanRef = useRef(0);
+  useEffect(() => {
+    receiptScanRef.current++;
+    setIsLinkingBarcode(false);
+    lastBarcodeValueRef.current = null;
+  }, [state.phase]);
+
+  useEffect(() => {
+    receiptBarcodeRef.current = async (barcode) => {
+      if (isLinkingBarcode || !receiptItem) return;
+      const scan = receiptScanRef.current;
+      setIsLinkingBarcode(true);
+      const { product } = await lookupProduct(barcode);
+      if (scan !== receiptScanRef.current) return;
+      // Even when nobody has listed it yet, the barcode says which product it is.
+      const name = product?.name ?? receiptItem.productName;
+      linkReceiptItem(
+        {
+          upc: normalizeBarcode(barcode),
+          name,
+          brand: product?.brand ?? (product ? undefined : receiptItem.brand ?? undefined),
+          imageUrl: product?.imageUrl,
+          sizeText: product?.sizeText,
+        },
+        true,
+      );
+      addToast({
+        type: "success",
+        title: "Matched by barcode",
+        message: product ? name : `${name}. Nobody has listed this barcode yet, so check the name.`,
+      });
+    };
+  }, [isLinkingBarcode, receiptItem, lookupProduct, linkReceiptItem, addToast]);
+
+  /**
+   * Once every line has been dealt with, have the reader compare each match
+   * with the photo again. Lines it doubts go back on the list. After a change,
+   * only the changed ones are checked.
+   */
+  useEffect(() => {
+    const receipt = state.parsedReceipt;
+    if (!receipt || state.phase !== "reviewingReceipt") return;
+    if (state.receiptCheck === "checking" || state.receiptCheck === "failed") return;
+    if (!receipt.items.every((i) => state.reviewedReceiptItems?.has(i.id))) return;
+    const items = uncheckedMatches(receipt.items);
+    if (items.length === 0) return;
+
+    dispatch({ type: "RECEIPT_CHECK_START" });
+    void (async () => {
+      try {
+        const image = await resizeImageForVision(receipt.imageDataUrl);
+        const checks = await checkMatches(items, image.split(",")[1] ?? image, receipt.metadata.storeName);
+        dispatch({ type: "RECEIPT_CHECKED", receiptId: receipt.id, checks, complete: checks.length === items.length });
+      } catch (err) {
+        console.error("[ScanTab] Match check failed:", err);
+        dispatch({ type: "RECEIPT_CHECKED", receiptId: receipt.id, checks: [], complete: false });
+      }
+    })();
+  }, [state.phase, state.parsedReceipt, state.reviewedReceiptItems, state.receiptCheck]);
 
   // ---------- Start / resume barcode scanning ----------
   const ensureBarcodeScannerRunning = useCallback(
@@ -1771,6 +1975,7 @@ export default function ScanTab() {
           rawText: item.rawText || item.productName,
           upc: item.matchedProduct!.upc,
           displayName: item.matchedProduct?.name,
+          replacedUpc: item.replacedUpc,
         });
       }
 
@@ -2235,7 +2440,7 @@ export default function ScanTab() {
 
           {/* Receipt review overlay */}
           {state.phase === "reviewingReceipt" && state.parsedReceipt && (
-            <div className="absolute inset-0 z-20 bg-white">
+            <div className="absolute inset-0 z-20 bg-white text-black">
               <ReceiptItemsGrid
                 items={state.parsedReceipt.items}
                 metadata={state.parsedReceipt.metadata}
@@ -2243,16 +2448,8 @@ export default function ScanTab() {
                 reviewedItems={state.reviewedReceiptItems || new Set()}
                 onSelectItem={(index: number) => dispatch({ type: "RECEIPT_ITEM_SELECT", index })}
                 onConfirmItem={(id: string) => {
-                  // Accepting a suggestion is also a confirmation — reinforce
-                  // the mapping so its confidence rises with each agreement.
                   const confirmed = state.parsedReceipt?.items.find((i) => i.id === id);
-                  if (confirmed?.matchedProduct?.upc) {
-                    void learnFromConfirmation(shorthandMemory, {
-                      rawText: confirmed.rawText || confirmed.productName,
-                      upc: confirmed.matchedProduct.upc,
-                      displayName: confirmed.matchedProduct.name,
-                    });
-                  }
+                  if (!confirmed?.matchedProduct?.upc) return;
                   dispatch({ type: "RECEIPT_ITEM_REVIEWED", itemId: id });
                 }}
                 onSkipItem={(id: string) => {
@@ -2260,24 +2457,20 @@ export default function ScanTab() {
                   dispatch({ type: "RECEIPT_ITEM_REVIEWED", itemId: id });
                 }}
                 onConfirmAll={() => { void handleSaveReceipt(); }}
+                check={state.receiptCheck}
+                onRetryCheck={() => dispatch({ type: "RECEIPT_CHECK_RETRY" })}
               />
             </div>
           )}
 
           {/* Receipt item detail overlay */}
           {state.phase === "reviewingReceiptItem" && state.parsedReceipt && state.currentReceiptItemIndex !== undefined && (
-            <div className="absolute inset-0 z-20 bg-white">
+            <div className="absolute inset-0 z-20 bg-white text-black">
               <ReceiptItemReview
                 item={state.parsedReceipt.items[state.currentReceiptItemIndex]}
                 onConfirm={() => {
                   const item = state.parsedReceipt!.items[state.currentReceiptItemIndex!];
-                  if (item.matchedProduct?.upc) {
-                    void learnFromConfirmation(shorthandMemory, {
-                      rawText: item.rawText || item.productName,
-                      upc: item.matchedProduct.upc,
-                      displayName: item.matchedProduct.name,
-                    });
-                  }
+                  dispatch({ type: "RECEIPT_ITEM_UPDATE", itemId: item.id, updates: { skipped: false } });
                   dispatch({ type: "RECEIPT_ITEM_REVIEWED", itemId: item.id });
                 }}
                 onEdit={(data) => {
@@ -2291,44 +2484,12 @@ export default function ScanTab() {
                 }}
                 onSearchProduct={handleReceiptProductSearch}
                 searchResults={receiptSearchResults}
+                searchMessage={receiptSearchMessage}
                 isSearching={isReceiptSearching}
-                onSelectProduct={(product) => {
-                  const item = state.parsedReceipt!.items[state.currentReceiptItemIndex!];
-
-                  // TEACH THE SYSTEM. The user just told us what this
-                  // shorthand really means — persist it so this line (and the
-                  // same line on every future receipt at this chain) resolves
-                  // instantly, for every user.
-                  void learnFromConfirmation(shorthandMemory, {
-                    rawText: item.rawText || item.productName,
-                    upc: product.upc,
-                    displayName: product.name,
-                    replacedUpc: item.matchedProduct?.upc,
-                  });
-
-                  dispatch({
-                    type: "RECEIPT_ITEM_UPDATE",
-                    itemId: item.id,
-                    updates: {
-                      matchedProduct: {
-                        upc: product.upc,
-                        name: product.name,
-                        brand: product.brand || undefined,
-                        imageUrl: product.imageUrl || undefined,
-                        sizeText: product.sizeText || undefined,
-                      },
-                      matchConfidence: "high" as const,
-                      matchMethod: "user_selected" as const,
-                      userCorrected: true,
-                      correctedData: {
-                        ...item.correctedData,
-                        selectedProductUpc: product.upc,
-                        productName: product.name,
-                      },
-                    },
-                  });
-                  dispatch({ type: "RECEIPT_ITEM_REVIEWED", itemId: item.id });
-                }}
+                onScanBarcode={() => dispatch({ type: "RECEIPT_ITEM_SCAN" })}
+                onSelectProduct={({ upc, name, brand, imageUrl, sizeText }) =>
+                  linkReceiptItem({ upc, name, brand, imageUrl, sizeText }, false)
+                }
                 onClose={() => dispatch({ type: "RECEIPT_ITEM_SELECT", index: -1 })}
               />
             </div>
@@ -2356,15 +2517,18 @@ export default function ScanTab() {
               <span className="size-11 shrink-0" />
             )}
 
-            <button
-              type="button"
-              onClick={endTrip}
-              aria-label={`${storeName}. Change store`}
-              className="flex h-11 min-w-0 items-center gap-2 rounded-full bg-black/45 px-4 backdrop-blur-md"
-            >
-              <span className="truncate text-sm font-semibold">{storeName}</span>
-              <X className="size-3.5 shrink-0 text-white/60" />
-            </button>
+            {/* Leaving the store here would throw the receipt away */}
+            {state.phase !== "scanningReceiptItem" && (
+              <button
+                type="button"
+                onClick={endTrip}
+                aria-label={`${storeName}. Change store`}
+                className="flex h-11 min-w-0 items-center gap-2 rounded-full bg-black/45 px-4 backdrop-blur-md"
+              >
+                <span className="truncate text-sm font-semibold">{storeName}</span>
+                <X className="size-3.5 shrink-0 text-white/60" />
+              </button>
+            )}
 
             <div className="flex shrink-0 items-center gap-2">
               {!inReceipt && (
@@ -2484,6 +2648,40 @@ export default function ScanTab() {
                   className="flex h-12 items-center gap-2 rounded-full bg-black/45 px-5 text-sm font-medium backdrop-blur-md"
                 >
                   <Keyboard className="size-5" /> Type barcode
+                </button>
+              </div>
+            </>
+          )}
+
+          {/* Scanning the package for one receipt line */}
+          {state.phase === "scanningReceiptItem" && receiptItem && (
+            <>
+              {!cameraError && (
+                <div className="absolute inset-x-0 top-[62%] flex justify-center px-6">
+                  <p
+                    role="status"
+                    className={
+                      barcodeHint
+                        ? "text-balance rounded-2xl bg-[#f5a524] px-4 py-2 text-center text-sm font-medium text-[#42290a]"
+                        : "text-balance rounded-2xl bg-black/45 px-4 py-2 text-center text-sm backdrop-blur-md"
+                    }
+                  >
+                    {isLinkingBarcode ? "Looking up product…" : barcodeHint ?? "Fit the package's barcode in the box"}
+                  </p>
+                </div>
+              )}
+              <div className="absolute inset-x-4 bottom-5 rounded-3xl bg-white p-4 text-black shadow-2xl">
+                <p className="text-sm text-black/60">Scan the barcode on</p>
+                <p className="mt-0.5 font-semibold">
+                  {[receiptItem.brand, receiptItem.productName].filter(Boolean).join(" ")}
+                </p>
+                <p className="mt-0.5 font-mono text-xs text-black/50">{receiptItem.rawText}</p>
+                <button
+                  type="button"
+                  onClick={() => dispatch({ type: "RECEIPT_ITEM_SCAN_CANCEL" })}
+                  className="mt-3 h-12 w-full rounded-2xl bg-black/5 text-sm font-semibold text-black/70"
+                >
+                  Back
                 </button>
               </div>
             </>
