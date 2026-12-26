@@ -104,9 +104,9 @@ function Shop() {
 }
 
 const POSTS = [
-  { text: "Eggs are $2.49 at Dot’s", by: "quietmaple, this morning", at: "9% 16%" },
-  { text: "Milk’s $1 less at Maple Market", by: "tworowsback, yesterday", at: "40% 11%" },
-  { text: "Grapes hit $1.98 again", by: "corner_lot, an hour ago", at: "79% 30%" },
+  { text: "Eggs are $2.49 at Dot’s", by: "Mellow Maple Sprout, this morning", at: "9% 16%" },
+  { text: "Milk’s $1 less at Maple Market", by: "Brave Fox Stride, yesterday", at: "40% 11%" },
+  { text: "Grapes hit $1.98 again", by: "Sunny Finch Scoop, an hour ago", at: "79% 30%" },
 ];
 
 function Bubble({ text, by, at, tail = true }: (typeof POSTS)[number] & { tail?: boolean }) {

@@ -58,9 +58,11 @@ const sharedElements = {
   header: "hidden",
 
   // Let our shelf-tag card be the visible surface.
-  rootBox: "w-full",
-  cardBox: "w-full border-0 shadow-none",
-  card: "bg-transparent border-0 shadow-none p-0 gap-5",
+  // These are style objects because Clerk's own CSS beats Tailwind classes.
+  // Without them its card is wider than ours on a phone and gets cut off.
+  rootBox: { width: "100%" },
+  cardBox: { width: "100%", maxWidth: "100%", border: 0, borderRadius: 0, boxShadow: "none" },
+  card: { background: "transparent", border: 0, boxShadow: "none", padding: "0.25rem 6px 1.5rem" },
 
   // Controls
   formButtonPrimary:

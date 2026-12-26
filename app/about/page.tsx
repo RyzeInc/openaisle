@@ -209,7 +209,7 @@ function People() {
           </div>
         </li>
         <li>
-          <Scout name="aisle_nine" size={150} className="!h-auto !w-full" />
+          <Scout name="Curious Owl Spark" size={150} className="!h-auto !w-full" />
           <div>
             <h3 className="site-head text-3xl">You, if you like</h3>
             <p className="mt-1.5">

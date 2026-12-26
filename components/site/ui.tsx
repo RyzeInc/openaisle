@@ -5,6 +5,8 @@
 import Form from "next/form";
 import Image from "next/image";
 
+import { shopperImage, type ShopperName } from "@/lib/exampleShoppers";
+
 const VERDICTS = {
   good: { label: "Good price", look: "bg-[#cdeed8] text-[#125430]" },
   typical: { label: "Typical", look: "bg-[#e6e1ee] text-oa-plum" },
@@ -27,21 +29,19 @@ export function Verdict({ kind, small = false }: { kind: VerdictKey; small?: boo
   );
 }
 
-/** The example shoppers. The art is exported from the app's own avatars. */
-export type ScoutName = "corner_lot" | "quietmaple" | "tworowsback" | "aisle_nine";
-
+/** An example shopper's avatar. */
 export function Scout({
   name,
   size,
   className = "",
 }: {
-  name: ScoutName;
+  name: ShopperName;
   size: number;
   className?: string;
 }) {
   return (
     <Image
-      src={`/scouts/${name}.webp`}
+      src={shopperImage(name)}
       alt=""
       width={size}
       height={size}

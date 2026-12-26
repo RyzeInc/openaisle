@@ -35,7 +35,7 @@ const STEPS: { photo: StaticImageData; alt: string; crop: string; title: string;
     alt: "Two paper bags full of groceries on a wood floor",
     crop: "aspect-video object-[50%_42%]",
     title: "Tell your neighbors",
-    body: "Post a price you saw. They see your handle, never your name.",
+    body: "Post a price you saw. They see your made-up OpenAisle name, never your real one.",
   },
 ];
 

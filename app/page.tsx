@@ -6,7 +6,8 @@ import { HeroTags } from "@/components/site/HeroTags";
 import { PriceCount } from "@/components/site/LiveRecord";
 import { SiteShell } from "@/components/site/SiteShell";
 import { Street } from "@/components/site/Street";
-import { Scout, SearchBox, Verdict, type ScoutName, type VerdictKey } from "@/components/site/ui";
+import { Scout, SearchBox, Verdict, type VerdictKey } from "@/components/site/ui";
+import type { ShopperName } from "@/lib/exampleShoppers";
 import { APP_URL } from "@/lib/site";
 
 import friends from "@/public/photos/friends-comparing.webp";
@@ -105,7 +106,7 @@ function GoodPrice() {
 }
 
 const STORY: {
-  who: ScoutName;
+  who: ShopperName;
   tag: string;
   when: string;
   title: string;
@@ -113,24 +114,24 @@ const STORY: {
   cheaper?: boolean;
 }[] = [
   {
-    who: "corner_lot",
+    who: "Sunny Finch Scoop",
     tag: "Grapes, lb",
     when: "8:10 in the morning",
-    title: "corner_lot scans the grapes",
+    title: "Sunny Finch Scoop scans the grapes",
     body: "It takes a few seconds at Maple Market. The price is now public.",
   },
   {
-    who: "quietmaple",
+    who: "Mellow Maple Sprout",
     tag: "2 neighbors agree",
     when: "Just after lunch",
-    title: "quietmaple sees the same tag",
+    title: "Mellow Maple Sprout sees the same tag",
     body: "Two people agree, so everyone can trust the price a little more.",
   },
   {
-    who: "tworowsback",
+    who: "Brave Fox Stride",
     tag: "$2.01 less a pound",
     when: "5:15, before dinner",
-    title: "tworowsback skips the wrong store",
+    title: "Brave Fox Stride skips the wrong store",
     body: "A parent across town was headed to Big Lane, where grapes are $3.99.",
     cheaper: true,
   },

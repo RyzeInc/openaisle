@@ -1,9 +1,11 @@
 import type { Metadata } from "next";
 import Image from "next/image";
 import Link from "next/link";
+import { BadgeArt } from "@/components/gamification/BadgeArt";
 import { SiteShell } from "@/components/site/SiteShell";
 import { TownMap } from "@/components/site/TownMap";
-import { Scout, SearchBox, Verdict, type ScoutName, type VerdictKey } from "@/components/site/ui";
+import { Scout, SearchBox, Verdict, type VerdictKey } from "@/components/site/ui";
+import { EXAMPLE_SHOPPERS, type ShopperName } from "@/lib/exampleShoppers";
 import { APP_POSTS_URL, APP_URL } from "@/lib/site";
 
 import market from "@/public/photos/busy-market.webp";
@@ -15,35 +17,35 @@ export const metadata: Metadata = {
 };
 
 type Post = {
-  by: ScoutName;
+  by: ShopperName;
   when: string;
   text: string;
   price?: { item: string; amount: string; verdict: VerdictKey };
   likes: number;
-  replies: { by: ScoutName; text: string }[];
+  replies: { by: ShopperName; text: string }[];
 };
 
 const POSTS: Post[] = [
   {
-    by: "corner_lot",
+    by: "Sunny Finch Scoop",
     when: "an hour ago",
     text: "Grapes are back down at Maple Market. Get there before the weekend.",
     price: { item: "Red grapes, lb", amount: "$1.98", verdict: "good" },
     likes: 12,
     replies: [
-      { by: "quietmaple", text: "Can confirm, just got some. The green ones are $2.29." },
-      { by: "tworowsback", text: "You saved me a trip to Big Lane. Thank you!" },
+      { by: "Mellow Maple Sprout", text: "Can confirm, just got some. The green ones are $2.29." },
+      { by: "Brave Fox Stride", text: "You saved me a trip to Big Lane. Thank you!" },
     ],
   },
   {
-    by: "quietmaple",
+    by: "Mellow Maple Sprout",
     when: "this morning",
     text: "Does anybody know who has the cheapest eggs right now?",
     likes: 5,
-    replies: [{ by: "aisle_nine", text: "Dot’s, $2.49 a dozen. I scanned them yesterday." }],
+    replies: [{ by: "Curious Owl Spark", text: "Dot’s, $2.49 a dozen. I scanned them yesterday." }],
   },
   {
-    by: "tworowsback",
+    by: "Brave Fox Stride",
     when: "yesterday",
     text: "Heads up, milk went up at Big Lane.",
     price: { item: "Whole milk, gallon", amount: "$4.29", verdict: "high" },
@@ -131,21 +133,21 @@ function Conversation() {
   );
 }
 
-const TRUST: { who: ScoutName[]; bars: number; title: string; body: string }[] = [
+const TRUST: { who: ShopperName[]; bars: number; title: string; body: string }[] = [
   {
-    who: ["aisle_nine"],
+    who: ["Curious Owl Spark"],
     bars: 1,
     title: "One neighbor saw it",
     body: "Useful, but new. You see which store it’s from and when it was seen.",
   },
   {
-    who: ["aisle_nine", "corner_lot"],
+    who: ["Curious Owl Spark", "Sunny Finch Scoop"],
     bars: 3,
     title: "Another one agrees",
     body: "When a second person reports the same price, it gets easier to believe.",
   },
   {
-    who: ["aisle_nine", "corner_lot", "quietmaple"],
+    who: ["Curious Owl Spark", "Sunny Finch Scoop", "Mellow Maple Sprout"],
     bars: 5,
     title: "Several agree, with a photo",
     body: "A fresh photo of the tag makes it about as solid as it gets.",
@@ -198,10 +200,10 @@ const BADGES = [
   { art: "price_pioneer", name: "Price Pioneer", how: "Ten prices added", points: 50 },
 ];
 
-const HELPERS: { who: ScoutName; prices: number; streak: number }[] = [
-  { who: "corner_lot", prices: 31, streak: 9 },
-  { who: "quietmaple", prices: 24, streak: 4 },
-  { who: "tworowsback", prices: 18, streak: 7 },
+const HELPERS: { who: ShopperName; prices: number; streak: number }[] = [
+  { who: "Sunny Finch Scoop", prices: 31, streak: 9 },
+  { who: "Mellow Maple Sprout", prices: 24, streak: 4 },
+  { who: "Brave Fox Stride", prices: 18, streak: 7 },
 ];
 
 function ThankYou() {
@@ -217,7 +219,7 @@ function ThankYou() {
       <ul className="grid grid-cols-2 gap-[26px] min-[761px]:grid-cols-4">
         {BADGES.map(({ art, name, how, points }) => (
           <li key={art} className="text-center">
-            <Image src={`/scouts/${art}.webp`} alt="" width={118} height={118} className="mx-auto mb-3" />
+            <BadgeArt slug={art} size={118} title="" className="mx-auto mb-3" />
             <h3 className="font-head text-[21px] leading-tight font-medium">{name}</h3>
             <p className="mt-1 text-[17px] leading-[1.4] text-oa-soft">{how}</p>
             <p className="mt-1.5 font-head font-semibold">+{points} points</p>
@@ -292,8 +294,8 @@ export default function NeighborhoodPage() {
           <h1 className="site-head site-h1">Ask the people who shop there</h1>
           <div>
             <p className="mb-4 text-[19px]">
-              Ask a question, share a find, or thank somebody. You go by a handle here, never your real
-              name.
+              Ask a question, share a find, or thank somebody. You get a made-up
+              name, like {EXAMPLE_SHOPPERS[0]}, so nobody sees your real one.
             </p>
             <SearchBox id="hood-search" buttonClass="bg-oa-lamp text-oa-night" />
           </div>
