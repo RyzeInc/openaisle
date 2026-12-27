@@ -47,9 +47,8 @@ export default function CreditsPage() {
             <p>
               Store locations and map data come from{" "}
               <Out href="https://www.openstreetmap.org/copyright">OpenStreetMap contributors</Out>.
-              The map comes from{" "}
-              <Out href="https://openfreemap.org">OpenFreeMap</Out>, built on{" "}
-              <Out href="https://www.openmaptiles.org/">OpenMapTiles</Out>, in colors adapted from{" "}
+              The map is served by <Out href="https://versatiles.org">VersaTiles</Out>, in colors
+              adapted from{" "}
               <Out href="https://github.com/maputnik/osm-liberty">OSM Liberty</Out>.
             </p>
           </div>

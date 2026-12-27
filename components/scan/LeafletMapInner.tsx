@@ -5,6 +5,8 @@ import L from "leaflet";
 import "leaflet/dist/leaflet.css";
 import "maplibre-gl/dist/maplibre-gl.css";
 import "@maplibre/maplibre-gl-leaflet";
+import type { StyleSpecification } from "maplibre-gl";
+import mapStyle from "@/lib/map/style.json";
 
 interface StoreOption {
   id: string;
@@ -182,15 +184,16 @@ export function LeafletMapInner({
     // Bottom right is taken by the re-center button
     map.attributionControl.setPosition("bottomleft");
 
-    // OpenFreeMap needs no key or account. The colors live in our own style file.
+    // Map data from VersaTiles, which needs no key or account and asks for no
+    // credit of its own. The colors and icons are ours.
     try {
       L.maplibreGL({
-        style: "/map/style.json",
-        // Required by OpenFreeMap's, OpenMapTiles' and OpenStreetMap's terms
+        style: { ...(mapStyle as unknown as StyleSpecification), sprite: `${window.location.origin}/map/icons` },
+        // Added below, where it can be hidden after a while.
         attributionControl: false,
       }).addTo(map);
       map.attributionControl.addAttribution(
-        '<a href="https://openfreemap.org">OpenFreeMap</a> &copy; <a href="https://www.openmaptiles.org/">OpenMapTiles</a> &copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>'
+        '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>'
       );
     } catch (error) {
       // No WebGL: the pins and the store list still work on a plain background.

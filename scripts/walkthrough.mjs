@@ -108,6 +108,21 @@ async function phone(say = {}) {
 const must = async (locator, what) => locator.waitFor({ timeout: 15_000 }).catch(() => { throw new Error(`expected ${what}`); });
 
 const walks = {
+  async "draws the map, with OpenStreetMap's credit"(phone) {
+    const p = await phone();
+    const answers = [];
+    p.page.on("response", (r) => {
+      if (/tiles\.versatiles\.org|\/map\/icons/.test(r.url())) answers.push([r.status(), r.url()]);
+    });
+    await p.page.goto(`${base}/scan`, { waitUntil: "domcontentloaded", timeout: 60_000 });
+    const credit = p.page.locator(".leaflet-control-attribution");
+    await must(credit.getByText("OpenStreetMap"), "the map's credit");
+    await p.page.waitForTimeout(4_000);
+    for (const [what, part] of [["map", "/tiles/"], ["lettering", "/glyphs/"], ["icons", "/map/icons"]]) {
+      if (!answers.some(([status, url]) => status === 200 && url.includes(part))) throw new Error(`the ${what} didn't load`);
+    }
+    await p.look("map");
+  },
   async "saves a receipt, then notices the same one again"(phone) {
     const p = await phone();
     await p.openStore("Publix");

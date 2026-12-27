@@ -77,6 +77,17 @@ and `scripts/after-deploy.sh` does the same for older products. The photos are
 CC BY-SA, so the credit stays. UPCitemdb's photos belong to shops and are not
 used.
 
+### 🟡 Background map — VersaTiles
+Map data from `tiles.versatiles.org`: free, no key, no promises. Our own colors
+are in `lib/map/style.json` and our icons in `public/map/`. Its data is
+OpenStreetMap's in the open Shortbread layout, so the only credit it needs on
+the map is OpenStreetMap's. Don't add its ready-made styles or land cover data,
+which need more.
+
+- **If it stops:** pins and the store list still work on a plain background.
+- **Exit:** `vector.openstreetmap.org` serves the same layout, so changing the
+  address in the style is enough. The files can also be downloaded and hosted.
+
 ### 🔴 Geocoding — Nominatim / OpenStreetMap
 Used for store location lookup. Nominatim's usage policy forbids heavy
 automated use.
