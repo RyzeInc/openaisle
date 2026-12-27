@@ -1,10 +1,19 @@
-import { mutation } from "./_generated/server";
+import { mutation, query } from "./_generated/server";
+import type { MutationCtx } from "./_generated/server";
+import { internal } from "./_generated/api";
 import { attachPhoto, searchTextFor } from "./lib/catalog";
 import { v } from "convex/values";
-import type { Id } from "./_generated/dataModel";
-import { resolveOwnerForWrite } from "./lib/auth";
+import type { Doc, Id } from "./_generated/dataModel";
+import { resolveOwnerForRead, resolveOwnerForWrite } from "./lib/auth";
+import { isOpenPhoto } from "../lib/openPhotos";
+import { isSameReceipt } from "../lib/receipt/sameReceipt";
 import { recordContribution } from "./lib/contributions";
 import { promotionFields, receiptLineFields, tagDetailFields } from "./lib/priceFields";
+
+/** Looks up what's still missing and copies the photo, after the save. */
+async function finishKeeping(ctx: MutationCtx, productIds: Id<"products">[]) {
+  if (productIds.length) await ctx.scheduler.runAfter(0, internal.keep.keepProducts, { productIds: [...new Set(productIds)] });
+}
 
 /**
  * Confirm a shelf scan / update price:
@@ -17,6 +26,8 @@ export const confirmShelfScan = mutation({
     // Only honoured for signed-out callers, and only in `anon_*` form.
     // Signed-in callers have their identity derived server-side.
     ownerKey: v.optional(v.string()),
+    /** Made on the phone. The same save sent twice only counts once. */
+    saveId: v.optional(v.string()),
     storeId: v.id("stores"),
     upc: v.string(),
 
@@ -67,6 +78,11 @@ export const confirmShelfScan = mutation({
     const fallbackName = `UPC ${args.upc}`;
     const owner = await resolveOwnerForWrite(ctx, args.ownerKey);
 
+    if (args.saveId) {
+      const saved = await ctx.db.query("priceObservations").withIndex("by_saveId", (q) => q.eq("saveId", args.saveId)).first();
+      if (saved) return { ok: true, productId: saved.productId, basketId: undefined, pointsEarned: 0 };
+    }
+
     const evidencePhotoUrl =
       args.evidencePhotoUrl ??
       (args.evidenceStorageId
@@ -95,6 +111,7 @@ export const confirmShelfScan = mutation({
     ) {
       await ctx.db.patch(productId, { ...known, searchText: searchTextFor({ ...known, upc: args.upc }), updatedAt: now });
     }
+    await finishKeeping(ctx, [productId]);
 
     const product = await ctx.db.get(productId);
     const name = product?.name ?? fallbackName;
@@ -133,6 +150,7 @@ export const confirmShelfScan = mutation({
 
       source: "scan",
       observedAt: now,
+      saveId: args.saveId,
     });
 
     // 2b) Update latest per-store snapshot
@@ -301,6 +319,9 @@ export const confirmReceiptScan = mutation({
       productName: v.optional(v.string()),
       productBrand: v.optional(v.string()),
       productSizeText: v.optional(v.string()),
+      // What the listing it was matched to says, kept with it.
+      imageUrl: v.optional(v.string()),
+      categories: v.optional(v.array(v.string())),
       /** The shopper typed the name, so it replaces an earlier unlisted one. */
       nameCorrected: v.optional(v.boolean()),
       /** The shopper's photo, for a product without one. */
@@ -376,6 +397,12 @@ export const confirmReceiptScan = mutation({
     const savedItems: Array<{ productId: Id<"products">; upc: string }> = [];
     const owner = await resolveOwnerForWrite(ctx, args.ownerKey);
 
+    // The same receipt again: a retry, or the shopper going over it once more.
+    // What it saved the first time makes way for this.
+    const existingReceipt = await ctx.db.query("receipts").withIndex("by_batchId", (q) => q.eq("batchId", args.batchId)).unique();
+    if (existingReceipt && existingReceipt.ownerKey !== owner.ownerKey) throw new Error("That receipt was saved by someone else");
+    if (existingReceipt) await removeReceiptPrices(ctx, existingReceipt);
+
     for (const item of args.items) {
       // 1) Upsert product
       const existingProduct = await ctx.db
@@ -391,7 +418,10 @@ export const confirmReceiptScan = mutation({
         }));
 
       // Blanks are filled in. Only an unlisted product can be renamed.
-      const rename = item.nameCorrected && !existingProduct?.source && !existingProduct?.moderationStatus;
+      const rename =
+        item.nameCorrected &&
+        (!existingProduct?.source || existingProduct.namedByShopper) &&
+        existingProduct?.moderationStatus !== "approved";
       const pick = (ours?: string, theirs?: string) => (rename ? theirs || ours : ours || theirs);
       const known = {
         name: pick(existingProduct?.name, item.productName),
@@ -400,6 +430,10 @@ export const confirmReceiptScan = mutation({
       };
       await ctx.db.patch(productId, {
         ...known,
+        // Only photos we may copy. The copy is made right after.
+        imageUrl: existingProduct?.imageUrl ?? (isOpenPhoto(item.imageUrl) ? item.imageUrl : undefined),
+        categories: existingProduct?.categories ?? item.categories?.slice(0, 12).map((c) => c.slice(0, 80)),
+        namedByShopper: existingProduct?.namedByShopper || item.nameCorrected || undefined,
         searchText: searchTextFor({ ...known, upc: item.upc }),
         updatedAt: now,
       });
@@ -435,6 +469,7 @@ export const confirmReceiptScan = mutation({
         evidencePhotoUrl: args.receiptImageUrl,
         source: "receipt_scan",
         observedAt: args.receiptDate || now,
+        saveId: args.batchId,
       });
       
       // 3) Update storeProducts snapshot
@@ -536,10 +571,7 @@ export const confirmReceiptScan = mutation({
       imageUrl: args.receiptImageUrl,
     };
 
-    const existingReceipt = await ctx.db
-      .query("receipts")
-      .withIndex("by_batchId", (q) => q.eq("batchId", args.batchId))
-      .unique();
+    await finishKeeping(ctx, savedItems.map((i) => i.productId));
 
     let receiptId;
     if (existingReceipt) {
@@ -552,7 +584,7 @@ export const confirmReceiptScan = mutation({
     // 5) Track contribution — once per receipt, keyed on batchId so a retried
     // submission of the same receipt doesn't award twice.
     let pointsEarned = 0;
-    if (savedItems.length > 0) {
+    if (savedItems.length > 0 && !existingReceipt) {
       pointsEarned = await recordContribution(ctx, owner, {
         type: "price_scan",
         referenceId: `receipt:${args.batchId}`,
@@ -571,3 +603,79 @@ export const confirmReceiptScan = mutation({
   },
 });
 
+
+/** Takes back what a receipt saved, and falls back on the newest price left. */
+async function removeReceiptPrices(ctx: MutationCtx, receipt: Doc<"receipts">) {
+  const saved = await ctx.db
+    .query("priceObservations")
+    .withIndex("by_saveId", (q) => q.eq("saveId", receipt.batchId))
+    .collect();
+  for (const observation of saved) await ctx.db.delete(observation._id);
+
+  const seen = new Set<string>();
+  for (const { storeId, productId, observedAt } of saved) {
+    if (!productId || seen.has(`${storeId}${productId}`)) continue;
+    seen.add(`${storeId}${productId}`);
+    const shown = await ctx.db
+      .query("storeProducts")
+      .withIndex("by_store_product", (q) => q.eq("storeId", storeId).eq("productId", productId))
+      .unique();
+    if (!shown || shown.observedAt !== observedAt) continue; // Someone's newer price.
+    const before = await ctx.db
+      .query("priceObservations")
+      .withIndex("by_store_product_time", (q) => q.eq("storeId", storeId).eq("productId", productId))
+      .order("desc")
+      .first();
+    if (!before) {
+      await ctx.db.delete(shown._id);
+      continue;
+    }
+    await ctx.db.patch(shown._id, {
+      priceCents: before.priceCents,
+      priceBasis: before.priceBasis,
+      unitPriceCents: before.unitPriceCents,
+      unitBasis: before.unitBasis,
+      sizeMin: before.sizeMin,
+      sizeMax: before.sizeMax,
+      sizeUnit: before.sizeUnit,
+      promotionText: before.promotionText,
+      promotionEffectiveCents: before.promotionEffectiveCents,
+      promotion: before.promotion,
+      matchConfidence: before.matchConfidence,
+      observedAt: before.observedAt,
+      updatedAt: Date.now(),
+    });
+  }
+}
+
+/**
+ * Has this very receipt been saved already? Says when and how many prices, and
+ * whether it was this shopper, but not who else.
+ */
+export const findSameReceipt = query({
+  args: {
+    ownerKey: v.optional(v.string()),
+    chainKey: v.optional(v.string()),
+    receiptDate: v.optional(v.number()),
+    receiptTime: v.optional(v.string()),
+    totalCents: v.optional(v.number()),
+    transactionId: v.optional(v.string()),
+    printedReceiptNumber: v.optional(v.string()),
+    receiptBarcode: v.optional(v.string()),
+  },
+  handler: async (ctx, { ownerKey, ...receipt }) => {
+    if (!receipt.receiptDate) return null;
+    const DAY = 86_400_000;
+    const sameDay = await ctx.db
+      .query("receipts")
+      .withIndex("by_receiptDate", (q) => q.gte("receiptDate", receipt.receiptDate! - DAY).lte("receiptDate", receipt.receiptDate! + DAY))
+      .take(500);
+    const owner = await resolveOwnerForRead(ctx, ownerKey);
+    const same = sameDay.filter((r) => isSameReceipt(r, receipt));
+    const own = same.find((r) => r.ownerKey === owner?.ownerKey);
+    const found = own ?? same[0];
+    return found
+      ? { batchId: own?.batchId, own: !!own, savedAt: found.scannedAt, savedCount: found.itemCountSaved }
+      : null;
+  },
+});

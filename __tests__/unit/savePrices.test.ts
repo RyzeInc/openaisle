@@ -1,5 +1,5 @@
 /** Runs the real save functions against a small in-memory database. */
-import { upsertFromOFF } from '@/convex/products'
+import { keepListing } from '@/convex/keepData'
 import { confirmReceiptScan, confirmShelfScan } from '@/convex/scans'
 import { promotionFields } from '@/convex/lib/priceFields'
 import { labelPromotion } from '@/lib/deal'
@@ -32,7 +32,7 @@ function fakeDb() {
       },
     }),
   }
-  return { ctx: { db, storage: {} }, tables }
+  return { ctx: { db, storage: {}, scheduler: { runAfter: async () => {} } }, tables }
 }
 
 const run = (fn: unknown, ctx: unknown, args: object) =>
@@ -114,8 +114,11 @@ it('lets a shopper fix an unlisted name, but not a listed one', async () => {
   await run(confirmReceiptScan, ctx, receipt(fix, { batchId: 'b2' }))
   expect(tables.products[0]).toMatchObject({ name: 'Savory Turkey Cat Food', brand: "Hill's Science Diet" })
   expect(tables.storeProducts[0]).toMatchObject({ name: 'Savory Turkey Cat Food', brand: "Hill's Science Diet" })
-  await run(upsertFromOFF, ctx, { upc: '1', name: 'Wet Cat Food, Savory Turkey', productType: 'petfood', source: 'upcitemdb' })
-  expect(tables.products[0]).toMatchObject({ name: 'Wet Cat Food, Savory Turkey', source: 'upcitemdb' })
-  await run(confirmReceiptScan, ctx, receipt({ ...fix, productName: 'Nonsense' }, { batchId: 'b3' }))
-  expect(tables.products[0].name).toBe('Wet Cat Food, Savory Turkey')
+  // A listing found later fills in the rest, and leaves their name alone.
+  await run(keepListing, ctx, { upc: '1', name: 'Wet Cat Food', sizeText: '5.5 oz', productType: 'petfood', source: 'openfoodfacts' })
+  expect(tables.products[0]).toMatchObject({ name: 'Savory Turkey Cat Food', sizeText: '5.5 oz', source: 'openfoodfacts' })
+
+  await run(keepListing, ctx, { upc: '2', name: 'Oat Milk', productType: 'food', source: 'openfoodfacts' })
+  await run(confirmReceiptScan, ctx, receipt({ upc: '2', productName: 'Nonsense', nameCorrected: true }, { batchId: 'b3' }))
+  expect(tables.products[1].name).toBe('Oat Milk')
 })

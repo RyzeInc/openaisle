@@ -1,34 +1,11 @@
 import { mutation, query } from "./_generated/server";
 import { describeDeal } from "../lib/deal";
 import { v } from "convex/values";
-import type { Id } from "./_generated/dataModel";
+import type { Doc, Id } from "./_generated/dataModel";
 import { requireAdmin, resolveOwnerForWrite } from "./lib/auth";
-import { attachPhoto, findInCatalog, searchTextFor } from "./lib/catalog";
-
-// ============================================
-// OFF DATA TYPES (for upsertFromOFF)
-// ============================================
-
-const nutritionValidator = v.optional(
-  v.object({
-    calories100g: v.optional(v.number()),
-    caloriesServing: v.optional(v.number()),
-    fat100g: v.optional(v.number()),
-    fatServing: v.optional(v.number()),
-    saturatedFat100g: v.optional(v.number()),
-    saturatedFatServing: v.optional(v.number()),
-    carbs100g: v.optional(v.number()),
-    carbsServing: v.optional(v.number()),
-    sugars100g: v.optional(v.number()),
-    sugarsServing: v.optional(v.number()),
-    fiber100g: v.optional(v.number()),
-    fiberServing: v.optional(v.number()),
-    protein100g: v.optional(v.number()),
-    proteinServing: v.optional(v.number()),
-    sodium100g: v.optional(v.number()),
-    sodiumServing: v.optional(v.number()),
-  })
-);
+import { internal } from "./_generated/api";
+import { attachPhoto, findInCatalog, hiddenStoreIds, searchTextFor } from "./lib/catalog";
+import { listingFields } from "./lib/listing";
 
 // ============================================
 // PRODUCT LOOKUP - Check DB first, skip OFF if found
@@ -50,44 +27,11 @@ export const lookupByUpc = query({
       return { found: false, source: "none" as const };
     }
 
-    // Only return approved products or products from trusted sources
-    const isTrusted =
-      product.source === "openfoodfacts" ||
-      product.source === "upcitemdb" ||
-      product.source === "seed" ||
-      product.moderationStatus === "approved";
-
-    if (product.source === "manual" && product.moderationStatus === "pending") {
-      // Return with pending flag so UI can show "awaiting approval"
-      return {
-        found: true,
-        source: "database" as const,
-        product: {
-          _id: product._id,
-          upc: product.upc,
-          name: product.name ?? `Product ${product.upc}`,
-          brand: product.brand,
-          sizeText: product.sizeText,
-          imageUrl: product.imageUrl,
-          imageUrlSmall: product.imageUrlSmall,
-          categories: product.categories,
-          isUSProduct: product.isUSProduct,
-          moderationStatus: product.moderationStatus,
-        },
-        isPending: true,
-      };
-    }
-
-    if (!isTrusted) {
-      // Saved with a price, named by a shopper. Better than nothing if no
-      // public database lists it.
-      const { name, brand, sizeText, imageUrl } = product;
-      return {
-        found: false,
-        source: "none" as const,
-        unverified:
-          name && product.moderationStatus !== "rejected" ? { _id: product._id, name, brand, sizeText, imageUrl } : undefined,
-      };
+    // Once it has a name it's ours, whoever named it, and nobody outside is
+    // asked about it again. Only a rejected one, or a bare barcode, isn't.
+    const isListed = !!product.source && product.source !== "manual";
+    if (!isListed && (!product.name || product.moderationStatus === "rejected")) {
+      return { found: false, source: "none" as const };
     }
 
     return {
@@ -112,106 +56,27 @@ export const lookupByUpc = query({
         isUSProduct: product.isUSProduct,
         moderationStatus: product.moderationStatus,
       },
+      /** Named by a shopper, with no public listing or approval behind it. */
+      byShopper: (!isListed || !!product.namedByShopper) && product.moderationStatus !== "approved",
+      isPending: product.moderationStatus === "pending",
     };
   },
 });
 
 /**
- * Save product data from Open Food Facts to our database.
- * Called after fetching from OFF API - caches the data locally.
+ * Only for pages opened before products were kept by the server. What they send
+ * isn't trusted: the barcode is looked up again here. Remove it once nobody has
+ * an older page open.
  */
 export const upsertFromOFF = mutation({
-  args: {
-    upc: v.string(),
-    name: v.string(),
-    brand: v.optional(v.string()),
-    sizeText: v.optional(v.string()),
-    servingSize: v.optional(v.string()),
-    productType: v.union(
-      v.literal("food"),
-      v.literal("beauty"),
-      v.literal("petfood"),
-      v.literal("products"),
-      v.literal("other")
-    ),
-    categories: v.optional(v.array(v.string())),
-    imageUrl: v.optional(v.string()),
-    imageUrlSmall: v.optional(v.string()),
-    imageUrlOriginal: v.optional(v.string()),
-    imageIngredientsUrl: v.optional(v.string()),
-    imageNutritionUrl: v.optional(v.string()),
-    nutrition: nutritionValidator,
-    nutriscoreGrade: v.optional(v.string()),
-    nutriscoreScore: v.optional(v.number()),
-    novaGroup: v.optional(v.number()),
-    ingredientsText: v.optional(v.string()),
-    allergens: v.optional(v.array(v.string())),
-    traces: v.optional(v.array(v.string())),
-    offLastModifiedT: v.number(),
-    offCreatedT: v.optional(v.number()),
-    offCompleteness: v.optional(v.number()),
-    isUSProduct: v.boolean(),
-    source: v.optional(v.union(v.literal("openfoodfacts"), v.literal("upcitemdb"))),
-  },
-  handler: async (ctx, args) => {
+  args: listingFields,
+  handler: async (ctx, { upc }) => {
+    const existing = await ctx.db.query("products").withIndex("by_upc", (q) => q.eq("upc", upc)).unique();
+    if (existing) return { productId: existing._id, action: "exists" as const };
+    if (!/^\d{8,14}$/.test(upc)) throw new Error("That isn't a barcode");
     const now = Date.now();
-
-    // Check if product already exists
-    const existing = await ctx.db
-      .query("products")
-      .withIndex("by_upc", (q) => q.eq("upc", args.upc))
-      .unique();
-
-    if (existing) {
-      // A shopper's own wording gives way to a public listing.
-      if (!existing.source && !existing.moderationStatus) {
-        await ctx.db.patch(existing._id, {
-          name: args.name,
-          brand: args.brand ?? existing.brand,
-          sizeText: args.sizeText ?? existing.sizeText,
-          productType: args.productType,
-          imageUrl: args.imageUrl ?? existing.imageUrl,
-          searchText: searchTextFor(args),
-          source: args.source ?? "openfoodfacts",
-          updatedAt: now,
-        });
-        return { productId: existing._id, action: "updated" as const };
-      }
-      // Product already in DB - don't overwrite (our data is source of truth)
-      return { productId: existing._id, action: "exists" as const };
-    }
-
-    // Create new product from OFF data
-    const productId = await ctx.db.insert("products", {
-      upc: args.upc,
-      name: args.name,
-      brand: args.brand,
-      sizeText: args.sizeText,
-      servingSize: args.servingSize,
-      productType: args.productType,
-      categories: args.categories,
-      imageUrl: args.imageUrl,
-      imageUrlSmall: args.imageUrlSmall,
-      imageUrlOriginal: args.imageUrlOriginal,
-      imageIngredientsUrl: args.imageIngredientsUrl,
-      imageNutritionUrl: args.imageNutritionUrl,
-      nutrition: args.nutrition,
-      nutriscoreGrade: args.nutriscoreGrade,
-      nutriscoreScore: args.nutriscoreScore,
-      novaGroup: args.novaGroup,
-      ingredientsText: args.ingredientsText,
-      allergens: args.allergens,
-      traces: args.traces,
-      offLastModifiedT: args.offLastModifiedT,
-      offCreatedT: args.offCreatedT,
-      offCompleteness: args.offCompleteness,
-      isUSProduct: args.isUSProduct,
-      searchText: searchTextFor(args),
-      source: args.source ?? "openfoodfacts",
-      createdAt: now,
-      updatedAt: now,
-    });
-
+    const productId = await ctx.db.insert("products", { upc, searchText: upc, createdAt: now, updatedAt: now });
+    await ctx.scheduler.runAfter(0, internal.offApi.keepByBarcode, { barcode: upc });
     return { productId, action: "created" as const };
   },
 });
@@ -241,12 +106,8 @@ export const submitManualProduct = mutation({
       .unique();
 
     if (existing?.name) {
-      // Product already exists - don't allow duplicate submissions
-      return {
-        success: false,
-        error: "Product already exists in database",
-        productId: existing._id,
-      };
+      // We had it after all: the lookup must have failed. Carry on with ours.
+      return { success: true, productId: existing._id, existing: { name: existing.name, brand: existing.brand, sizeText: existing.sizeText } };
     }
 
     // Get the image URL from storage if provided
@@ -267,6 +128,7 @@ export const submitManualProduct = mutation({
         photoAddedAt: now,
       }),
       searchText: searchTextFor(args),
+      namedByShopper: true,
       source: "manual" as const,
       moderationStatus: "pending" as const,
       submittedBy: owner.ownerKey,
@@ -386,6 +248,7 @@ export const addPhoto = mutation({
       (await ctx.db.insert("products", {
         upc,
         ...named,
+        namedByShopper: named.name ? true : undefined,
         searchText: searchTextFor({ ...named, upc }),
         createdAt: now,
         updatedAt: now,
@@ -398,15 +261,25 @@ export const addPhoto = mutation({
 
 /** Products in OpenAisle by name, for matching receipts and picking a product. */
 export const findByName = query({
-  args: { query: v.string(), limit: v.optional(v.number()) },
-  handler: async (ctx, { query, limit }) => {
-    const found = await findInCatalog(ctx, query, Math.max(1, Math.min(limit ?? 8, 20)));
-    return found.map((p) => ({
+  args: {
+    query: v.string(),
+    /** Other wordings to try as well. */
+    also: v.optional(v.array(v.string())),
+    limit: v.optional(v.number()),
+  },
+  handler: async (ctx, { query, also = [], limit }) => {
+    const take = Math.max(1, Math.min(limit ?? 8, 20));
+    const found = new Map<string, Doc<"products">>();
+    for (const words of [query, ...also.slice(0, 5)]) {
+      for (const p of await findInCatalog(ctx, words, take)) found.set(p._id, p);
+    }
+    return [...found.values()].map((p) => ({
       upc: p.upc,
       name: p.name!,
       brand: p.brand,
       sizeText: p.sizeText,
       imageUrl: p.imageUrl ?? p.imageUrlSmall,
+      categories: p.categories,
       /** Named by a shopper, with no public listing behind it. */
       byShopper: (!p.source || p.source === "manual") && p.moderationStatus !== "approved",
     }));
@@ -421,63 +294,6 @@ export const getByUpc = query({
   args: { upc: v.string() },
   handler: async (ctx, { upc }) => {
     return await ctx.db.query("products").withIndex("by_upc", (q) => q.eq("upc", upc)).unique();
-  },
-});
-
-export const upsertByUpc = mutation({
-  args: {
-    upc: v.string(),
-    name: v.optional(v.string()),
-    brand: v.optional(v.string()),
-    sizeText: v.optional(v.string()),
-  },
-  handler: async (ctx, { upc, name, brand, sizeText }) => {
-    const now = Date.now();
-    const existing = await ctx.db.query("products").withIndex("by_upc", (q) => q.eq("upc", upc)).unique();
-
-    if (!existing) {
-      const id = await ctx.db.insert("products", {
-        upc,
-        name,
-        brand,
-        sizeText,
-        searchText: searchTextFor({ name, brand, upc }),
-        createdAt: now,
-        updatedAt: now,
-      });
-      return id;
-    }
-
-    await ctx.db.patch(existing._id, {
-      name: name ?? existing.name,
-      brand: brand ?? existing.brand,
-      sizeText: sizeText ?? existing.sizeText,
-      searchText: searchTextFor({ name: name ?? existing.name, brand: brand ?? existing.brand, upc }),
-      updatedAt: now,
-    });
-
-    const nextName = name ?? existing.name ?? `UPC ${upc}`;
-    const nextBrand = brand ?? existing.brand;
-    const nextSizeText = sizeText ?? existing.sizeText;
-    const searchText = [nextName, nextBrand, upc].filter(Boolean).join(" ");
-
-    const snapshots = await ctx.db
-      .query("storeProducts")
-      .withIndex("by_product", (q) => q.eq("productId", existing._id))
-      .collect();
-
-    await Promise.all(
-      snapshots.map((snap) =>
-        ctx.db.patch(snap._id, {
-          name: nextName,
-          brand: nextBrand,
-          sizeText: nextSizeText,
-          searchText,
-        }),
-      ),
-    );
-
-    return existing._id;
   },
 });
 
@@ -531,6 +347,7 @@ export const searchProductsCatalog = query({
   handler: async (ctx, { query, brand, productType, limit }) => {
     const text = (query ?? "").trim();
     const take = Math.max(1, Math.min(limit ?? 30, 100));
+    const hidden = await hiddenStoreIds(ctx);
 
     // Helper to enrich products with price data
     async function enrichWithPrices(products: Array<{
@@ -547,10 +364,12 @@ export const searchProductsCatalog = query({
       return Promise.all(
         products.map(async (p) => {
           // Get all price observations for this product
-          const observations = await ctx.db
-            .query("priceObservations")
-            .filter((q) => q.eq(q.field("productId"), p._id))
-            .collect();
+          const observations = (
+            await ctx.db
+              .query("priceObservations")
+              .withIndex("by_product_time", (q) => q.eq("productId", p._id))
+              .collect()
+          ).filter((obs) => !hidden.has(obs.storeId));
 
           // Get unique stores and compute price range
           const storeIds = new Set<string>();
@@ -627,10 +446,13 @@ export const searchProductsCatalog = query({
 export const getProductPriceRange = query({
   args: { productId: v.id("products") },
   handler: async (ctx, { productId }) => {
-    const storeProducts = await ctx.db
-      .query("storeProducts")
-      .withIndex("by_product", (q) => q.eq("productId", productId))
-      .collect();
+    const hidden = await hiddenStoreIds(ctx);
+    const storeProducts = (
+      await ctx.db
+        .query("storeProducts")
+        .withIndex("by_product", (q) => q.eq("productId", productId))
+        .collect()
+    ).filter((sp) => !hidden.has(sp.storeId));
 
     if (storeProducts.length === 0) {
       return { hasPrices: false, storeCount: 0 };
@@ -678,10 +500,13 @@ export const getPriceObservationsForProduct = query({
   args: { productId: v.id("products") },
   handler: async (ctx, { productId }) => {
     // Get all store products for this product (they have latest prices)
-    const storeProducts = await ctx.db
-      .query("storeProducts")
-      .withIndex("by_product", (q) => q.eq("productId", productId))
-      .collect();
+    const hidden = await hiddenStoreIds(ctx);
+    const storeProducts = (
+      await ctx.db
+        .query("storeProducts")
+        .withIndex("by_product", (q) => q.eq("productId", productId))
+        .collect()
+    ).filter((sp) => !hidden.has(sp.storeId));
     
     // Build observations with enhanced price fields
     return storeProducts.map((sp) => ({
@@ -713,10 +538,13 @@ export const getProductWithPrices = query({
     if (!product) return null;
     
     // Get all store products for this product
-    const storeProducts = await ctx.db
-      .query("storeProducts")
-      .withIndex("by_product", (q) => q.eq("productId", productId))
-      .collect();
+    const hidden = await hiddenStoreIds(ctx);
+    const storeProducts = (
+      await ctx.db
+        .query("storeProducts")
+        .withIndex("by_product", (q) => q.eq("productId", productId))
+        .collect()
+    ).filter((sp) => !hidden.has(sp.storeId));
     
     // Get store details for each
     const storeIds = [...new Set(storeProducts.map(sp => sp.storeId))];

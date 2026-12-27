@@ -1,5 +1,5 @@
 // convex/achievements.ts
-import { mutation, query } from "./_generated/server";
+import { internalMutation, mutation, query } from "./_generated/server";
 import { v } from "convex/values";
 
 // ============================================================================
@@ -127,7 +127,7 @@ export const BADGE_DEFINITIONS = [
 // SEED FUNCTIONS
 // ============================================================================
 
-export const seedBadges = mutation({
+export const seedBadges = internalMutation({
   args: {},
   handler: async (ctx) => {
     const now = Date.now();
@@ -322,7 +322,7 @@ export const getContributionStats = query({
  * This should be run once after deploying the achievements system to credit
  * existing users for their historical contributions.
  */
-export const backfillExistingContributions = mutation({
+export const backfillExistingContributions = internalMutation({
   args: {},
   handler: async (ctx) => {
     const now = Date.now();

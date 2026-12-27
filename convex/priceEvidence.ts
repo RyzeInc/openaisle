@@ -5,7 +5,7 @@
  * Manages storage and updates priceObservations with evidence links.
  */
 
-import { mutation, query } from "./_generated/server";
+import { internalMutation, query } from "./_generated/server";
 import { v } from "convex/values";
 import type { Id } from "./_generated/dataModel";
 
@@ -23,7 +23,7 @@ import type { Id } from "./_generated/dataModel";
  *   - photoUrl: Public URL to the stored photo
  *   - uploadedAt: Epoch timestamp
  */
-export const linkEvidencePhoto = mutation({
+export const linkEvidencePhoto = internalMutation({
   args: {
     observationId: v.id("priceObservations"),
     storageId: v.id("_storage"),

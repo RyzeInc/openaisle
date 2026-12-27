@@ -8,10 +8,13 @@
 import { NextRequest, NextResponse } from "next/server";
 import { ConvexHttpClient } from "convex/browser";
 import { api } from "@/convex/_generated/api";
+import { refuseIfOverused } from "@/lib/readerLimits";
 
 const convex = new ConvexHttpClient(process.env.NEXT_PUBLIC_CONVEX_URL!);
 
 export async function POST(request: NextRequest) {
+  const refusal = await refuseIfOverused(request, "training");
+  if (refusal) return refusal;
   try {
     const body = await request.json();
     const {

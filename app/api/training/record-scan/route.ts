@@ -10,6 +10,7 @@ import { ConvexHttpClient } from "convex/browser";
 import { api } from "@/convex/_generated/api";
 import { uploadImageToDrive, isDriveConfigured } from "@/lib/googleDrive";
 import type { ImageCategory } from "@/lib/googleDrive";
+import { refuseIfOverused } from "@/lib/readerLimits";
 
 // Initialize Convex HTTP client
 const convex = new ConvexHttpClient(process.env.NEXT_PUBLIC_CONVEX_URL!);
@@ -17,6 +18,8 @@ const convex = new ConvexHttpClient(process.env.NEXT_PUBLIC_CONVEX_URL!);
 const IS_DEV = process.env.NODE_ENV === "development";
 
 export async function POST(req: NextRequest) {
+  const refusal = await refuseIfOverused(req, "training");
+  if (refusal) return refusal;
   if (IS_DEV) console.log("[record-scan API] Received POST request");
   
   try {

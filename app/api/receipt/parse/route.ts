@@ -4,6 +4,7 @@
 // Single model, strict JSON schema, chain-agnostic.
 
 import { NextRequest, NextResponse } from "next/server";
+import { refuseIfOverused } from "@/lib/readerLimits";
 
 const LLM_MODEL = "llama-3.3-70b-versatile";
 const GROQ_API_URL = "https://api.groq.com/openai/v1/chat/completions";
@@ -52,6 +53,8 @@ Rules:
 Return ONLY the JSON object. No wrapping, no markdown fences.`;
 
 export async function POST(request: NextRequest) {
+  const refusal = await refuseIfOverused(request, "receipt");
+  if (refusal) return refusal;
   try {
     if (!process.env.GROQ_API_KEY) {
       return NextResponse.json(

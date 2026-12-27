@@ -1,6 +1,7 @@
-import { mutation, query } from "./_generated/server";
+import { internalMutation, internalQuery, mutation, query } from "./_generated/server";
 import { v } from "convex/values";
-import { requireAdmin } from "./lib/auth";
+import { requireAdmin, resolveOwnerForWrite } from "./lib/auth";
+import { toChainKey } from "../lib/receipt/shorthandNormalizer";
 
 // ============ OVERPASS IMPORT TYPES ============
 
@@ -89,14 +90,14 @@ export const listStores = query({
   },
 });
 
-export const getUserStoreState = query({
+export const getUserStoreState = internalQuery({
   args: { ownerKey: v.string() },
   handler: async (ctx, { ownerKey }) => {
     return await ctx.db.query("userStoreState").withIndex("by_owner", (q) => q.eq("ownerKey", ownerKey)).unique();
   },
 });
 
-export const setUserStoreState = mutation({
+export const setUserStoreState = internalMutation({
   args: {
     ownerKey: v.string(),
     currentStoreId: v.optional(v.id("stores")),
@@ -447,5 +448,85 @@ export const deleteAllStoreLocations = mutation({
     }
     
     return { deleted: stores.length };
+  },
+});
+
+const MAX_STORES_A_DAY = 5;
+
+/**
+ * A store we don't have yet, from the receipt it printed. Without this, prices
+ * from there had nowhere to go but the wrong store.
+ */
+export const addFromReceipt = mutation({
+  args: {
+    ownerKey: v.optional(v.string()),
+    name: v.string(),
+    storeNumber: v.optional(v.string()),
+    address: v.optional(v.string()),
+    city: v.optional(v.string()),
+    state: v.optional(v.string()),
+    zipCode: v.optional(v.string()),
+    phone: v.optional(v.string()),
+  },
+  handler: async (ctx, args) => {
+    const owner = await resolveOwnerForWrite(ctx, args.ownerKey);
+    const now = Date.now();
+    const tidy = (text?: string, max = 80) => text?.replace(/\s+/g, " ").trim().slice(0, max) || undefined;
+    const name = tidy(args.name, 60);
+    if (!name || !/\p{L}/u.test(name)) throw new Error("The store needs a name");
+    const chainKey = toChainKey(name);
+
+    const chains = await ctx.db.query("storeChains").collect();
+    let chain = chains.find((c) => toChainKey(c.name) === chainKey);
+    const locations = await ctx.db.query("stores").withIndex("by_kind", (q) => q.eq("kind", "location")).collect();
+    const address = tidy(args.address, 120);
+    const streetNumber = address?.match(/^\d+/)?.[0];
+    const same = locations.find(
+      (s) =>
+        s.chainId === chain?._id &&
+        !s.hidden &&
+        ((!!args.storeNumber && s.storeNumber === args.storeNumber) ||
+          (streetNumber ? s.address?.match(/^\d+/)?.[0] === streetNumber && (!args.zipCode || !s.zipCode || s.zipCode === args.zipCode) : !s.address)),
+    );
+    if (same) return { storeId: same._id, name: same.name, added: false };
+
+    const today = locations.filter((s) => s.addedBy && s.createdAt > now - 86_400_000);
+    if (today.filter((s) => s.addedBy === owner.ownerKey).length >= MAX_STORES_A_DAY || today.length >= 50) {
+      throw new Error("That's enough new stores for one day. Try again tomorrow.");
+    }
+    if (!chain) {
+      const chainId = await ctx.db.insert("storeChains", { name, slug: chainKey, createdAt: now });
+      chain = (await ctx.db.get(chainId))!;
+    }
+    const city = tidy(args.city);
+    const storeId = await ctx.db.insert("stores", {
+      chainId: chain._id,
+      name: city ? `${chain.name} ${city}` : chain.name,
+      kind: "location",
+      address: [address, city, [tidy(args.state, 2)?.toUpperCase(), tidy(args.zipCode, 10)].filter(Boolean).join(" ")].filter(Boolean).join(", ") || undefined,
+      city,
+      state: tidy(args.state, 2)?.toUpperCase(),
+      zipCode: tidy(args.zipCode, 10),
+      phone: tidy(args.phone, 20),
+      storeNumber: tidy(args.storeNumber, 20),
+      addedBy: owner.ownerKey,
+      createdAt: now,
+    });
+    return { storeId, name: city ? `${chain.name} ${city}` : chain.name, added: true };
+  },
+});
+
+/**
+ * Hides the made-up stores from testing, and keeps everything saved under them.
+ * Run by scripts/after-deploy.sh. Pass `show: true` to bring them back.
+ */
+export const hideTestStores = internalMutation({
+  args: { show: v.optional(v.boolean()) },
+  handler: async (ctx, { show }) => {
+    const chains = new Map((await ctx.db.query("storeChains").collect()).map((c) => [c._id, c.name]));
+    const isTest = (name?: string) => /^test\s*(chain|store)?\s*\d*$/i.test(name?.trim() ?? "");
+    const stores = (await ctx.db.query("stores").collect()).filter((s) => isTest(s.name) || isTest(chains.get(s.chainId)));
+    for (const store of stores) await ctx.db.patch(store._id, { hidden: !show });
+    return stores.map((s) => s.name);
   },
 });

@@ -1,6 +1,7 @@
 "use client";
 
 import * as React from "react";
+import { flushSync } from "react-dom";
 import { cn } from "@/lib/utils";
 import { AddablePhoto } from "@/components/ui/product-image";
 import { PriceModule } from "@/components/ui/price-module";
@@ -166,18 +167,24 @@ function WeightPicker({ value, onChange, unit, className }: WeightPickerProps) {
 
 interface PriceEditProps {
   value: number;
+  onType: (cents: number) => void;
   onSave: (newValue: number) => void;
-  onCancel: () => void;
+  /** Left out when there's no price to go back to. */
+  onCancel?: () => void;
 }
 
-function PriceEdit({ value, onSave, onCancel }: PriceEditProps) {
-  const [input, setInput] = React.useState((value / 100).toFixed(2));
-  
+/** What was typed, in cents. 0 when it isn't a price. */
+function typedCents(text: string): number {
+  const amount = Number(text.replace("$", "").replace(",", ".").trim());
+  return amount > 0 ? Math.round(amount * 100) : 0;
+}
+
+function PriceEdit({ value, onType, onSave, onCancel }: PriceEditProps) {
+  const [input, setInput] = React.useState(value ? (value / 100).toFixed(2) : "");
+
   const handleSave = () => {
-    const parsed = parseFloat(input);
-    if (!isNaN(parsed) && parsed > 0) {
-      onSave(Math.round(parsed * 100));
-    }
+    const cents = typedCents(input);
+    if (cents > 0) onSave(cents);
   };
   
   return (
@@ -186,13 +193,18 @@ function PriceEdit({ value, onSave, onCancel }: PriceEditProps) {
       <input
         type="text"
         inputMode="decimal"
+        aria-label="Price"
+        placeholder="0.00"
         value={input}
-        onChange={(e) => setInput(e.target.value)}
+        onChange={(e) => {
+          setInput(e.target.value);
+          onType(typedCents(e.target.value));
+        }}
         className="text-2xl font-bold w-24 bg-transparent border-b-2 border-[#6c47ff] outline-none text-black"
         autoFocus
       />
       <Button size="sm" onClick={handleSave}>Save</Button>
-      <Button size="sm" variant="outline" onClick={onCancel}>Cancel</Button>
+      {onCancel && <Button size="sm" variant="outline" className="bg-white text-black" onClick={onCancel}>Cancel</Button>}
     </div>
   );
 }
@@ -290,10 +302,18 @@ export function UpdatePriceSheet({
   const [isStoreBrand, setIsStoreBrand] = React.useState(product?.isStoreBrand ?? false);
   const [observedAt, setObservedAt] = React.useState<number>(0);
   const photoInputRef = React.useRef<HTMLInputElement>(null);
+  const [notAPrice, setNotAPrice] = React.useState(false);
+  const typedPrice = React.useRef<number | null>(null);
+  const saves = React.useRef({ price: onSavePrice, basket: onSaveAndAddToBasket });
+  React.useLayoutEffect(() => {
+    saves.current = { price: onSavePrice, basket: onSaveAndAddToBasket };
+  });
 
   // Reset state when sheet opens
   React.useEffect(() => {
     if (isOpen) {
+      typedPrice.current = null;
+      setNotAPrice(false);
       setShowAddToBasket(false);
       setQuantity(1);
       setEstimatedWeight(1);
@@ -314,9 +334,36 @@ export function UpdatePriceSheet({
   const isVariableWeight = priceData.priceBasis === "lb" || priceData.priceBasis === "kg";
   const needsBasisConfirmation = !basisInferred || matchConfidence === "low";
 
+  const closePriceEdit = () => {
+    typedPrice.current = null;
+    setNotAPrice(false);
+    setIsEditingPrice(false);
+  };
+
+  /** Uses a price that was typed but not saved in its box yet. False when it isn't a price. */
+  const takeTypedPrice = () => {
+    const cents = typedPrice.current;
+    if (!isEditingPrice || cents === null) return true;
+    if (cents === 0) {
+      setNotAPrice(true);
+      return false;
+    }
+    // Finish this now, so the save below sees the new price.
+    flushSync(() => {
+      onEditPrice(cents);
+      closePriceEdit();
+    });
+    return true;
+  };
+
+  const handleSavePrice = () => {
+    if (takeTypedPrice()) saves.current.price();
+  };
+
   const handleAddToBasket = () => {
+    if (!takeTypedPrice()) return;
     if (showAddToBasket) {
-      onSaveAndAddToBasket(quantity, isVariableWeight ? estimatedWeight : undefined);
+      saves.current.basket(quantity, isVariableWeight ? estimatedWeight : undefined);
     } else {
       setShowAddToBasket(true);
     }
@@ -462,21 +509,26 @@ export function UpdatePriceSheet({
               <div className="flex items-start gap-2">
                 <AlertCircle className="size-4 text-amber-600 shrink-0 mt-0.5" />
                 <div className="text-sm text-amber-800">
-                  <p className="font-medium">Price not detected</p>
-                  <p className="text-amber-700 mt-0.5">Please enter the price from the shelf tag manually.</p>
+                  <p className="font-medium">What does the tag say?</p>
+                  <p className="text-amber-700 mt-0.5">Type the regular price for one.</p>
                 </div>
               </div>
             </div>
           )}
           
+          {notAPrice && <p role="alert" className="mb-2 text-sm text-red-700">Type a price, like 3.79.</p>}
           {isEditingPrice ? (
             <PriceEdit
               value={priceData.priceCents}
+              onType={(cents) => {
+                typedPrice.current = cents;
+                setNotAPrice(false);
+              }}
               onSave={(v) => {
                 onEditPrice(v);
-                setIsEditingPrice(false);
+                closePriceEdit();
               }}
-              onCancel={() => priceData.priceCents > 0 ? setIsEditingPrice(false) : undefined}
+              onCancel={priceData.priceCents > 0 ? closePriceEdit : undefined}
             />
           ) : (
             <PriceModule
@@ -509,7 +561,7 @@ export function UpdatePriceSheet({
           )}
 
           {/* Show basis clarification only when needed */}
-          {needsBasisConfirmation && !showBasisSelector && (
+          {needsBasisConfirmation && !showBasisSelector && priceData.priceCents > 0 && (
             <div className="mt-3 p-2 bg-amber-50/80 rounded-xl flex items-start gap-2 border border-amber-200/50">
               <AlertCircle className="size-4 text-amber-600 shrink-0 mt-0.5" />
               <div className="text-xs text-amber-800">
@@ -566,7 +618,7 @@ export function UpdatePriceSheet({
         {/* ============================================ */}
         <section className="flex gap-2">
           <button
-            onClick={onSavePrice}
+            onClick={handleSavePrice}
             disabled={isSaving}
             className="flex-1 flex items-center justify-center gap-2 rounded-2xl bg-black px-4 py-3.5 text-sm font-semibold text-white disabled:opacity-50 active:scale-[0.98] transition-transform"
           >

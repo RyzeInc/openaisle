@@ -6,6 +6,8 @@
 import { NextRequest, NextResponse } from "next/server";
 import { readImageWithVision, activeVisionProvider } from "@/lib/ml/visionClient";
 import type { MatchCheckLine } from "@/lib/receipt/matchReview";
+import { readerFailed } from "@/lib/ml/readerFailed";
+import { refuseIfOverused } from "@/lib/readerLimits";
 
 export const maxDuration = 60;
 
@@ -37,6 +39,8 @@ Return only this JSON, with one entry for every number in the list:
 {"checks":[{"n":1,"bought":"<what the line is, in your own reading>","verdict":"right"|"unsure"|"wrong","reason":""}]}`;
 
 export async function POST(request: NextRequest) {
+  const refusal = await refuseIfOverused(request, "check");
+  if (refusal) return refusal;
   if (activeVisionProvider() === "none") {
     return NextResponse.json({ error: "No vision provider configured." }, { status: 503 });
   }
@@ -63,7 +67,7 @@ export async function POST(request: NextRequest) {
   });
   if (!result.ok) {
     console.error("[Match check] reader error:", result.provider, result.error);
-    return NextResponse.json({ error: "The reader didn't answer." }, { status: 502 });
+    return readerFailed("check", `${result.status ?? ""} ${result.error ?? ""}`);
   }
 
   try {
@@ -72,6 +76,6 @@ export async function POST(request: NextRequest) {
     return NextResponse.json({ checks, model: result.model, timeMs: result.latencyMs });
   } catch {
     console.error("[Match check] unreadable answer:", result.content.slice(0, 300));
-    return NextResponse.json({ error: "The reader's answer couldn't be read." }, { status: 502 });
+    return readerFailed("check", "answer wasn't usable");
   }
 }

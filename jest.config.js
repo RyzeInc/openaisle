@@ -31,6 +31,8 @@ const customJestConfig = {
       statements: 0,
     },
   },
+  // A build may be rewriting this folder while the tests run.
+  modulePathIgnorePatterns: ['<rootDir>/.next/'],
   testPathIgnorePatterns: ['/node_modules/', '/.next/'],
   transformIgnorePatterns: [
     '/node_modules/',

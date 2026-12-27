@@ -1,5 +1,5 @@
 import type { Metadata, Viewport } from "next";
-import { Bricolage_Grotesque, Geist, Geist_Mono, Caveat } from "next/font/google";
+import localFont from "next/font/local";
 import "./globals.css";
 import { ClerkProvider } from "@clerk/nextjs";
 import { globalClerkAppearance } from "@/lib/clerkAppearance";
@@ -8,28 +8,32 @@ import { PwaRegister } from "@/components/pwa-register";
 import UserBootstrap from "@/components/auth/UserBootstrap";
 import { ToastProvider } from "@/components/ui/toast";
 import { OfflineIndicator } from "@/components/ui/error";
+import { TestSiteBadge } from "@/components/TestSiteBadge";
 
-const geistSans = Geist({
+const geistSans = localFont({
   variable: "--font-geist-sans",
-  subsets: ["latin"],
+  src: "./fonts/geist.woff2",
+  weight: "100 900",
 });
 
-const geistMono = Geist_Mono({
+const geistMono = localFont({
   variable: "--font-geist-mono",
-  subsets: ["latin"],
+  src: "./fonts/geist-mono.woff2",
+  weight: "100 900",
 });
 
 // Headline voice for the public pages.
-const display = Bricolage_Grotesque({
+const display = localFont({
   variable: "--font-display",
-  subsets: ["latin"],
+  src: "./fonts/bricolage-grotesque.woff2",
+  weight: "200 800",
 });
 
 // Handwriting accent — used sparingly on the public pages for warmth.
-const caveat = Caveat({
+const caveat = localFont({
   variable: "--font-caveat",
-  subsets: ["latin"],
-  weight: ["600", "700"],
+  src: "./fonts/caveat.woff2",
+  weight: "600 700",
 });
 
 // Zoom stays on here so low-vision readers can enlarge the public pages. The
@@ -81,6 +85,7 @@ export default function RootLayout({
         </head>
         <body className={`${geistSans.variable} ${geistMono.variable} ${display.variable} ${caveat.variable} antialiased`}>
           <PwaRegister />
+          <TestSiteBadge />
           <ConvexClientProvider>
             <ToastProvider>
               <OfflineIndicator />

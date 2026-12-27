@@ -137,6 +137,10 @@ const schema = defineSchema({
     lat: v.optional(v.number()),
     lng: v.optional(v.number()),
     hidden: v.optional(v.boolean()), // Hidden stores don't show in the app
+    phone: v.optional(v.string()),
+    /** The shopper who added it from a receipt, and the chain's own number for it. */
+    addedBy: v.optional(v.string()),
+    storeNumber: v.optional(v.string()),
     createdAt: v.number(),
   })
     .index("by_chain", ["chainId"])
@@ -254,6 +258,15 @@ const schema = defineSchema({
     /** The shopper whose photo `imageUrl` is, when it came from one. */
     photoAddedBy: v.optional(v.string()),
     photoAddedAt: v.optional(v.number()),
+
+    // ── Kept as our own, so nobody else has to be asked again ──
+    /** A shopper chose the name, so a listing never replaces it. */
+    namedByShopper: v.optional(v.boolean()),
+    /** When the public databases answered about this one, listed or not. */
+    askedOutsideAt: v.optional(v.number()),
+    /** Our copy of a public photo. `imageUrlOriginal` says where it's from. */
+    photoCopyId: v.optional(v.id("_storage")),
+    photoCopyTries: v.optional(v.number()),
 
     // Search text for full-text search (name + brand combined)
     searchText: v.optional(v.string()),
@@ -397,7 +410,11 @@ const schema = defineSchema({
 
     // ── N7: Archival / data lifecycle ──
     archivedAt: v.optional(v.number()),                     // Epoch ms — set when observation is archived; queries filter on absence
+
+    /** The save it came from. Sent again, it replaces instead of adding. */
+    saveId: v.optional(v.string()),
   })
+    .index("by_saveId", ["saveId"])
     .index("by_store_product_time", ["storeId", "productId", "observedAt"])
     .index("by_store_catalog_time", ["storeId", "catalogItemId", "observedAt"])
     .index("by_owner", ["ownerKey"])
@@ -1355,8 +1372,36 @@ const schema = defineSchema({
     .index("by_store", ["storeId"])
     .index("by_batchId", ["batchId"])
     .index("by_scannedAt", ["scannedAt"])
+    .index("by_receiptDate", ["receiptDate"])
     .index("by_chain_state", ["chainKey", "state"])
     .index("by_state_city", ["state", "city"]),
+
+  /**
+   * What went wrong for a shopper, and what they had to correct, so it can be
+   * fixed without a screenshot. Nothing about who they are. See problems.ts.
+   */
+  problems: defineTable({
+    kind: v.string(),
+    where: v.string(),
+    detail: v.optional(v.string()),
+    /** How often the same thing happened that day. */
+    count: v.number(),
+    day: v.string(),
+    version: v.optional(v.string()),
+    firstAt: v.number(),
+    lastAt: v.number(),
+  })
+    .index("by_day_kind", ["day", "kind", "where"])
+    .index("by_lastAt", ["lastAt"]),
+
+  /** How much has been used in a stretch of time. See limits.ts. */
+  usage: defineTable({
+    key: v.string(),
+    count: v.number(),
+    resetsAt: v.number(),
+  })
+    .index("by_key", ["key"])
+    .index("by_resetsAt", ["resetsAt"]),
 
   // ════════════════════════════════════════════════════════════════════════
   // LEARNING LAYER — the system gets smarter with use, no model training
@@ -1377,8 +1422,8 @@ const schema = defineSchema({
    */
   shorthandMemory: defineTable({
     // Lookup key
-    chainKey: v.string(),        // storeChains id, or "__global__"
-    normalized: v.string(),      // output of normalizeShorthand() — the join key
+    chainKey: v.string(),        // toChainKey() of the store, or "__global__"
+    normalized: v.string(),      // `key` from normalizeShorthand() — the join key
 
     // What it resolves to
     upc: v.string(),             // normalized 13-digit UPC

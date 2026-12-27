@@ -68,7 +68,7 @@ const ABBREVIATIONS: Record<string, string> = {
   // ---- Produce ----
   BNNA: "banana", BNN: "banana", APL: "apple", APLS: "apples",
   TOM: "tomato", TMTO: "tomato", TOMS: "tomatoes",
-  PEPR: "pepper", PPR: "pepper", GRN: "green", RD: "red", YLW: "yellow", YEL: "yellow",
+  PEPR: "pepper", PPR: "pepper", GRN: "green", GREN: "green", RD: "red", YLW: "yellow", YEL: "yellow",
   ONN: "onion", ONIN: "onion", GRLC: "garlic",
   POT: "potato", POTS: "potatoes", PTO: "potato",
   LETT: "lettuce", LTTC: "lettuce", ROM: "romaine", SPNCH: "spinach",
@@ -95,7 +95,7 @@ const ABBREVIATIONS: Record<string, string> = {
   CKY: "cookie", CKYS: "cookies", CNDY: "candy", CHOC: "chocolate", CHCLT: "chocolate",
 
   // ---- Beverages ----
-  WTR: "water", SPRK: "sparkling", SODA: "soda", SD: "soda",
+  WTR: "water", SPRK: "sparkling", SODA: "soda",
   JC: "juice", JUC: "juice", ORNG: "orange", ORNJ: "orange",
   CFF: "coffee", COFF: "coffee", CFE: "coffee", ESPR: "espresso",
   TEA: "tea", GRNTEA: "green tea", LMND: "lemonade",
@@ -145,8 +145,8 @@ const NOISE_TOKENS = new Set([
  */
 const TRAILING_FLAG = /\s+(?:F|T|N|B|X|O|TF|FT|NF|NT|FN)$/;
 
-/** Money amounts anywhere in the line: $3.99, 3.99, -1.00 */
-const MONEY = /-?\$?\d+\.\d{2}\b/g;
+/** Money anywhere in the line, with any tax letters stuck to it: $3.99, -1.00, 11.00T */
+const MONEY = /-?\$?\d+\.\d{2}(?=(?:TF|FT|NF|NT|FN|[FTNBXO])?\b)(?:TF|FT|NF|NT|FN|[FTNBXO])?/g;
 
 /** Leading item/PLU/UPC codes: "007225003712 ", "0001234 " */
 const LEADING_CODE = /^\s*\d{4,14}\s+/;
@@ -160,7 +160,19 @@ const WEIGHT_CLAUSE = /\d+(?:\.\d+)?\s*(?:lb|lbs|oz|kg|g)\b\s*@?\s*/gi;
 /** Size suffixes we strip from the identity key: "8Z", "16OZ", "2L", "12PK" */
 const SIZE_TOKEN = /^\d+(?:\.\d+)?(?:z|oz|ozs|lb|lbs|g|kg|ml|l|ct|pk|pc)$/i;
 
+/** A size, but not a weight at the scale ("1.23 lb @ 2.99/lb"). */
+const PRINTED_SIZE = /(\d*\.?\d+)\s*(fl\s?oz|ozs?|z|lbs?|g|kg|ml|l|ct|pk|pc)\b(?!\s*@|\/)/gi;
+
+/** "7+", "2%", "93/7" and "7": the only thing telling some products apart. */
+const DETAIL = /^(?:\d{1,3}(?:\.\d+)?[%+]|\d{1,3}\/\d{1,2}|\d{1,3})$/;
+
 export interface NormalizedShorthand {
+  /**
+   * What a confirmed match is remembered under. Unlike `normalized` it keeps
+   * the size and the details, so a small bag isn't taken for the big one, nor
+   * 2% milk for 1%.
+   */
+  key: string;
   /** Canonical, expanded, order-preserving key. The primary join key. */
   normalized: string;
   /** Sorted unique tokens — order-insensitive key for fuzzy fallback. */
@@ -207,15 +219,39 @@ export function extractSize(raw: string): string | null {
   return `${value} ${unit}`;
 }
 
+/** Every size on the line, in one spelling: "2.1 OZ" and "2.10oz" are "2.1oz". */
+function sizesIn(raw: string): string[] {
+  return [...raw.matchAll(PRINTED_SIZE)].map(([, amount, unit]) => {
+    const name = unit.toLowerCase().replace(/\s/g, "").replace(/^(?:z|ozs|floz)$/, "oz").replace(/^lbs$/, "lb");
+    return `${Number(amount)}${name}`;
+  });
+}
+
+/** The line's words and details, spelled out, without prices, sizes and codes. */
+function memoryWords(raw: string): string {
+  const words = raw
+    .replace(PRINTED_SIZE, " ")
+    .replace(MONEY, " ")
+    .replace(WEIGHT_CLAUSE, " ")
+    .replace(QTY_PREFIX, " ")
+    // Counts and codes at the start: "1 ELF…", "007225003712 BANANAS".
+    .replace(/^\s*(?:\d{1,2}|\d{4,14})\s+(?=\S)/, " ")
+    .replace(TRAILING_FLAG, " ")
+    .split(/[^A-Za-z0-9%+/]+/)
+    .flatMap((token) => (DETAIL.test(token) ? [token] : token.split(/[%+/]+/)))
+    .filter((token) => token && (DETAIL.test(token) || !/^\d+$/.test(token)))
+    .flatMap((token) => (/\d/.test(token) ? [token.toLowerCase()] : expandToken(token).split(" ")))
+    .filter((word) => !NOISE_TOKENS.has(word));
+  return [...new Set(words)].join(" ");
+}
+
 /**
- * Normalize a raw receipt line into a canonical product key.
- *
- * This is the join key for the learning memory table. Two different receipts
- * printing the same product must produce the same `normalized` value.
+ * Normalize a raw receipt line. `normalized` is for reading and searching;
+ * confirmed matches are remembered under `key`.
  */
 export function normalizeShorthand(raw: string): NormalizedShorthand {
   if (!raw || typeof raw !== "string") {
-    return { normalized: "", tokenKey: "", tokens: [], sizeText: null, searchQuery: "", isEmpty: true };
+    return { key: "", normalized: "", tokenKey: "", tokens: [], sizeText: null, searchQuery: "", isEmpty: true };
   }
 
   const sizeText = extractSize(raw);
@@ -259,10 +295,12 @@ export function normalizeShorthand(raw: string): NormalizedShorthand {
   }
 
   const normalized = tokens.join(" ");
+  const key = tokens.length ? [memoryWords(raw), ...sizesIn(raw)].join(" ").trim() : "";
   const tokenKey = [...tokens].sort().join(" ");
   const searchQuery = sizeText ? `${normalized} ${sizeText}` : normalized;
 
   return {
+    key,
     normalized,
     tokenKey,
     tokens,
@@ -334,8 +372,10 @@ export function abbreviationCount(): number {
 
 /** Chains we recognize by name, longest-first so "sam's club" beats "sams". */
 const KNOWN_CHAINS = [
-  "walmart", "kroger", "publix", "target", "costco", "aldi", "safeway",
-  "heb", "meijer", "wegmans", "trader joe", "whole foods", "sam's club",
+  "cvs", "walgreens", "rite aid", "petsmart", "petco", "pet supplies plus", "chewy",
+  "fresh market", "food giant", "amazon", "best buy", "home depot", "lowe's", "ulta",
+  "sephora", "lidl", "whole foods", "walmart", "kroger", "publix", "target", "costco", "aldi", "safeway",
+  "heb", "meijer", "wegmans", "trader joe", "sam's club",
   "sams club", "food lion", "giant", "albertsons", "winn dixie", "sprouts",
   "harris teeter", "stop shop", "shoprite", "hy-vee", "piggly wiggly",
   "dollar general", "family dollar", "dollar tree", "bj's", "sav-a-lot",
@@ -351,9 +391,10 @@ const KNOWN_CHAINS = [
  */
 export function toChainKey(storeName?: string | null): string {
   if (!storeName) return "__global__";
-  const n = storeName.toLowerCase();
-  for (const k of KNOWN_CHAINS) {
-    if (n.includes(k)) return k.replace(/[^a-z]/g, "");
+  const n = storeName.toLowerCase().replace(/[’`]/g, "'");
+  for (const k of [...KNOWN_CHAINS].sort((a, b) => b.length - a.length)) {
+    // Whole words, so "Giantess" isn't Giant. "Sams" and "Lowes" lose the mark.
+    if (new RegExp(`\\b${k.replace("'", "'?")}`).test(n)) return k.replace(/[^a-z]/g, "");
   }
   return (
     n.replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "").slice(0, 40) ||

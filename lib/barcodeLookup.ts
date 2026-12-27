@@ -65,6 +65,8 @@ export interface BarcodeLookup {
   /** Set when a database didn't answer, which isn't the same as "not listed". */
   error?: string;
   product?: ListedProduct;
+  /** Its row in our own database, once it's kept. */
+  productId?: string;
 }
 
 function fromOpenFacts(p: Record<string, unknown>): ListedProduct {
@@ -182,7 +184,7 @@ export function cleanListing(item: { title?: string; brand?: string; category?: 
   return { name, brand, productType };
 }
 
-/** What `products.upsertFromOFF` keeps of a listing. */
+/** What our own database keeps of a listing. See convex/keepData.ts. */
 export function listingToSave(product: ListedProduct, source: string, upc: string) {
   const { upc: _upc, imageUrls, ...rest } = product;
   return {
@@ -216,6 +218,13 @@ async function getJson(url: string) {
   return response.json();
 }
 
+/** Open Food Facts and its sister sites. Null when they don't list it; throws when they don't answer. */
+export async function lookupOpenFacts(barcode: string): Promise<ListedProduct | null> {
+  const data = await getJson(`https://world.openfoodfacts.org/api/v2/product/${barcode}.json?product_type=all`);
+  const named = data.status === 1 && (data.product?.product_name || data.product?.product_name_en);
+  return named ? fromOpenFacts(data.product) : null;
+}
+
 export async function lookupBarcodeOnline(barcode: string): Promise<BarcodeLookup> {
   if (!/^\d{8,14}$/.test(barcode)) {
     return { found: false, source: "validation", error: "Invalid barcode format" };
@@ -223,10 +232,8 @@ export async function lookupBarcodeOnline(barcode: string): Promise<BarcodeLooku
   let error: string | undefined;
 
   try {
-    const data = await getJson(`https://world.openfoodfacts.org/api/v2/product/${barcode}.json?product_type=all`);
-    if (data.status === 1 && (data.product?.product_name || data.product?.product_name_en)) {
-      return { found: true, source: "openfoodfacts", product: fromOpenFacts(data.product) };
-    }
+    const product = await lookupOpenFacts(barcode);
+    if (product) return { found: true, source: "openfoodfacts", product };
   } catch (err) {
     error = String(err);
   }

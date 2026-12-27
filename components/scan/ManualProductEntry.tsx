@@ -1,6 +1,8 @@
 "use client";
 
 import * as React from "react";
+import { reportProblem } from "@/lib/reportProblem";
+import { TimeoutError, withTimeout } from "@/lib/withTimeout";
 import Image from "next/image";
 import { cn } from "@/lib/utils";
 import { useMutation } from "convex/react";
@@ -130,10 +132,17 @@ export function ManualProductEntry({
     try {
       let imageStorageId: string | undefined;
       
-      if (photo) imageStorageId = await storePhoto(photo, await generateUploadUrl());
-      
-      // Submit the product
-      const result = await submitManualProduct({
+      // The name matters more: without signal, go on without the photo.
+      if (photo) {
+        imageStorageId = await withTimeout(generateUploadUrl(), 10_000)
+          .then((url) => storePhoto(photo, url))
+          .catch((err) => {
+            reportProblem("upload-failed", "new product photo", err);
+            return undefined;
+          });
+      }
+
+      const result = await withTimeout(submitManualProduct({
         upc: barcode,
         name: name.trim(),
         brand: brand.trim() || undefined,
@@ -141,28 +150,26 @@ export function ManualProductEntry({
         // eslint-disable-next-line @typescript-eslint/no-explicit-any
         imageStorageId: imageStorageId as any,
         submittedBy: ownerKey,
-      });
-      
-      if (!result.success) {
-        throw new Error(result.error || "Failed to submit product");
-      }
+      }), 15_000);
       
       setSubmitted(true);
       
       // Call onSubmit with the product data
       onSubmit({
-        id: result.productId!,
+        id: result.productId,
         upc: barcode,
-        name: name.trim(),
-        brand: brand.trim() || undefined,
-        sizeText: sizeText.trim() || undefined,
+        // Someone may have added it in the meantime.
+        name: result.existing?.name ?? name.trim(),
+        brand: result.existing ? result.existing.brand : brand.trim() || undefined,
+        sizeText: result.existing ? result.existing.sizeText : sizeText.trim() || undefined,
         imageUrl: photo || undefined,
         source: "database",
       });
       
     } catch (err) {
       console.error("Manual product submission error:", err);
-      setError(err instanceof Error ? err.message : "Failed to submit product");
+      reportProblem("save-failed", "new product", err);
+      setError(err instanceof TimeoutError ? "No signal, so it isn't saved yet. What you typed is still here. Try again." : "Couldn't save it. Try again.");
     } finally {
       setIsSubmitting(false);
     }
@@ -180,13 +187,13 @@ export function ManualProductEntry({
             <Check className="size-8 text-green-600" />
           </div>
           <h2 className="text-xl font-semibold text-black mb-2">
-            Product Submitted!
+            Product added
           </h2>
           <p className="text-sm text-black/60 mb-6">
-            Thanks for helping grow the database! Your submission is pending review.
+            Thanks! The next scan will know it.
           </p>
           <p className="text-xs text-black/40">
-            Continuing to price scan...
+            On to the price…
           </p>
         </div>
       </div>
@@ -221,9 +228,9 @@ export function ManualProductEntry({
         <div className="flex gap-3">
           <AlertCircle className="size-5 text-blue-600 flex-shrink-0 mt-0.5" />
           <div className="text-sm text-blue-800">
-            <p className="font-medium mb-1">Product not found in database</p>
+            <p className="font-medium mb-1">New to OpenAisle</p>
             <p className="text-blue-600">
-              Help the community by adding this product. Your submission will be reviewed by a moderator.
+              Name it once and it&apos;s known from then on. A photo of the front fills in most of this.
             </p>
           </div>
         </div>

@@ -21,6 +21,17 @@ import type {
   ConfidenceLevel,
 } from "./types";
 
+/** The photo couldn't be read. The message is written for the shopper. */
+export class ReaderError extends Error {
+  /** Asking again soon won't help: a limit was reached, or the reader is off. */
+  constructor(message: string, readonly settled = false) {
+    super(message);
+  }
+}
+
+/** Reading a long receipt takes a while. More than this and it's stuck. */
+const READER_MS = 75_000;
+
 /**
  * Generate a unique ID
  */
@@ -35,24 +46,27 @@ async function callVisionLLMForParsing(
   imageBase64: string,
   storeContext?: LLMReceiptParseRequest["storeContext"]
 ): Promise<{ response: LLMReceiptParseResponse; tokens: { prompt: number; completion: number }; timeMs: number; model: string }> {
-  const res = await fetch("/api/receipt/parse-image", {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({
-      imageBase64,
-      storeContext,
-    }),
-  });
-
-  if (!res.ok) {
-    const error = await res.text();
-    throw new Error(`Receipt vision parse API error: ${res.status} - ${error}`);
+  let res: Response;
+  try {
+    res = await fetch("/api/receipt/parse-image", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        imageBase64,
+        storeContext,
+      }),
+      signal: AbortSignal.timeout(READER_MS),
+    });
+  } catch {
+    throw new ReaderError(
+      navigator.onLine ? "Reading it took too long. The signal may be weak here." : "There's no signal right now.",
+    );
   }
 
-  const data = await res.json();
-
-  if (!data.success) {
-    throw new Error(data.error || "Receipt vision parsing failed");
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok || !data.success) {
+    const known = res.status === 429 || res.status === 503;
+    throw new ReaderError((known && data.error) || "The photo reader didn't answer.", known);
   }
 
   return {

@@ -4,7 +4,7 @@
  * Queries and mutations for training data (separate from actions that use Node.js)
  */
 
-import { query, mutation } from "./_generated/server";
+import { internalMutation, internalQuery, mutation, query } from "./_generated/server";
 import { v } from "convex/values";
 import { requireAdmin } from "./lib/auth";
 
@@ -12,7 +12,7 @@ import { requireAdmin } from "./lib/auth";
  * Helper: Find scan by image hash (for deduplication)
  * Called by action to check if image already exists
  */
-export const findByImageHash = query({
+export const findByImageHash = internalQuery({
   args: {
     imageHash: v.string(),
   },
@@ -28,7 +28,7 @@ export const findByImageHash = query({
  * Helper: Insert training scan
  * Called by action after deduplication check passes
  */
-export const insertTrainingScan = mutation({
+export const insertTrainingScan = internalMutation({
   args: {
     imageBase64: v.string(),
     imageHash: v.string(),

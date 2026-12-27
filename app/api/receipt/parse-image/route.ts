@@ -5,7 +5,10 @@
 // This replaces the broken PaddleOCR → text → LLM pipeline.
 
 import { NextRequest, NextResponse } from "next/server";
+import { extractJson } from "@/lib/ml/modelJson";
+import { readerFailed } from "@/lib/ml/readerFailed";
 import { readImageWithVision, activeVisionProvider } from "@/lib/ml/visionClient";
+import { refuseIfOverused } from "@/lib/readerLimits";
 
 // Allow larger request bodies for base64 receipt images (App Router style)
 export const maxDuration = 60; // seconds — a long receipt takes a while to write out
@@ -83,6 +86,8 @@ Rules:
 Return ONLY the JSON object. No wrapping, no markdown fences.`;
 
 export async function POST(request: NextRequest) {
+  const refusal = await refuseIfOverused(request, "receipt");
+  if (refusal) return refusal;
   try {
     if (activeVisionProvider() === "none") {
       return NextResponse.json(
@@ -155,73 +160,14 @@ export async function POST(request: NextRequest) {
 
     if (!result.ok) {
       console.error("[Receipt Vision API] LLM error:", result.provider, result.error);
-      return NextResponse.json(
-        { error: "Vision LLM API error", details: result.error },
-        { status: result.status ?? 500 }
-      );
+      return readerFailed("receipt", `${result.status ?? ""} ${result.error ?? ""}`);
     }
 
     const timeMs = result.latencyMs;
-    const content = result.content;
-    if (!content) {
-      return NextResponse.json(
-        { error: "No content in vision LLM response" },
-        { status: 500 }
-      );
-    }
-
-    // Extract JSON from response — vision models sometimes wrap in markdown
-    let parsed;
-    try {
-      // Try direct parse first
-      parsed = JSON.parse(content);
-    } catch {
-      // Try extracting JSON from markdown code fences or other wrapper
-      const jsonMatch = content.match(/```(?:json)?\s*([\s\S]*?)```/);
-      if (jsonMatch) {
-        try {
-          parsed = JSON.parse(jsonMatch[1].trim());
-        } catch {
-          // Try finding a JSON object in the response
-          const objectMatch = content.match(/\{[\s\S]*\}/);
-          if (objectMatch) {
-            try {
-              parsed = JSON.parse(objectMatch[0]);
-            } catch {
-              console.error("[Receipt Vision API] Failed to parse LLM JSON:", content.substring(0, 500));
-              return NextResponse.json(
-                { error: "Invalid JSON from vision LLM", raw: content.substring(0, 1000) },
-                { status: 500 }
-              );
-            }
-          } else {
-            console.error("[Receipt Vision API] No JSON found in response:", content.substring(0, 500));
-            return NextResponse.json(
-              { error: "No JSON in vision LLM response", raw: content.substring(0, 1000) },
-              { status: 500 }
-            );
-          }
-        }
-      } else {
-        // Last resort: find the outermost { ... }
-        const objectMatch = content.match(/\{[\s\S]*\}/);
-        if (objectMatch) {
-          try {
-            parsed = JSON.parse(objectMatch[0]);
-          } catch {
-            console.error("[Receipt Vision API] Failed to extract JSON:", content.substring(0, 500));
-            return NextResponse.json(
-              { error: "Invalid JSON from vision LLM", raw: content.substring(0, 1000) },
-              { status: 500 }
-            );
-          }
-        } else {
-          return NextResponse.json(
-            { error: "No JSON in vision LLM response", raw: content.substring(0, 1000) },
-            { status: 500 }
-          );
-        }
-      }
+    const parsed = extractJson(result.content) as { items: Array<{ confidence?: number }>; warnings?: string[] } | null;
+    if (!parsed) {
+      console.error("[Receipt Vision API] unusable answer:", result.content.slice(0, 500));
+      return readerFailed("receipt", "answer wasn't usable");
     }
 
     // Basic structural validation
@@ -232,7 +178,7 @@ export async function POST(request: NextRequest) {
 
     // Calculate average confidence for logging
     const avgConfidence = parsed.items?.length > 0
-      ? parsed.items.reduce((sum: number, item: any) => sum + (item.confidence || 0), 0) / parsed.items.length
+      ? parsed.items.reduce((sum, item) => sum + (item.confidence || 0), 0) / parsed.items.length
       : 0;
 
     console.log(`[Receipt Vision API] Parsed ${parsed.items?.length || 0} items in ${timeMs}ms (avg confidence: ${avgConfidence.toFixed(2)})`);
@@ -250,9 +196,6 @@ export async function POST(request: NextRequest) {
     });
   } catch (err) {
     console.error("[Receipt Vision API] Error:", err);
-    return NextResponse.json(
-      { error: "Receipt vision parsing failed", details: String(err) },
-      { status: 500 }
-    );
+    return readerFailed("receipt", String(err));
   }
 }

@@ -1,11 +1,11 @@
-import { query } from "./_generated/server";
+import { internalQuery, query } from "./_generated/server";
 
 export const ping = query({
   args: {},
   handler: async () => "debug ok",
 });
 
-export const listProductCategories = query({
+export const listProductCategories = internalQuery({
   args: {},
   handler: async (ctx) => {
     const products = await ctx.db.query("products").collect();

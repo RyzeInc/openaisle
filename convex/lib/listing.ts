@@ -1,0 +1,56 @@
+import { v } from "convex/values";
+
+const amount = v.optional(v.number());
+
+/** What's kept of a public listing. See `listingToSave` in lib/barcodeLookup.ts. */
+export const listingFields = {
+  upc: v.string(),
+  name: v.string(),
+  brand: v.optional(v.string()),
+  sizeText: v.optional(v.string()),
+  servingSize: v.optional(v.string()),
+  productType: v.union(
+    v.literal("food"),
+    v.literal("beauty"),
+    v.literal("petfood"),
+    v.literal("products"),
+    v.literal("other"),
+  ),
+  categories: v.optional(v.array(v.string())),
+  imageUrl: v.optional(v.string()),
+  imageUrlSmall: v.optional(v.string()),
+  imageUrlOriginal: v.optional(v.string()),
+  imageIngredientsUrl: v.optional(v.string()),
+  imageNutritionUrl: v.optional(v.string()),
+  nutrition: v.optional(
+    v.object({
+      calories100g: amount,
+      caloriesServing: amount,
+      fat100g: amount,
+      fatServing: amount,
+      saturatedFat100g: amount,
+      saturatedFatServing: amount,
+      carbs100g: amount,
+      carbsServing: amount,
+      sugars100g: amount,
+      sugarsServing: amount,
+      fiber100g: amount,
+      fiberServing: amount,
+      protein100g: amount,
+      proteinServing: amount,
+      sodium100g: amount,
+      sodiumServing: amount,
+    }),
+  ),
+  nutriscoreGrade: v.optional(v.string()),
+  nutriscoreScore: v.optional(v.number()),
+  novaGroup: v.optional(v.number()),
+  ingredientsText: v.optional(v.string()),
+  allergens: v.optional(v.array(v.string())),
+  traces: v.optional(v.array(v.string())),
+  offLastModifiedT: v.number(),
+  offCreatedT: v.optional(v.number()),
+  offCompleteness: v.optional(v.number()),
+  isUSProduct: v.boolean(),
+  source: v.optional(v.union(v.literal("openfoodfacts"), v.literal("upcitemdb"))),
+};

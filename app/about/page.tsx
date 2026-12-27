@@ -1,7 +1,7 @@
 import type { Metadata } from "next";
 import Image from "next/image";
 import Link from "next/link";
-import { Homemade_Apple, Newsreader } from "next/font/google";
+import localFont from "next/font/local";
 import { Art, Grapes, Juice, Milk } from "@/components/site/art";
 import { RecordTotals } from "@/components/site/LiveRecord";
 import { NavLinks, SiteShell, Wordmark } from "@/components/site/SiteShell";
@@ -9,8 +9,13 @@ import { Scout, SearchBox } from "@/components/site/ui";
 
 import grapes from "@/public/photos/grapes-in-baskets.webp";
 
-const newsreader = Newsreader({ variable: "--font-newsreader", subsets: ["latin"] });
-const signature = Homemade_Apple({ subsets: ["latin"], weight: "400" });
+const newsreader = localFont({
+  variable: "--font-newsreader",
+  src: "../fonts/newsreader.woff2",
+  weight: "200 800",
+  adjustFontFallback: "Times New Roman",
+});
+const signature = localFont({ src: "../fonts/homemade-apple.woff2", weight: "400" });
 
 export const metadata: Metadata = {
   title: "Why it matters",

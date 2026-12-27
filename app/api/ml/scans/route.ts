@@ -8,6 +8,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { ConvexHttpClient } from "convex/browser";
 import { api } from "@/convex/_generated/api";
 import { parsePriceToCents } from "@/lib/priceBasisInference";
+import { refuseIfOverused } from "@/lib/readerLimits";
 
 interface ScanSubmission {
   id: string;
@@ -46,6 +47,8 @@ function priceToDollars(raw: string | undefined): number | undefined {
  * Collect scan data for training and persist it to Convex.
  */
 export async function POST(request: NextRequest) {
+  const refusal = await refuseIfOverused(request, "training");
+  if (refusal) return refusal;
   try {
     const body = await request.json();
     const { records } = body as { records: ScanSubmission[] };

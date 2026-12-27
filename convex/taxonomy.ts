@@ -1,4 +1,4 @@
-import { query, mutation } from "./_generated/server";
+import { internalMutation, query } from "./_generated/server";
 import { v } from "convex/values";
 import { Id } from "./_generated/dataModel";
 
@@ -137,7 +137,7 @@ export const getConceptPrices = query({
 });
 
 // Create or find a catalog item for a concept
-export const findOrCreateCatalogItem = mutation({
+export const findOrCreateCatalogItem = internalMutation({
   args: {
     name: v.string(),
     categoryId: v.optional(v.id("productCategories")),
@@ -169,7 +169,7 @@ export const findOrCreateCatalogItem = mutation({
 });
 
 // Link a product to a catalog item
-export const linkProductToCatalog = mutation({
+export const linkProductToCatalog = internalMutation({
   args: {
     productId: v.id("products"),
     catalogItemId: v.id("catalogItems"),
@@ -491,7 +491,7 @@ export const findMatchingCategory = query({
  * Link a product to its best matching productCategory based on OFF tags.
  * This is called after upserting a product from OFF.
  */
-export const linkProductToCategory = mutation({
+export const linkProductToCategory = internalMutation({
   args: {
     productId: v.id("products"),
   },

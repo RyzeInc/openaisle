@@ -14,10 +14,14 @@ import {
   activeVisionModel,
 } from "@/lib/ml/visionClient";
 import { extractJson, splitDataUrl } from "@/lib/ml/modelJson";
+import { readerFailed } from "@/lib/ml/readerFailed";
+import { refuseIfOverused } from "@/lib/readerLimits";
 
 export const maxDuration = 30; // seconds
 
 export async function POST(request: NextRequest) {
+  const refusal = await refuseIfOverused(request, "tag");
+  if (refusal) return refusal;
   try {
     if (activeVisionProvider() === "none") {
       return NextResponse.json(
@@ -59,10 +63,7 @@ export async function POST(request: NextRequest) {
 
     if (!result.ok) {
       console.error(`[Shelf OCR] ${result.provider} error:`, result.status, result.error?.slice(0, 300));
-      return NextResponse.json(
-        { error: "Vision LLM error", status: result.status, details: result.error?.slice(0, 500) },
-        { status: result.status ?? 500 },
-      );
+      return readerFailed("tag", `${result.status ?? ""} ${result.error ?? ""}`);
     }
 
     const content = result.content;
@@ -70,10 +71,7 @@ export async function POST(request: NextRequest) {
 
     if (!parsed) {
       console.error("[Shelf OCR] Could not parse JSON from:", content.slice(0, 300));
-      return NextResponse.json(
-        { error: "Could not parse label", raw: content.slice(0, 500) },
-        { status: 502 },
-      );
+      return readerFailed("tag", "answer wasn't usable");
     }
 
     const label = normalizeLabel(parsed);
@@ -100,7 +98,7 @@ export async function POST(request: NextRequest) {
     });
   } catch (err) {
     console.error("[Shelf OCR] Error:", err);
-    return NextResponse.json({ error: "OCR failed", details: String(err) }, { status: 500 });
+    return readerFailed("tag", String(err));
   }
 }
 

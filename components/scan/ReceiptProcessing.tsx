@@ -2,13 +2,17 @@
 
 import * as React from "react";
 import { cn } from "@/lib/utils";
-import { Camera, FileText, Search, Sparkles, CheckCircle } from "lucide-react";
+import { AlertCircle, Camera, FileText, Search, Sparkles, CheckCircle } from "lucide-react";
 import type { ProcessingStep } from "@/lib/receipt/types";
 
 interface ReceiptProcessingProps {
   step: ProcessingStep;
   progress: number;
   onCancel?: () => void;
+  /** Set when the photo couldn't be read. Says why. */
+  error?: string;
+  onRetry?: () => void;
+  onRetake?: () => void;
   className?: string;
 }
 
@@ -25,9 +29,24 @@ const STEP_ORDER: ProcessingStep[] = ["uploading", "ocr", "parsing", "matching",
 /**
  * ReceiptProcessing - Scanner-style loading UI
  */
-export function ReceiptProcessing({ step, progress, onCancel, className }: ReceiptProcessingProps) {
+export function ReceiptProcessing({ step, progress, onCancel, error, onRetry, onRetake, className }: ReceiptProcessingProps) {
   const currentStepIndex = STEP_ORDER.indexOf(step);
   const stepInfo = STEP_INFO[step];
+
+  if (error) {
+    return (
+      <div role="alert" className={cn("flex h-full w-full flex-col items-center justify-center bg-black px-6 text-center text-white", className)}>
+        <AlertCircle className="size-12 text-amber-400" />
+        <h2 className="mt-4 text-xl font-semibold">We couldn&apos;t read it</h2>
+        <p className="mt-2 max-w-xs text-white/70">{error} Your photo is kept on this phone.</p>
+        <div className="mt-8 w-full max-w-xs space-y-3">
+          <button type="button" onClick={onRetry} className="h-12 w-full rounded-full bg-white font-semibold text-black">Try again</button>
+          <button type="button" onClick={onRetake} className="h-12 w-full rounded-full bg-white/15 font-semibold">Take another photo</button>
+          <button type="button" onClick={onCancel} className="h-12 w-full rounded-full font-semibold text-white/70">Finish it later</button>
+        </div>
+      </div>
+    );
+  }
   
   return (
     <div className={cn("relative h-full w-full bg-black flex flex-col", className)}>

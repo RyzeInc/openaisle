@@ -9,6 +9,8 @@ const FIELDS =
   "code,product_name,product_name_en,brands,quantity,image_url,image_small_url,image_front_small_url,categories_tags,countries_tags";
 const TIMEOUT_MS = 8000;
 
+export const OTHER_LANGUAGES = "nl,fr,es,de";
+
 /** The product database couldn't be reached. Not the same as finding nothing. */
 export class ProductSearchError extends Error {}
 
@@ -35,9 +37,13 @@ async function getJson(url: string): Promise<{ hits?: PublicProduct[]; products?
  * The food section. Every word has to appear in the product's name, so wording
  * matters. It doesn't look at the brand field, so enough come back to find the
  * brand among them. The older food search now turns away anyone not signed in.
+ *
+ * A product is only listed under the languages someone added it in, so one sold
+ * here can be missing from English. Asking for every language at once lets the
+ * others crowd out common words.
  */
-export async function searchFood(query: string): Promise<PublicProduct[]> {
-  const url = `https://search.openfoodfacts.org/search?${new URLSearchParams({ q: query, page_size: "100", langs: "en", fields: FIELDS })}`;
+export async function searchFood(query: string, languages: "en" | typeof OTHER_LANGUAGES = "en"): Promise<PublicProduct[]> {
+  const url = `https://search.openfoodfacts.org/search?${new URLSearchParams({ q: query, page_size: "100", langs: languages, fields: FIELDS })}`;
   try {
     return (await getJson(url)).hits ?? [];
   } catch {

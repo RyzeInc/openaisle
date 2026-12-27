@@ -15,6 +15,8 @@ import {
   Navigation,
   ChevronDown,
   Loader2,
+  Receipt,
+  X,
 } from "lucide-react";
 
 // ============================================
@@ -34,7 +36,39 @@ interface StoreMapSelectProps {
   stores: StoreOption[];
   lastStoreId?: string | null;
   onSelectStore: (storeId: string) => void;
+  /** Receipts kept on this phone. */
+  unfinished?: UnfinishedReceipt[];
   className?: string;
+}
+
+export interface UnfinishedReceipt {
+  id: string;
+  title: string;
+  detail: string;
+  onOpen: () => void;
+  onDiscard: () => void;
+}
+
+function UnfinishedReceipts({ receipts, className }: { receipts?: UnfinishedReceipt[]; className?: string }) {
+  if (!receipts?.length) return null;
+  return (
+    <div className={cn("space-y-2", className)}>
+      {receipts.map(({ id, title, detail, onOpen, onDiscard }) => (
+        <div key={id} className="flex items-center rounded-xl border border-amber-300 bg-amber-50 text-amber-950">
+          <button type="button" onClick={onOpen} className="flex min-w-0 flex-1 items-center gap-3 p-3 text-left">
+            <Receipt className="size-5 shrink-0" />
+            <span className="min-w-0">
+              <span className="block truncate text-sm font-semibold">{title}</span>
+              <span className="block text-xs text-amber-900/70">{detail}</span>
+            </span>
+          </button>
+          <button type="button" onClick={onDiscard} aria-label={`Throw away: ${title}`} className="flex size-11 shrink-0 items-center justify-center text-amber-900/60">
+            <X className="size-4" />
+          </button>
+        </div>
+      ))}
+    </div>
+  );
 }
 
 interface UserLocation {
@@ -267,10 +301,16 @@ export function StoreMapSelect({
   stores,
   lastStoreId,
   onSelectStore,
+  unfinished,
   className,
 }: StoreMapSelectProps) {
   const [viewMode, setViewMode] = React.useState<ViewMode>("map");
   const [sheetState, setSheetState] = React.useState<SheetState>("collapsed");
+  // They'd never see it under a closed sheet.
+  const hasUnfinished = !!unfinished?.length;
+  React.useEffect(() => {
+    if (hasUnfinished) setSheetState((now) => (now === "collapsed" ? "partial" : now));
+  }, [hasUnfinished]);
   const [searchQuery, setSearchQuery] = React.useState("");
   const [selectedPinId, setSelectedPinId] = React.useState<string | null>(null);
 
@@ -440,6 +480,7 @@ export function StoreMapSelect({
           </div>
         </div>
 
+        <UnfinishedReceipts receipts={unfinished} className="px-6 mb-4" />
         {lastStore && !searchQuery && (
           <div className="px-6 mb-4">
             <button
@@ -602,6 +643,7 @@ export function StoreMapSelect({
           </div>
         </div>
 
+        <UnfinishedReceipts receipts={unfinished} className="px-4 pt-3" />
         {lastStore && !searchQuery && (
           <div className="px-4 pt-3">
             <button

@@ -13,7 +13,7 @@
  * model later. A row here is never overwritten.
  */
 
-import { mutation, query } from "./_generated/server";
+import { internalMutation, internalQuery, mutation, query } from "./_generated/server";
 import { v } from "convex/values";
 
 /**
@@ -33,6 +33,10 @@ export const recordLines = mutation({
         predictedUpc: v.optional(v.string()),
         predictedConfidence: v.optional(v.number()),
         matchMethod: v.optional(v.string()),
+        // What the shopper settled on.
+        confirmedUpc: v.optional(v.string()),
+        confirmedName: v.optional(v.string()),
+        userCorrected: v.optional(v.boolean()),
         quantity: v.optional(v.number()),
         unitPrice: v.optional(v.number()),
         totalPrice: v.optional(v.number()),
@@ -54,9 +58,9 @@ export const recordLines = mutation({
         predictedUpc: line.predictedUpc,
         predictedConfidence: line.predictedConfidence,
         matchMethod: line.matchMethod,
-        confirmedUpc: undefined,
-        confirmedName: undefined,
-        userCorrected: false,
+        confirmedUpc: line.confirmedUpc,
+        confirmedName: line.confirmedName,
+        userCorrected: line.userCorrected ?? false,
         quantity: line.quantity,
         unitPrice: line.unitPrice,
         totalPrice: line.totalPrice,
@@ -74,7 +78,7 @@ export const recordLines = mutation({
  * Attach ground truth to a line after the user confirms or corrects it.
  * Upgrades the row from "prediction" to "labeled training example".
  */
-export const confirmLine = mutation({
+export const confirmLine = internalMutation({
   args: {
     lineId: v.optional(v.id("receiptLineTraining")),
     // Fallback lookup when the client didn't retain the row id
@@ -117,7 +121,7 @@ export const confirmLine = mutation({
  * Export labeled examples for training our own matcher.
  * Only rows with ground truth are returned.
  */
-export const exportLabeled = query({
+export const exportLabeled = internalQuery({
   args: {
     limit: v.optional(v.number()),
     includeUsed: v.optional(v.boolean()),
@@ -195,7 +199,7 @@ export const stats = query({
 });
 
 /** Mark exported rows as consumed by a training run. */
-export const markUsed = mutation({
+export const markUsed = internalMutation({
   args: { ids: v.array(v.id("receiptLineTraining")) },
   handler: async (ctx, { ids }) => {
     for (const id of ids) {

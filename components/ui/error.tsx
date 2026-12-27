@@ -221,7 +221,7 @@ export function OfflineIndicator({ className }: { className?: string }) {
         className
       )}
     >
-      You&apos;re offline. Some features may be unavailable.
+      No signal. What you do is kept on this phone.
     </div>
   );
 }

@@ -13,7 +13,7 @@
 export * from "./types";
 export { checkMatches, matchKey, uncheckedMatches, type MatchCheck } from "./matchReview";
 export { performReceiptOCR, terminateReceiptOCR } from "./receiptOCR";
-export { parseReceiptWithLLM, parseReceiptWithVision, parseReceiptFallback, resizeImageForVision, countUnits } from "./receiptParser";
+export { ReaderError, parseReceiptWithLLM, parseReceiptWithVision, parseReceiptFallback, resizeImageForVision, countUnits } from "./receiptParser";
 export { postprocessReceiptOCR } from "./receiptPostprocess";
 export {
   searchProductsForItem,
@@ -41,25 +41,17 @@ export { createConvexMemoryProvider, createLocalMemoryProvider } from "./memoryP
 
 import type { ParsedReceipt, ProcessingStep, ReceiptItem } from "./types";
 import type { ShorthandMemoryProvider } from "./productMatcher";
-import { performReceiptOCR } from "./receiptOCR";
-import { postprocessReceiptOCR } from "./receiptPostprocess";
-import { parseReceiptWithLLM, parseReceiptWithVision, parseReceiptFallback } from "./receiptParser";
+import { parseReceiptWithVision, ReaderError } from "./receiptParser";
 import { matchAllReceiptItems } from "./productMatcher";
 
 /**
- * Full receipt processing pipeline
- * 
- * PRIMARY: Vision LLM approach — send image directly to Groq Vision.
- * FALLBACK: PaddleOCR → text → Groq LLM (only if vision fails).
- * 
- * The vision approach is far superior for receipts because:
- * - PaddleOCR was designed for short price tag text, not full receipts
- * - Vision models handle receipt layouts, columns, and faded text natively
- * - Single API call instead of OCR + LLM two-step
- * 
- * @param imageDataUrl - Base64 encoded image
- * @param storeContext - Optional store context for better matching
- * @param onProgress - Progress callback
+ * Reads a photo of a receipt, then finds the product for each line.
+ *
+ * Throws a `ReaderError` when the photo can't be read. Guessing at the lines
+ * some other way only gives the shopper a list of nonsense to clean up.
+ *
+ * @param storeContext - The store that was picked, as a hint for the reader
+ * @param memoryFor - Matches confirmed before, for the store named on the receipt
  */
 export async function processReceipt(
   imageDataUrl: string,
@@ -69,71 +61,18 @@ export async function processReceipt(
     knownProducts?: Array<{ name: string; upc: string; brand?: string }>;
   },
   onProgress?: (step: ProcessingStep, progress: number) => void,
-  /**
-   * Learned shorthand memory. When supplied, previously-confirmed lines
-   * resolve instantly from our own database instead of hitting OFF — the
-   * receipt gets faster and more accurate the more the user shops.
-   */
-  memory?: ShorthandMemoryProvider
+  memoryFor?: (storeName: string | null) => ShorthandMemoryProvider
 ): Promise<ParsedReceipt> {
-  let parsedReceipt: ParsedReceipt;
+  onProgress?.("parsing", 0);
+  const read = () => parseReceiptWithVision(imageDataUrl, storeContext);
+  const parsedReceipt = await read().catch(async (err: unknown) => {
+    if (err instanceof ReaderError && (err.settled || !navigator.onLine)) throw err;
+    console.warn("[Receipt] the reader failed, trying once more:", err);
+    await new Promise((resolve) => setTimeout(resolve, 1500));
+    return read();
+  });
+  onProgress?.("parsing", 100);
 
-  // Step 1+2 combined: Vision LLM reads image and extracts structured data
-  onProgress?.("ocr", 0);
-  onProgress?.("ocr", 20);
-  
-  try {
-    // PRIMARY: Send image directly to vision LLM
-    onProgress?.("parsing", 0);
-    parsedReceipt = await parseReceiptWithVision(imageDataUrl, storeContext);
-    console.log("[Receipt] Vision LLM extracted", parsedReceipt.items.length, "items");
-    onProgress?.("parsing", 100);
-  } catch (visionError) {
-    // FALLBACK: If vision fails, try the old OCR → text → LLM pipeline
-    console.warn("[Receipt] Vision LLM failed, falling back to OCR pipeline:", visionError);
-    
-    onProgress?.("ocr", 30);
-    const ocrResult = await performReceiptOCR(imageDataUrl);
-    onProgress?.("ocr", 100);
-    
-    const cleanedText = postprocessReceiptOCR(ocrResult.text);
-    console.log("[Receipt] Fallback OCR lines:", ocrResult.lines.length, "| cleaned length:", cleanedText.length);
-    
-    onProgress?.("parsing", 0);
-    
-    if (!cleanedText || cleanedText.trim().length === 0) {
-      console.warn("[Receipt] Fallback OCR returned empty text, using regex fallback");
-      parsedReceipt = parseReceiptFallback(
-        ocrResult.text,
-        ocrResult.lines,
-        imageDataUrl,
-        ocrResult.processingTimeMs
-      );
-      parsedReceipt.parseWarnings.push("Vision LLM failed, OCR returned no readable text");
-    } else {
-      try {
-        parsedReceipt = await parseReceiptWithLLM(
-          cleanedText,
-          ocrResult.lines,
-          imageDataUrl,
-          ocrResult.processingTimeMs,
-          storeContext
-        );
-        parsedReceipt.parseWarnings.push("Vision LLM failed, used OCR fallback");
-      } catch (llmError) {
-        console.error("[Receipt] Fallback LLM parsing also failed:", llmError);
-        parsedReceipt = parseReceiptFallback(
-          cleanedText,
-          ocrResult.lines,
-          imageDataUrl,
-          ocrResult.processingTimeMs
-        );
-        parsedReceipt.parseWarnings.push("Both vision and text LLM failed, used regex fallback");
-      }
-    }
-    onProgress?.("parsing", 100);
-  }
-  
   // Step 3: Match products
   onProgress?.("matching", 0);
   const matchedItems = await matchAllReceiptItems(
@@ -141,7 +80,7 @@ export async function processReceipt(
     (current, total) => {
       onProgress?.("matching", Math.round((current / total) * 100));
     },
-    memory,
+    memoryFor?.(parsedReceipt.metadata.storeName),
     parsedReceipt.metadata.storeName || storeContext?.chainName || storeContext?.storeName
   );
   onProgress?.("matching", 100);

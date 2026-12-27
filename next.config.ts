@@ -1,6 +1,8 @@
 import type { NextConfig } from "next";
 
 const nextConfig: NextConfig = {
+  // Says which version of the site a reported problem came from.
+  env: { NEXT_PUBLIC_VERSION: process.env.VERCEL_GIT_COMMIT_SHA?.slice(0, 7) ?? "local" },
   images: {
     remotePatterns: [
       { protocol: "https", hostname: "images.openfoodfacts.org" },

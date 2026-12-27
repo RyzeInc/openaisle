@@ -1,8 +1,10 @@
 "use client";
 
 import { useEffect } from "react";
+import { watchForProblems } from "@/lib/reportProblem";
 
 export function PwaRegister() {
+  useEffect(() => watchForProblems(), []);
   useEffect(() => {
     if (
       typeof window !== "undefined" &&

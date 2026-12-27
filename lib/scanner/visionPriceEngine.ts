@@ -152,7 +152,7 @@ export class VisionPriceEngine implements ScannerEngine {
           imageData,
           label: label ?? undefined,
           latencyMs,
-          error: "Couldn't read a price on that tag — reposition and try again.",
+          error: "Couldn't read a price on that tag. Move closer and try again, or type it.",
         });
         console.log(`[VisionPrice] no price read in ${latencyMs.toFixed(0)}ms`);
         return;

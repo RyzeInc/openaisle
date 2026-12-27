@@ -252,11 +252,17 @@ async function callGroq(req: VisionRequest): Promise<VisionResponse> {
 /**
  * Read an image with whichever vision provider is configured.
  * Callers stay provider-agnostic; swapping is an env-var change.
+ *
+ * With both keys set, the other one steps in when Claude can't answer: it's
+ * down, over its limit, or this month's spending is used up.
  */
 export async function readImageWithVision(req: VisionRequest): Promise<VisionResponse> {
   switch (activeVisionProvider()) {
-    case "anthropic":
-      return callAnthropic(req);
+    case "anthropic": {
+      const answer = await callAnthropic(req);
+      const canStepIn = !answer.ok && answer.status !== 502 && !!process.env.GROQ_API_KEY;
+      return canStepIn ? callGroq({ ...req, maxTokens: Math.min(req.maxTokens ?? 4096, 4096) }) : answer;
+    }
     case "groq":
       return callGroq(req);
     default:

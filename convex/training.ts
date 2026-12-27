@@ -11,10 +11,10 @@
 
 "use node";
 
-import { action } from "./_generated/server";
+import { action, internalAction } from "./_generated/server";
 import { v } from "convex/values";
 import crypto from "crypto";
-import { api } from "./_generated/api";
+import { internal } from "./_generated/api";
 
 /**
  * Record a scan result and user correction
@@ -58,7 +58,7 @@ export const recordScan = action({
 
     // Check if we already have this exact image (via query)
     const existing = await ctx.runQuery(
-      api.trainingQueries.findByImageHash,
+      internal.trainingQueries.findByImageHash,
       { imageHash: hash }
     );
 
@@ -68,7 +68,7 @@ export const recordScan = action({
 
     // Store new training data (via mutation)
     const id: string = await ctx.runMutation(
-      api.trainingQueries.insertTrainingScan,
+      internal.trainingQueries.insertTrainingScan,
       {
         imageBase64: args.imageBase64,
         imageHash: hash,
@@ -107,7 +107,7 @@ export const recordScan = action({
  * Called via HTTP from app/api/training/record-receipt
  * Stores receipt images and extracted data for receipt parsing ML improvement
  */
-export const recordReceipt = action({
+export const recordReceipt = internalAction({
   args: {
     imageBase64: v.string(),
     extractedData: v.any(), // Receipt extraction data (products, prices, etc.)
@@ -126,7 +126,7 @@ export const recordReceipt = action({
 
     // Check if we already have this exact receipt image
     const existing = await ctx.runQuery(
-      api.trainingQueries.findByImageHash,
+      internal.trainingQueries.findByImageHash,
       { imageHash: hash }
     );
 
@@ -136,7 +136,7 @@ export const recordReceipt = action({
 
     // Store new receipt training data
     const id: string = await ctx.runMutation(
-      api.trainingQueries.insertTrainingScan,
+      internal.trainingQueries.insertTrainingScan,
       {
         imageBase64: args.imageBase64,
         imageHash: hash,

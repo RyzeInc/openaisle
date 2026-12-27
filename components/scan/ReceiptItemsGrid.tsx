@@ -32,8 +32,15 @@ interface ReceiptItemsGridProps {
   /** The second look at every match, once they've all been reviewed. */
   check?: "checking" | "failed" | "done";
   onRetryCheck?: () => void;
-  /** Go back to scanning without saving. */
+  /** Leave without saving. */
   onLeave?: () => void;
+  /** Leave, but keep it on the phone. */
+  onFinishLater?: () => void;
+  /** Questions to settle first, such as which store it's from. */
+  notices?: React.ReactNode;
+  /** Why it can't be saved until they are. */
+  blocked?: string;
+  isSaving?: boolean;
   onAddPhoto?: (item: ReceiptItem, file: File) => void;
   className?: string;
 }
@@ -59,9 +66,14 @@ export function ReceiptItemsGrid({
   check,
   onRetryCheck,
   onLeave,
+  onFinishLater,
+  notices,
+  blocked,
+  isSaving,
   onAddPhoto,
   className,
 }: ReceiptItemsGridProps) {
+  const listRef = React.useRef<HTMLDivElement>(null);
   // The list is rebuilt after each item, so go back to where they were.
   const selectedRef = React.useRef<HTMLDivElement>(null);
   React.useEffect(() => {
@@ -85,7 +97,8 @@ export function ReceiptItemsGrid({
   const doubted = productItems.filter(i => i.checkNote && !reviewedItems.has(i.id)).length;
   const allReviewed = confirmedCount >= totalCount;
   const isAddingPhoto = productItems.some(i => i.photo && !i.photo.storageId && !i.skipped);
-  const canSave = allReviewed && savedCount > 0 && check !== "checking" && !isAddingPhoto;
+  const ready = allReviewed && savedCount > 0 && check !== "checking" && !isAddingPhoto && !isSaving;
+  const canSave = ready && !blocked;
   
   // Format price
   const formatPrice = (cents: number) => `$${(cents / 100).toFixed(2)}`;
@@ -104,7 +117,7 @@ export function ReceiptItemsGrid({
   return (
     <div className={cn("relative flex h-full flex-col bg-[#F4EFE6]", className)}>
       {/* Everything but the save button scrolls */}
-      <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain">
+      <div ref={listRef} className="min-h-0 flex-1 overflow-y-auto overscroll-contain">
       {/* Header with receipt info */}
       <div className="px-4 pt-6 pb-4 border-b border-black/10">
         <div className="flex items-start gap-3 mb-4">
@@ -143,8 +156,10 @@ export function ReceiptItemsGrid({
           )}
         </div>
         
+        {notices}
+
         {/* Progress bar */}
-        <div className="space-y-2">
+        <div className={cn("space-y-2", notices && "mt-4")}>
           <div className="flex justify-between text-sm">
             <span className="text-black/60">Progress</span>
             <span className="font-medium text-black">{confirmedCount} / {totalCount} items</span>
@@ -365,22 +380,28 @@ export function ReceiptItemsGrid({
           </p>
         )}
         <button
-          onClick={onConfirmAll}
-          disabled={!canSave}
+          onClick={() => (blocked ? listRef.current?.scrollTo({ top: 0, behavior: "smooth" }) : onConfirmAll())}
+          disabled={!ready}
           className={cn(
             "w-full flex items-center justify-center gap-2 rounded-2xl px-4 py-3.5",
             "text-sm font-semibold transition-all active:scale-[0.98]",
-            canSave
+            ready && blocked
+              ? "bg-amber-400 text-amber-950"
+              : canSave
               ? "bg-[#6c47ff] text-white"
               : "bg-black/10 text-black/40 cursor-not-allowed"
           )}
         >
-          {check === "checking" ? <Loader2 className="size-4 animate-spin" /> : <Check className="size-4" />}
-          {allReviewed
+          {check === "checking" || isSaving ? <Loader2 className="size-4 animate-spin" /> : <Check className="size-4" />}
+          {isSaving
+            ? "Saving…"
+            : allReviewed
             ? isAddingPhoto
               ? "Adding your photo…"
               : check === "checking"
               ? "Double-checking every match…"
+              : savedCount > 0 && blocked
+              ? blocked
               : savedCount > 0
               ? `Save ${savedCount} ${savedCount === 1 ? "price" : "prices"}`
               : "Nothing to save"
@@ -405,12 +426,17 @@ export function ReceiptItemsGrid({
             className="w-full rounded-3xl bg-white p-5 text-center"
           >
             <h3 className="text-lg font-semibold text-black">Leave this receipt?</h3>
-            <p className="mt-1 text-sm text-black/60">Nothing from it has been saved, and you&apos;ll have to scan it again.</p>
+            <p className="mt-1 text-sm text-black/60">None of its prices have been saved yet.</p>
             <button type="button" autoFocus onClick={() => setIsLeaving(false)} className="mt-4 h-12 w-full rounded-2xl bg-[#6c47ff] font-semibold text-white">
               Keep going
             </button>
+            {onFinishLater && (
+              <button type="button" onClick={onFinishLater} className="mt-2 h-12 w-full rounded-2xl bg-black/5 font-semibold text-black/70">
+                Finish it later
+              </button>
+            )}
             <button type="button" onClick={onLeave} className="mt-2 h-12 w-full rounded-2xl bg-black/5 font-semibold text-red-700">
-              Leave without saving
+              Throw it away
             </button>
           </div>
         </div>

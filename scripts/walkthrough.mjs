@@ -1,0 +1,291 @@
+/**
+ * Goes through scanning on a pretend iPhone and makes things go wrong: wrong
+ * store, the same receipt twice, no match, a limit, no signal, a closed app.
+ * Every one of them has to leave a way forward.
+ *
+ *   node scripts/walkthrough.mjs [address]      default http://localhost:3000
+ *
+ * The photo reader and the outside databases are played by this script, so it
+ * costs nothing. Saves are real, so it refuses to run against the live data.
+ * Pictures of every screen go to the folder in SHOTS, when that's set.
+ */
+import { chromium } from "playwright-core";
+import { mkdirSync } from "node:fs";
+import sharp from "sharp";
+
+const base = process.argv[2] ?? "http://localhost:3000";
+const only = process.env.ONLY?.split(",");
+const shots = process.env.SHOTS;
+if (shots) mkdirSync(shots, { recursive: true });
+const LIVE = "combative-coyote-767";
+
+const photo = { name: "receipt.jpg", mimeType: "image/jpeg", buffer: await sharp({ create: { width: 600, height: 900, channels: 3, background: "#eee" } }).jpeg().toBuffer() };
+const run = Math.floor(Math.random() * 90_000) + 10_000;
+const today = new Date().toLocaleDateString("en-CA");
+
+const line = (lineText, productName, totalPrice, over = {}) => ({
+  lineText, brand: null, productName, barcode: null, quantity: 1, unit: null, unitPrice: totalPrice, totalPrice, regularPrice: null,
+  discountLabel: null, sizeText: null, confidence: 0.9, isPromotion: false, searchQuery: productName, ...over,
+});
+const receipt = (over = {}) => ({
+  storeName: "Publix", receiptDate: today, receiptTime: "10:15", total: run / 100, transactionId: String(run), warnings: [],
+  items: [line("WALKTHRU OATS", "Walkthrough Oats", 3.5), line("WALKTHRU TEA", "Walkthrough Tea", 4.25)], ...over,
+});
+const listed = [
+  { code: "0099999000013", product_name: "Walkthrough Oats", brands: ["Test"], quantity: "18 oz" },
+  { code: "0099999000020", product_name: "Walkthrough Tea", brands: ["Test"], quantity: "20 ct" },
+];
+
+const flags = ["--use-fake-ui-for-media-stream", "--use-fake-device-for-media-stream"];
+const browser = await chromium
+  .launch({ args: flags })
+  .catch(() => chromium.launch({ args: flags, channel: "chrome" }))
+  .catch(() => {
+    console.error("There's no browser to use. Install one once with: npx playwright-core install chromium-headless-shell");
+    process.exit(2);
+  });
+
+/** A fresh phone. `say` changes what the outside world answers. */
+async function phone(say = {}) {
+  const context = await browser.newContext({ viewport: { width: 428, height: 926 }, isMobile: true, hasTouch: true, permissions: ["camera"], serviceWorkers: "block" });
+  const page = await context.newPage();
+  page.setDefaultTimeout(15_000);
+  const broken = [];
+  page.on("pageerror", (err) => broken.push(err.message));
+  let live = false;
+  await page.routeWebSocket(/convex/, (ws) => {
+    if (ws.url().includes(LIVE)) {
+      live = true;
+      return void ws.close();
+    }
+    const server = ws.connectToServer();
+    ws.onMessage((message) => {
+      if (!world.noSignal) server.send(message);
+    });
+    server.onMessage((message) => {
+      if (!world.noSignal) ws.send(message);
+    });
+  });
+  const world = { receipt: receipt(), listed, noSignal: false, reader: 200, search: 200, tag: 502, ...say };
+  const answer = (route, make) => (world.noSignal ? route.abort("internetdisconnected") : route.fulfill(make()));
+  const refusal = { status: 429, json: { error: "That's the limit for reading photos right now. Try again in 5 minutes, or type it in.", code: "limit", retryAfter: 300 } };
+  await page.route("**/api/receipt/parse-image", (r) =>
+    answer(r, () => (world.reader === 200 ? { json: { success: true, model: "test", timeMs: 1, tokens: { prompt: 1, completion: 1 }, parsed: world.receipt } } : world.reader === 429 ? refusal : { status: world.reader, json: { error: "busy", code: "busy" } })),
+  );
+  await page.route("**/api/receipt/check-matches", (r) => answer(r, () => ({ json: { checks: r.request().postDataJSON().lines.map(({ n }) => ({ n, verdict: "right", reason: "" })) } })));
+  await page.route("**/api/ml/ocr-image", (r) => (r.request().method() === "GET" ? answer(r, () => ({ json: { available: true } })) : answer(r, () => (world.tag === 429 ? refusal : { status: 502, json: { error: "The photo reader didn't answer.", code: "busy" } }))));
+  await page.route("**/api/training/**", (r) => answer(r, () => ({ json: { success: true } })));
+  await page.route("**/api/products/listings**", (r) => answer(r, () => ({ json: { products: [] } })));
+  await page.route(/open(food|beauty|petfood|products)facts\.org/, (r) => {
+    const words = (new URL(r.request().url()).searchParams.get("q") ?? "").toLowerCase();
+    const hits = world.listed.filter((p) => words && words.split(/\s+/).every((w) => p.product_name.toLowerCase().includes(w)));
+    return answer(r, () => (world.search === 200 ? { json: { hits, products: [] } } : { status: world.search, json: {} }));
+  });
+  await page.route("**/api/products?**", (r) => (world.noSignal ? r.abort() : world.ours === undefined ? r.continue() : r.fulfill(world.ours)));
+
+  const look = async (name) => shots && (await page.screenshot({ path: `${shots}/${name}.png` }));
+  return {
+    page, world, look, context, broken,
+    isLive: () => live,
+    async openStore(name) {
+      await page.goto(`${base}/scan`, { waitUntil: "domcontentloaded", timeout: 60_000 });
+      await page.getByLabel("Switch to list view").click();
+      await page.getByPlaceholder("Search stores...").fill(name);
+      await page.locator("button", { hasText: name }).last().click();
+    },
+    async scanReceipt() {
+      await page.getByRole("button", { name: "Scan a receipt" }).click();
+      await page.setInputFiles("#receipt-gallery-input", photo);
+      await page.getByText("Use Photo").click();
+    },
+    async confirmAll() {
+      await page.getByLabel(/^Confirm /).first().waitFor();
+      for (let n = await page.getByLabel(/^Confirm /).count(); n > 0; n--) await page.getByLabel(/^Confirm /).first().click();
+    },
+  };
+}
+
+const must = async (locator, what) => locator.waitFor({ timeout: 15_000 }).catch(() => { throw new Error(`expected ${what}`); });
+
+const walks = {
+  async "saves a receipt, then notices the same one again"(phone) {
+    const p = await phone();
+    await p.openStore("Publix");
+    await p.scanReceipt();
+    await must(p.page.getByText("0 / 2 items"), "the list of items");
+    await p.look("list");
+    await p.confirmAll();
+    await p.page.getByRole("button", { name: "Save 2 prices" }).click();
+    await must(p.page.getByText("Saved 2 items"), "a saved message");
+    await p.scanReceipt();
+    await must(p.page.getByText("You already saved this receipt"), "a note that it's saved already");
+    await p.look("same-receipt");
+    await p.page.getByRole("button", { name: "Go through it again" }).click();
+    await p.confirmAll();
+    await p.page.getByRole("button", { name: "Save 2 prices" }).click();
+    await must(p.page.getByText("Saved 2 items").last(), "the second save");
+  },
+  async "stops a CVS receipt from going to Publix"(phone) {
+    const p = await phone({ receipt: receipt({ storeName: "CVS Pharmacy", storeAddress: "9999 Walkthrough Rd", total: (run + 1) / 100, transactionId: String(run + 1) }) });
+    await p.openStore("Publix");
+    await p.scanReceipt();
+    await must(p.page.getByText("This receipt says CVS Pharmacy"), "a wrong store warning");
+    await p.look("wrong-store");
+    await p.confirmAll();
+    const save = p.page.getByRole("button", { name: "Choose the store first" });
+    await must(save, "saving to wait for the store");
+    await save.click();
+    await p.page.getByRole("button", { name: /^Keep Publix/ }).click();
+    await must(p.page.getByRole("button", { name: "Save 2 prices" }), "saving to work again");
+  },
+  async "keeps a half-finished receipt when the app closes"(phone) {
+    const p = await phone({ receipt: receipt({ total: (run + 2) / 100, transactionId: String(run + 2) }) });
+    await p.openStore("Publix");
+    await p.scanReceipt();
+    await p.page.getByLabel(/^Confirm /).first().click();
+    await must(p.page.getByText("1 / 2 items"), "one item checked");
+    await p.page.waitForTimeout(700);
+    await p.page.reload({ waitUntil: "domcontentloaded" });
+    const card = p.page.getByRole("button", { name: /^Finish your Publix receipt/ });
+    await must(card, "an offer to finish it");
+    await p.look("finish-later");
+    await p.page.waitForTimeout(1500); // Stores have to load before one can be picked.
+    await card.click();
+    await must(p.page.getByText("1 / 2 items"), "the same place in the list");
+  },
+  async "saves something no database has, by name"(phone) {
+    const p = await phone({ listed: [], receipt: receipt({ total: (run + 3) / 100, transactionId: String(run + 3), items: [line("ZQX WDGT", `Zqx Widget ${run}`, 2)] }) });
+    await p.openStore("Publix");
+    await p.scanReceipt();
+    await p.page.getByText("No barcode found").click();
+    await must(p.page.getByRole("button", { name: "Name is right" }), "a way to save it by name");
+    await p.look("no-match");
+    await p.page.getByRole("button", { name: "Name is right" }).click();
+    await must(p.page.getByRole("button", { name: "Save 1 price" }), "saving to be possible");
+  },
+  async "says so when the search is down, and can try again"(phone) {
+    const p = await phone({ search: 503, listed: [], ours: { status: 502, json: { products: [] } }, receipt: receipt({ total: (run + 4) / 100, transactionId: String(run + 4), items: [line("ZQX JAM", `Zqx Jam ${run}`, 3), line("ZQX RICE", `Zqx Rice ${run}`, 2)] }) });
+    await p.openStore("Publix");
+    await p.scanReceipt();
+    await p.page.getByText("Couldn't search. Tap to try again").first().click({ timeout: 40_000 });
+    await must(p.page.getByText("Not every product database answered"), "an honest message");
+    await p.look("search-down");
+    const jam = { code: "0099999000037", product_name: `Zqx Jam ${run}`, brands: ["Test"], quantity: "12 oz" };
+    Object.assign(p.world, { search: 200, listed: [jam], ours: undefined });
+    await p.page.getByLabel("Product name or barcode number").fill(jam.product_name);
+    await p.page.getByLabel("Product name or barcode number").press("Enter");
+    await p.page.locator("button", { hasText: "Test · 12 oz" }).first().click();
+    await must(p.page.getByText("1 / 2 items"), "the found product to be linked");
+  },
+  async "explains a reading limit, and keeps the photo"(phone) {
+    const p = await phone({ reader: 429 });
+    await p.openStore("Publix");
+    await p.scanReceipt();
+    await must(p.page.getByText("That's the limit for reading photos"), "the limit explained");
+    await p.look("limit");
+    p.world.reader = 200;
+    await p.page.getByRole("button", { name: "Try again" }).click();
+    await must(p.page.getByText("0 / 2 items"), "the receipt read after all");
+  },
+  async "keeps a receipt when the signal drops before saving"(phone) {
+    const p = await phone({ receipt: receipt({ total: (run + 5) / 100, transactionId: String(run + 5) }) });
+    await p.openStore("Publix");
+    await p.scanReceipt();
+    await p.confirmAll();
+    const save = p.page.getByRole("button", { name: "Save 2 prices" });
+    await must(save, "the save button");
+    p.world.noSignal = true;
+    await save.click();
+    await p.page.getByText("No signal to save it").waitFor({ timeout: 32_000 });
+    await must(save, "the save button still there");
+    await p.look("no-signal-save");
+  },
+  async "offers a way on when there's no signal to read a receipt"(phone) {
+    const p = await phone();
+    await p.openStore("Publix");
+    p.world.noSignal = true;
+    await p.scanReceipt();
+    await must(p.page.getByText("We couldn't read it"), "an explanation");
+    await p.look("no-signal-receipt");
+    await p.page.getByRole("button", { name: "Finish it later" }).click();
+    await must(p.page.getByRole("button", { name: /^Read your .* receipt/ }), "the photo kept for later");
+  },
+  async "lets a price be typed when the tag can't be read"(phone) {
+    const p = await phone({ tag: 429 });
+    await p.openStore("Publix");
+    await p.page.getByRole("button", { name: "Type barcode" }).click();
+    await p.page.getByPlaceholder("e.g., 012345678905").fill("0099999000013");
+    await p.page.getByRole("button", { name: "Look Up" }).click();
+    await p.page.getByRole("button", { name: "Read the price" }).click({ timeout: 30_000 });
+    await must(p.page.getByText("That's the limit for reading photos"), "the limit explained");
+    await p.look("tag-limit");
+    await p.page.getByRole("button", { name: "Type the price" }).click();
+    await p.page.getByLabel("Price", { exact: true }).fill("3.79");
+    await p.look("type-price");
+    await p.page.getByRole("button", { name: "Save price" }).click();
+    await must(p.page.getByText("Price saved!"), "the typed price to be saved");
+  },
+  async "sends a price later when it was saved without signal"(phone) {
+    const p = await phone();
+    await p.openStore("Publix");
+    await p.page.getByRole("button", { name: "Type barcode" }).click();
+    await p.page.getByPlaceholder("e.g., 012345678905").fill("0099999000020");
+    await p.page.getByRole("button", { name: "Look Up" }).click();
+    await p.page.getByRole("button", { name: "Type the price" }).click({ timeout: 30_000 });
+    await p.page.getByLabel("Price", { exact: true }).fill("4.29");
+    await p.page.getByRole("button", { name: "Save", exact: true }).click();
+    // Changed again, and saved with the big button only.
+    await p.page.getByRole("button", { name: "Edit details" }).click();
+    await p.page.getByRole("button", { name: "Edit price" }).last().click();
+    await p.page.getByLabel("Price", { exact: true }).fill("oops");
+    await p.page.getByRole("button", { name: "Save price" }).click();
+    await must(p.page.getByText("Type a price, like 3.79."), "a word about what's wrong");
+    await p.page.getByLabel("Price", { exact: true }).fill("4.39");
+    await p.look("edit-price");
+    p.world.noSignal = true;
+    await p.page.getByRole("button", { name: "Save price" }).click();
+    await must(p.page.getByText("No signal yet"), "a note that it's kept");
+    const kept = await p.page.evaluate(() => localStorage.getItem("oa_prices_waiting"));
+    if (!/"priceCents":439\b/.test(kept ?? "")) throw new Error("Saved a price other than the one typed");
+    p.world.noSignal = false;
+    await p.page.reload({ waitUntil: "domcontentloaded" });
+    await must(p.page.getByText("Your waiting price is saved"), "the price to arrive after all");
+  },
+  async "doesn't call a product new when the lookup failed"(phone) {
+    const p = await phone();
+    await p.openStore("Publix");
+    await must(p.page.getByRole("button", { name: "Type barcode" }), "the scanner");
+    p.world.noSignal = true;
+    await p.page.getByRole("button", { name: "Type barcode" }).click();
+    await p.page.getByPlaceholder("e.g., 012345678905").fill("0099999000099");
+    await p.page.getByRole("button", { name: "Look Up" }).click();
+    await must(p.page.getByText("We couldn't look it up"), "an honest message");
+    await must(p.page.getByRole("button", { name: "Name it myself" }), "a way to go on");
+    await p.look("lookup-failed");
+  },
+};
+
+const names = Object.keys(walks).filter((name) => !only || only.some((part) => name.includes(part)));
+let failed = 0;
+async function worker() {
+  for (let name = names.shift(); name; name = names.shift()) {
+    const from = Date.now();
+    let p;
+    try {
+      await walks[name](async (say) => (p = await phone(say)));
+      if (p.isLive()) throw new Error("this site uses the LIVE data");
+      if (p.broken.length) throw new Error(`the page broke: ${p.broken[0]}`);
+      console.log(`✓ ${name} (${Math.round((Date.now() - from) / 1000)} s)`);
+    } catch (err) {
+      failed++;
+      console.log(`✗ ${name}: ${err.message.split("\n").slice(0, 3).join(" ")}`);
+      if (shots) await p?.page.screenshot({ path: `${shots}/failed-${failed}.png` }).catch(() => {});
+    } finally {
+      await p?.context.close();
+    }
+  }
+}
+await Promise.all([worker(), worker(), worker()]);
+await browser.close();
+console.log(failed ? `${failed} went wrong` : "Every walkthrough found a way forward");
+process.exit(failed ? 1 : 0);

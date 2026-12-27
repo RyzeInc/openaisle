@@ -18,8 +18,9 @@
  *   3. (caller falls back to OFF search / LLM)
  */
 
-import { mutation, query } from "./_generated/server";
+import { internalMutation, mutation, query } from "./_generated/server";
 import { v } from "convex/values";
+import { normalizeShorthand, toChainKey } from "../lib/receipt/shorthandNormalizer";
 
 export const GLOBAL_CHAIN_KEY = "__global__";
 
@@ -270,9 +271,10 @@ export const recordConfirmation = mutation({
       }
 
       // Conflict: this shorthand previously mapped elsewhere.
-      // Penalize the old mapping; flip it once the new evidence wins.
+      // Someone who saw our match and changed it knows better than we do.
+      // Otherwise penalize the old mapping, and flip it once the new one wins.
       const newReject = existing.rejectCount + 1;
-      if (newReject >= existing.confirmCount) {
+      if (source === "user_corrected" || newReject >= existing.confirmCount) {
         await ctx.db.patch(existing._id, {
           upc: args.upc,
           productId: args.productId,
@@ -393,5 +395,40 @@ export const list = query({
       source: r.source,
       lastSeenAt: r.lastSeenAt,
     }));
+  },
+});
+
+/**
+ * Files every remembered line under the key it would get today: with its size
+ * and details, and the chain spelled one way. Safe to run again. Run by
+ * scripts/after-deploy.sh.
+ */
+export const refile = internalMutation({
+  args: {},
+  handler: async (ctx) => {
+    const rows = await ctx.db.query("shorthandMemory").collect();
+    let moved = 0;
+    for (const row of rows) {
+      const chainKey = row.chainKey === GLOBAL_CHAIN_KEY ? GLOBAL_CHAIN_KEY : toChainKey(row.chainKey);
+      const keys = [...new Set(row.rawExamples.map((raw) => normalizeShorthand(raw).key).filter(Boolean))];
+      if (!keys.length || (keys.length === 1 && keys[0] === row.normalized && chainKey === row.chainKey)) continue;
+      const { _id, _creationTime, ...rest } = row;
+      for (const normalized of keys) {
+        const there = await ctx.db
+          .query("shorthandMemory")
+          .withIndex("by_chain_normalized", (q) => q.eq("chainKey", chainKey).eq("normalized", normalized))
+          .first();
+        if (there && there._id !== _id) continue;
+        await ctx.db.insert("shorthandMemory", {
+          ...rest,
+          chainKey,
+          normalized,
+          rawExamples: row.rawExamples.filter((raw) => normalizeShorthand(raw).key === normalized),
+        });
+      }
+      await ctx.db.delete(_id);
+      moved++;
+    }
+    return { rows: rows.length, moved };
   },
 });

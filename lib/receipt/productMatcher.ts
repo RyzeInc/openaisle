@@ -8,15 +8,16 @@
  *   1. UPC printed on the receipt line          → exact, free. If no database
  *      lists it, the name is only a guess and the shopper is asked to check it
  *   2. Learned shorthand memory (our own DB)    → instant, free, improves with use
- *   3. Open Food Facts search, all sections     → network, generic. Then what
+ *   3. Products already in OpenAisle, by name   → our own DB, free
+ *   4. Open Food Facts search, all sections     → network, generic. Then what
  *      shops list, which is limited, so only when nothing there fits
- *   4. Unmatched → user picks or names it, and we LEARN it → feeds step 2 forever
+ *   5. Unmatched → user picks or names it, and we LEARN it → feeds step 2 forever
  *
  * How a search result is judged (brand, store, name) is in matchScore.ts.
  *
  * Step 2 is the difference between a system that stays the same forever and
  * one that gets better every time somebody scans a receipt. The memory is
- * keyed by `normalizeShorthand()` (see shorthandNormalizer.ts), so "GRN BELL
+ * keyed by `normalizeShorthand().key` (see shorthandNormalizer.ts), so "GRN BELL
  * PEPR" and "GREEN BELL PEPPER" collapse to the same key.
  */
 
@@ -29,7 +30,7 @@ import type {
   MatchMethod,
 } from "./types";
 import { joinInitials } from "@/lib/productNames";
-import { ProductSearchError, searchFood, searchOtherSections, searchShopListings, type PublicProduct } from "@/lib/publicSearch";
+import { OTHER_LANGUAGES, ProductSearchError, searchFood, searchOtherSections, searchShopListings, type PublicProduct } from "@/lib/publicSearch";
 import { normalizeShorthand } from "./shorthandNormalizer";
 import {
   brandAgrees,
@@ -71,13 +72,13 @@ export interface ShorthandMemoryProvider {
   recordRejection?(params: { normalized: string; rejectedUpc?: string }): Promise<void>;
 }
 
-/** Products already in OpenAisle, whoever named them. Empty if it can't be asked. */
-async function searchOurs(query: string): Promise<MatchedProduct[]> {
+/** Products already in OpenAisle, whoever named them. Null when it can't be asked. */
+async function searchOurs(...wordings: string[]): Promise<MatchedProduct[] | null> {
   try {
-    const response = await fetch(`/api/products?q=${encodeURIComponent(query)}`, { signal: AbortSignal.timeout(5000) });
-    return response.ok ? ((await response.json()).products ?? []) : [];
+    const response = await fetch(`/api/products?${new URLSearchParams(wordings.map((q) => ["q", q]))}`, { signal: AbortSignal.timeout(6000) });
+    return response.ok ? ((await response.json()).products ?? []) : null;
   } catch {
-    return [];
+    return null;
   }
 }
 
@@ -156,32 +157,47 @@ export interface ProductSearchContext {
   storeName?: string | null;
 }
 
+/** Ours, in the shape the public databases use, to be judged the same way. */
+const asPublic = (p: MatchedProduct): PublicProduct => ({
+  code: p.upc,
+  product_name: p.name,
+  brands: p.brand ? [p.brand] : undefined,
+  quantity: p.sizeText,
+  image_url: p.imageUrl,
+  categories_tags: p.categories,
+});
+
 function rank(
   products: PublicProduct[],
   line: { productName: string; brand?: string | null },
   storeName?: string | null,
   fromShops: ReadonlySet<PublicProduct> = new Set(),
+  ours: ReadonlyMap<PublicProduct, MatchedProduct> = new Map(),
 ): ProductSearchResult[] {
   const seen = new Set<string>();
   return products
-    .filter((p) => p.code && (p.product_name_en || p.product_name) && !seen.has(p.code) && seen.add(p.code))
+    .filter((p) => p.code && (p.product_name_en || p.product_name) && !seen.has(normalizeBarcode(p.code)) && seen.add(normalizeBarcode(p.code)))
     .map((p) => {
-      const product = toMatchedProduct(p);
+      const known = ours.get(p);
+      const product = known ?? toMatchedProduct(p);
       const countries = p.countries_tags ?? [];
       const abroad = countries.length > 0 && !countries.includes("en:united-states");
       let matchScore = Math.max(0, scoreProduct(line, product) - (abroad ? 0.25 : 0));
       // Fine to suggest, not to assume: the same code is another item elsewhere.
       // And shops list each size and shade apart, which a receipt can't settle.
-      if ((p.code.length > 8 && isStoreMadeCode(p.code)) || fromShops.has(p)) matchScore = Math.min(matchScore, 0.7 + matchScore / 20);
+      if ((!known && p.code.length > 8 && isStoreMadeCode(p.code)) || fromShops.has(p)) matchScore = Math.min(matchScore, 0.7 + matchScore / 20);
       return {
         ...product,
+        known: !!known,
         matchScore,
         matchReason: matchScore >= 0.8 ? "Strong match" : matchScore >= 0.65 ? "Partial match" : "Weak match",
       };
     })
     .filter((p) => !isOtherStoresBrand(p, storeName))
-    // Equal otherwise, one with a picture is easier to recognize.
-    .sort((a, b) => b.matchScore - a.matchScore || Number(!!b.imageUrl) - Number(!!a.imageUrl));
+    // Near enough equal, one we already have is likelier to be what people here
+    // buy. Then one with a picture is easier to recognize.
+    .sort((a, b) => b.matchScore + (b.known ? 0.03 : 0) - (a.matchScore + (a.known ? 0.03 : 0)) || Number(!!b.imageUrl) - Number(!!a.imageUrl))
+    .map(({ known: _known, ...p }) => p);
 }
 
 /** Wordings to try, most exact first. */
@@ -204,27 +220,45 @@ export function searchPhrases(line: { productName: string; brand?: string | null
   return [...new Set(phrases.map((p) => p.trim()).filter(Boolean))];
 }
 
-/** Try each wording until something fits well. Throws if nothing could be reached. */
+/**
+ * Our own products first. Only when none of them fits are the public databases
+ * asked, one wording after another until something does.
+ *
+ * Throws when nothing was found but not everyone could be asked, because that
+ * isn't the same as nobody having it.
+ */
 async function findProducts(
   line: { productName: string; brand?: string | null; searchQuery?: string },
   storeName?: string | null,
-  /** Someone typed it, so every section is worth asking. */
+  /** Someone typed it. They've been shown ours already, and want the rest. */
   typed = false,
 ): Promise<ProductSearchResult[]> {
   const found: PublicProduct[] = [];
   const fromShops = new Set<PublicProduct>();
-  const best = () => rank(found, line, storeName)[0]?.matchScore ?? 0;
+  const ours = new Map<PublicProduct, MatchedProduct>();
+  const ranked = () => rank(found, line, storeName, fromShops, ours);
+  const best = () => ranked()[0]?.matchScore ?? 0;
   // Without a brand nothing scores "high", so a decent fit is as good as it gets.
   const goodEnough = line.brand ? 0.9 : 0.7;
   const phrases = searchPhrases(line);
-  let answered = false;
+  if (!phrases.length) return [];
   let failure: unknown;
+
+  if (!typed) {
+    const known = await searchOurs(...phrases);
+    if (!known) failure = new ProductSearchError("Our own products couldn't be searched");
+    for (const product of known ?? []) {
+      const listed = asPublic(product);
+      ours.set(listed, product);
+      found.push(listed);
+    }
+    if (best() >= goodEnough) return ranked();
+  }
 
   const food = async () => {
     for (const phrase of phrases) {
       try {
         found.push(...(await searchFood(phrase)));
-        answered = true;
       } catch (err) {
         failure = err;
         return;
@@ -232,18 +266,27 @@ async function findProducts(
       if (best() >= goodEnough) return;
     }
   };
+  /** The same section in other languages, for what nobody added in English. */
+  const abroad = async () => {
+    const brand = brandKeywords(line.brand).join(" ");
+    const unbranded = phrases.find((p) => !brand || !p.includes(brand)) ?? phrases[0];
+    try {
+      found.push(...(await searchFood(unbranded, OTHER_LANGUAGES)));
+    } catch (err) {
+      failure = err;
+    }
+  };
   const others = async () => {
     const more = await searchOtherSections(phrases[0], !typed);
-    if (!more) return;
-    found.push(...more);
-    answered = true;
+    if (more) found.push(...more);
+    else failure ??= new ProductSearchError("Not every section could be searched");
   };
 
-  if (!phrases.length) return [];
-  if (typed) await Promise.all([food(), others()]);
+  if (typed) await Promise.all([food(), abroad(), others()]);
   else {
     await food();
-    if (best() < goodEnough) await others();
+    // Loose produce is listed in English, if at all.
+    if (best() < goodEnough) await Promise.all([others(), line.brand ? abroad() : undefined]);
   }
   // Nothing that could be linked. Loose produce has no barcode to find.
   if (scoreToLevel(best()) === "low" && (typed || line.brand)) {
@@ -254,10 +297,10 @@ async function findProducts(
       fromShops.add(product);
       found.push(product);
     }
-    if (listed) answered = true;
   }
-  if (!answered) throw failure ?? new ProductSearchError("No product database answered");
-  return rank(found, line, storeName, fromShops);
+  const results = ranked();
+  if (!results.length && failure) throw failure;
+  return results;
 }
 
 /**
@@ -276,11 +319,15 @@ export async function searchProductsForItem(
   }
   // What was typed counts for more than the brand on the receipt.
   const typedBrand = brand && brandAgrees(brand, { name: query }) ? brand : null;
-  const [ours, listed] = await Promise.all([
+  const [known, listed] = await Promise.all([
     searchOurs(query),
     findProducts({ productName: query, brand: typedBrand }, storeName, true).catch((err: unknown) => err as Error),
   ]);
+  const ours = known ?? [];
   if (listed instanceof Error && ours.length === 0) throw listed;
+  if (known === null && !(listed instanceof Error) && listed.length === 0) {
+    throw new ProductSearchError("Our own products couldn't be searched");
+  }
   // Ours come first: they're what people here actually buy.
   const seen = new Set(ours.map((p) => normalizeBarcode(p.upc)));
   return [
@@ -389,8 +436,8 @@ export async function matchReceiptItem(
     const normalized = normalizeShorthand(item.rawText || item.productName);
     if (!normalized.isEmpty) {
       try {
-        const hits = await memory.lookupBatch([normalized.normalized]);
-        const hit = hits[normalized.normalized];
+        const hits = await memory.lookupBatch([normalized.key]);
+        const hit = hits[normalized.key];
         if (hit && hit.confidenceLevel !== "low") {
           const remembered = await checkMemory(item, hit, storeName, ask);
           if (remembered) return { ...remembered, alternativeMatches: [] };
@@ -402,7 +449,7 @@ export async function matchReceiptItem(
     }
   }
 
-  // ---- 3. Open Food Facts search, every section ----
+  // ---- 3. Our own products by name, then the public databases ----
   const results = await findProducts(item, storeName);
   const confidence = scoreToLevel(results[0]?.matchScore ?? 0);
 
@@ -454,8 +501,8 @@ export async function matchAllReceiptItems(
       if (!isProductLine(item)) continue;
       const norm = normalizeShorthand(item.rawText || item.productName);
       if (norm.isEmpty) continue;
-      normalizedByItemId.set(item.id, norm.normalized);
-      keys.push(norm.normalized);
+      normalizedByItemId.set(item.id, norm.key);
+      keys.push(norm.key);
     }
     if (keys.length > 0) {
       try {
@@ -544,7 +591,7 @@ export async function learnFromConfirmation(
   if (params.replacedUpc && params.replacedUpc !== params.upc && memory.recordRejection) {
     try {
       await memory.recordRejection({
-        normalized: normalized.normalized,
+        normalized: normalized.key,
         rejectedUpc: params.replacedUpc,
       });
     } catch (err) {
@@ -554,7 +601,7 @@ export async function learnFromConfirmation(
 
   try {
     await memory.recordConfirmation({
-      normalized: normalized.normalized,
+      normalized: normalized.key,
       rawText: params.rawText,
       upc: params.upc,
       displayName: params.displayName,
@@ -585,9 +632,9 @@ export async function getHistoricalMatches(
   for (const raw of productNames) {
     const norm = normalizeShorthand(raw);
     if (norm.isEmpty) continue;
-    const list = rawByKey.get(norm.normalized) ?? [];
+    const list = rawByKey.get(norm.key) ?? [];
     list.push(raw);
-    rawByKey.set(norm.normalized, list);
+    rawByKey.set(norm.key, list);
   }
 
   if (rawByKey.size === 0) return out;

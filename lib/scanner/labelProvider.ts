@@ -212,17 +212,14 @@ export class VisionApiLabelProvider implements LabelProvider {
           imageBase64,
           productContext: { name: opts?.productName, upc: opts?.upc },
         }),
+        signal: AbortSignal.timeout(25_000),
       });
 
       const data = await res.json().catch(() => ({}));
 
       if (!res.ok) {
-        const message =
-          res.status === 429
-            ? "Too many scans too fast — wait a moment and tap again."
-            : res.status === 503
-              ? "Price reader isn't configured (missing API key)."
-              : `Price reader error (${res.status}). Try again.`;
+        // Limits and outages come with their own wording.
+        const message = data.code ? data.error : "The price reader didn't answer. Try again, or type the price.";
         return {
           label: null,
           provider: this.name,
@@ -245,7 +242,7 @@ export class VisionApiLabelProvider implements LabelProvider {
         provider: this.name,
         latencyMs: performance.now() - start,
         cached: false,
-        error: "Network problem reaching the price reader. Try again.",
+        error: "No signal to read the tag. Try again, or type the price.",
       };
     }
   }

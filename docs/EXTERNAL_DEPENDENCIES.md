@@ -44,6 +44,8 @@ metric quantifies it.
   file drop, not a code change (`lib/scanner/labelProvider.ts`).
 - **Remaining work:** the decoder for the trained model's output.
 - **Track:** `corpusStats.progressPct`.
+- **If Claude can't answer:** `lib/ml/visionClient.ts` tries Groq when
+  `GROQ_API_KEY` is set.
 
 ### 🟡 Receipt parsing — Anthropic Claude / Groq
 Same teacher/student path as shelf tags, plus `receiptLineTraining` as the
@@ -53,31 +55,27 @@ supervised corpus for our own matcher. Note that the *structured metadata*
 from model inference to regex decode as they are documented, which removes
 model dependency for those fields entirely.
 
-### 🔴 Barcode → product identity — Open Food Facts API
-**The most critical dependency, and the least obvious.** Called from ~13
-files. Every uncached barcode scan hits `world.openfoodfacts.org`.
+### 🟡 Barcode → product identity — Open Food Facts and its sister sites
+Asked only about a barcode or a name our own products don't have.
 
-- **Risk:** OFF is a volunteer nonprofit. No SLA, explicit rate-limit
-  guidance, and outages are not unheard of. Our core user action depends on it.
-- **Why distillation does not apply:** a product catalog is *data*, not a
-  learned skill. It cannot be inferred from usage — it must be obtained.
-- **Exit:** OFF publishes complete database dumps under ODbL (CSV / JSONL /
-  MongoDB). Ingest a US-filtered subset into our own `products` table and
-  serve lookups locally, refreshing the dump periodically. The repo previously
-  carried `filtered-en.openfoodfacts.org.products.csv` for exactly this.
-- **Interim mitigation already in place:** `useProductLookup` checks our DB
-  first and caches every OFF result, so the catalog self-populates from real
-  scans. `products.source` records provenance, which is what
-  `selfSufficiency.ts` measures.
-- **Attribution note:** ODbL requires attribution and share-alike on derived
-  databases. Keep OFF credited wherever product data is surfaced.
+- **Kept for good:** `convex/offApi.ts` saves what a barcode lookup finds, and
+  `convex/keep.ts` saves the listing chosen for a receipt line: name, brand,
+  size, category, photo and `products.source`. The next lookup is ours. A name
+  a shopper typed or corrected is never overwritten.
+- **Order:** our products, Open Food Facts in English, other languages, its
+  sister sites (beauty, pet food, other products), then UPCitemdb.
+- **When one is down:** the shopper is told the search failed, not that nothing
+  was found, and can always type the product in.
+- **Exit:** the full database is downloadable under ODbL, and could be loaded
+  into `products`. Not worth its size until there are many shoppers.
+- **Attribution:** ODbL requires credit and share-alike for what we keep from
+  it. Keep the credit wherever product data is shown.
 
-### 🔴 Product images — OFF CDN
-`images.openfoodfacts.org` is whitelisted in `next.config.ts` and product
-images are hotlinked. This is both a dependency and a latency cost, and it
-leaks user traffic to a third party.
-- **Exit:** copy images into our own storage on first fetch (the
-  `imageUrlOriginal` column already exists for exactly this re-fetch path).
+### 🟡 Product images — Open Food Facts
+`convex/keep.ts` copies the photo into our own storage when a product is kept,
+and `scripts/after-deploy.sh` does the same for older products. The photos are
+CC BY-SA, so the credit stays. UPCitemdb's photos belong to shops and are not
+used.
 
 ### 🔴 Geocoding — Nominatim / OpenStreetMap
 Used for store location lookup. Nominatim's usage policy forbids heavy
@@ -96,7 +94,7 @@ scope for this ledger, but worth noting they are not free of lock-in.
 
 1. **Local-first ordering is mandatory.** Any lookup checks our own data
    before any external call. Already the pattern in `useProductLookup`
-   (DB → OFF) and `productMatcher` (memory → OFF).
+   (DB → OFF) and `productMatcher` (memory → DB → OFF).
 2. **Every external call goes behind a provider interface** so a local
    implementation can replace it without touching callers. See
    `LabelProvider` and `ShorthandMemoryProvider` for the shape.

@@ -78,3 +78,9 @@ export async function attachPhoto(
   });
   return imageUrl;
 }
+
+/** Stores that don't show in the app. Their prices shouldn't either. */
+export async function hiddenStoreIds(ctx: QueryCtx | MutationCtx): Promise<Set<Id<"stores">>> {
+  const stores = await ctx.db.query("stores").collect();
+  return new Set(stores.filter((s) => s.hidden).map((s) => s._id));
+}

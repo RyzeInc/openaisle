@@ -1,6 +1,6 @@
 import Image from "next/image";
 import Link from "next/link";
-import { Gaegu } from "next/font/google";
+import localFont from "next/font/local";
 import { Art, Eggs, Grapes, type GRAPE_COLORS, type Mood } from "@/components/site/art";
 import { GrapeTags } from "@/components/site/GrapeTags";
 import { PriceCount } from "@/components/site/LiveRecord";
@@ -13,7 +13,7 @@ import { APP_URL } from "@/lib/site";
 import market from "@/public/photos/busy-market.webp";
 import basket from "@/public/photos/shopper-with-basket.webp";
 
-const gaegu = Gaegu({ subsets: ["latin"], weight: "700" });
+const gaegu = localFont({ src: "./fonts/gaegu-bold.woff2", weight: "700" });
 
 const EGGS: { store: string; miles: string; price: string; verdict: VerdictKey }[] = [
   { store: "Maple Market", miles: "0.8 mi", price: "$2.49", verdict: "good" },

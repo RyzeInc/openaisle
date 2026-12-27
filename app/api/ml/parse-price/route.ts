@@ -4,8 +4,11 @@
 
 import { NextRequest, NextResponse } from "next/server";
 import { parsePriceWithLLM, isGroqAvailable } from "@/lib/ml/llmPriceParser";
+import { refuseIfOverused } from "@/lib/readerLimits";
 
 export async function POST(request: NextRequest) {
+  const refusal = await refuseIfOverused(request, "tag");
+  if (refusal) return refusal;
   try {
     // Check if Groq is configured
     if (!isGroqAvailable()) {

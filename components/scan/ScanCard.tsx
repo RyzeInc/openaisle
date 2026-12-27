@@ -33,6 +33,8 @@ export interface ScanCardProps {
     onClick: () => void;
     busy?: boolean;
   };
+  /** Another way forward, for when the first one doesn't work. */
+  secondary?: { label: string; onClick: () => void };
   /** Tap the card or swipe it up. */
   onOpen?: () => void;
   /** Swipe down or the X. */
@@ -52,6 +54,7 @@ export function ScanCard({
   price,
   message,
   action,
+  secondary,
   onOpen,
   onDismiss,
 }: ScanCardProps) {
@@ -184,6 +187,11 @@ export function ScanCard({
             >
               {action.busy ? <Loader2 className="animate-spin" /> : action.icon}
               {action.label}
+            </button>
+          )}
+          {secondary && (
+            <button type="button" onClick={secondary.onClick} className="mt-1 h-11 w-full rounded-full text-[15px] font-semibold text-zinc-600">
+              {secondary.label}
             </button>
           )}
         </div>
