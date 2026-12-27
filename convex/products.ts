@@ -492,6 +492,10 @@ export const getProductById = query({
       size: product.sizeText ?? storeProduct?.sizeText,
       description: null, // Add description field to schema if needed
       imageUrl: product.imageUrl ?? product.imageUrlSmall ?? null,
+      // For the credit: where the photo and details came from.
+      source: product.source,
+      imageUrlOriginal: product.imageUrlOriginal,
+      isShopperPhoto: !!product.photoAddedBy,
     };
   },
 });

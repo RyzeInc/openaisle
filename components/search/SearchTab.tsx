@@ -20,7 +20,6 @@ import { VoiceInputOverlay } from "@/components/ui/voice-input";
 import { FilterDrawer, FilterTrigger, FilterSection, CheckboxFilter } from "@/components/ui/filter-drawer";
 import { EmptySearchIllustration, SearchPromptIllustration } from "@/components/ui/illustrations";
 import { Barcode } from "lucide-react";
-import { DataCredit } from "@/components/find/DataCredit";
 import { ProductImage } from "@/components/ui/product-image";
 import { normalizeBarcode } from "@/lib/barcodeUtils";
 import { searchProductsForItem } from "@/lib/receipt/productMatcher";
@@ -496,9 +495,6 @@ function SearchContent() {
               </p>
             </div>
           )}
-
-          {/* Open Food Facts attribution, wherever its products are listed */}
-          {!isLoading && hasQuery && (hasResults || more.length > 0) && <DataCredit className="mt-4" />}
 
           {/* Initial State */}
           {!isLoading && !hasQuery && (

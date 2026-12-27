@@ -197,12 +197,12 @@ export function LeafletMapInner({
       console.warn("Couldn't draw the background map", error);
     }
 
-    // The credit shows as the map opens, then gets out of the way. OpenStreetMap
-    // allows that as long as it can still be found: Profile > Map and data credits.
+    // The credit shows as the map opens, then gets out of the way: when the map is
+    // touched, or after five seconds, the shortest OpenStreetMap allows. It's fine as long as it can still be found: Profile > Map and data credits.
     const hideCredit = () =>
       map.attributionControl.getContainer()?.classList.add("oa-credit-done");
     const creditTimer = window.setTimeout(hideCredit, 5000);
-    map.once("dragstart zoomstart", hideCredit);
+    map.once("dragstart zoomstart click", hideCredit);
 
     // The store list takes space from the map as it opens and gives it back as it
     // closes. Leaflet only watches the window, so tell it, without moving the map

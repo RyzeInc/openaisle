@@ -1,7 +1,9 @@
+import { openFactsCredit, type CreditedProduct } from "@/lib/openPhotos";
+
 /**
- * Attribution for the open data we reuse. The Open Database License asks for
- * this wherever the data is shown, so keep it on any screen with product
- * names, product photos or store locations.
+ * Attribution for the open data we reuse. In full in the public site's footer
+ * and on /credits, which Profile links to. A product's own page has the short
+ * line below. The licences ask for credit but not on every screen.
  */
 
 function Source({ href, children }: { href: string; children: React.ReactNode }) {
@@ -27,6 +29,17 @@ export function DataCredit({ className = "" }: { className?: string }) {
       <Source href="https://creativecommons.org/licenses/by-sa/3.0/">CC BY-SA</Source>. Store
       locations ©{" "}
       <Source href="https://www.openstreetmap.org/copyright">OpenStreetMap contributors</Source>.
+    </p>
+  );
+}
+
+/** One line on a product's page, only when Open Food Facts supplied something. */
+export function ProductCredit({ product, className = "" }: { product: CreditedProduct; className?: string }) {
+  const credit = openFactsCredit(product);
+  if (!credit) return null;
+  return (
+    <p className={`text-xs text-zinc-500 ${className}`}>
+      {credit.what}: <Source href={credit.href}>{credit.site}</Source>
     </p>
   );
 }

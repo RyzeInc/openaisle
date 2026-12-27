@@ -17,7 +17,7 @@ import { DisputeWarning } from "@/components/disputes";
 import { useMemo, useState, useCallback } from "react";
 import type { PricedWithDeal } from "@/lib/deal";
 import { DealLine } from "@/components/ui/deal-line";
-import { DataCredit } from "@/components/find/DataCredit";
+import { ProductCredit } from "@/components/find/DataCredit";
 import { hasNoBarcode } from "@/lib/productNames";
 
 export default function ProductDetailPage() {
@@ -365,7 +365,7 @@ export default function ProductDetailPage() {
         </div>
       )}
       
-      <DataCredit className="px-4 pt-4" />
+      <ProductCredit product={product} className="px-4 pt-4" />
 
       {/* Fixed Add to Basket Bar */}
       <div className="fixed bottom-0 left-0 right-0 z-40 bg-white border-t border-zinc-200 px-4 py-4 pb-safe">
