@@ -16,7 +16,8 @@ import { QuickFilters, type FilterChip } from "./QuickFilters";
 import { SkeletonSearchRow } from "@/components/ui/skeleton";
 import { useToast } from "@/components/ui/toast";
 import { ErrorBoundary, InlineError } from "@/components/ui/error";
-import { VoiceInputOverlay } from "@/components/ui/voice-input";
+import { BarcodeLookup } from "./BarcodeLookup";
+import { useTabsIfAny } from "@/components/tabs/TabShell";
 import { FilterDrawer, FilterTrigger, FilterSection, CheckboxFilter } from "@/components/ui/filter-drawer";
 import { EmptySearchIllustration, SearchPromptIllustration } from "@/components/ui/illustrations";
 import { Barcode } from "lucide-react";
@@ -155,8 +156,8 @@ function SearchContent() {
   const [brand, setBrand] = useState<string | undefined>();
   const [sortBy, setSortBy] = useState<SortOption>("relevance");
   
-  // Voice input state
-  const [isVoiceOpen, setIsVoiceOpen] = useState(false);
+  const tabs = useTabsIfAny();
+  const [isLookingUp, setIsLookingUp] = useState(false);
   
   // Filter drawer state
   const [isFilterOpen, setIsFilterOpen] = useState(false);
@@ -269,14 +270,8 @@ function SearchContent() {
     return filters;
   }, [brand]);
 
-  const handleScan = () => {
-    router.push("/scan");
-  };
-
-  const handleVoiceResult = (text: string) => {
-    setQuery(text);
-    setIsVoiceOpen(false);
-  };
+  /** Where prices are added. */
+  const goToScan = () => (tabs ? tabs.setActiveTab("scan") : router.push("/scan"));
 
   const handleFilterApply = () => {
     // Apply brand filter from selected brands
@@ -341,8 +336,7 @@ function SearchContent() {
           <SearchInput
             value={query}
             onChange={setQuery}
-            onScan={handleScan}
-            onVoice={() => setIsVoiceOpen(true)}
+            onScan={() => setIsLookingUp(true)}
             recentSearches={recentSearches}
             onClearRecent={clearRecentSearches}
             isLoading={isLoading && hasQuery}
@@ -461,7 +455,7 @@ function SearchContent() {
                     </p>
                   </div>
                   <button
-                    onClick={() => router.push("/scan")}
+                    onClick={goToScan}
                     className="flex h-11 items-center gap-1 rounded-lg px-2 text-xs font-medium text-emerald-700 hover:bg-emerald-50 transition-colors"
                   >
                     <Barcode className="w-4 h-4" />
@@ -511,12 +505,16 @@ function SearchContent() {
         </div>
       </div>
 
-      {/* Voice Input Overlay */}
-      <VoiceInputOverlay
-        isOpen={isVoiceOpen}
-        onClose={() => setIsVoiceOpen(false)}
-        onResult={handleVoiceResult}
-      />
+      {isLookingUp && (!tabs || tabs.activeTab === "search") && (
+        <BarcodeLookup
+          onClose={() => setIsLookingUp(false)}
+          onFound={(product) => {
+            setIsLookingUp(false);
+            if (product.id) router.push(`/product/${product.id}`);
+            else setQuery(product.upc);
+          }}
+        />
+      )}
 
       {/* Filter Drawer */}
       <FilterDrawer

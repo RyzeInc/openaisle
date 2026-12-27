@@ -1,7 +1,7 @@
 /** What keeps receipts from going to the wrong store, twice, or nowhere. */
 import { take } from '@/convex/limits'
 import { isSameReceipt } from '@/lib/receipt/sameReceipt'
-import { checkReceiptStore, type KnownStore } from '@/lib/receipt/storeCheck'
+import { findReceiptStore, type KnownStore } from '@/lib/receipt/storeCheck'
 import { normalizeShorthand, toChainKey } from '@/lib/receipt/shorthandNormalizer'
 import { matchAllReceiptItems, searchProductsForItem } from '@/lib/receipt/productMatcher'
 import { toReceiptItem } from '@/lib/receipt/receiptParser'
@@ -37,22 +37,37 @@ describe('which store a receipt is from', () => {
   const stores = [publix, cvsA, cvsB]
   const receipt = (storeName: string | null, storeAddress: string | null = null) => ({ storeName, storeAddress })
 
-  it('says nothing when it fits, or when the receipt has no name', () => {
-    expect(checkReceiptStore(receipt('PUBLIX', '1700 North Monroe Street'), publix, stores).status).toBe('fits')
-    expect(checkReceiptStore(receipt('Publix Super Markets'), publix, stores).status).toBe('fits')
-    expect(checkReceiptStore(receipt(null), publix, stores).status).toBe('fits')
-    expect(checkReceiptStore(receipt("PETE'S CORNER MARKET"), { id: 'x', name: "Pete's Corner", chainName: 'Unknown' }, stores).status).toBe('fits')
+  const from = (r: Parameters<typeof findReceiptStore>[0], likelyId?: string) => {
+    const { store, certain, candidates } = findReceiptStore(r, stores, likelyId)
+    return { store: store?.id ?? null, certain, candidates: candidates.map((s) => s.id) }
+  }
+
+  it('is certain when the address or the number fits', () => {
+    expect(from(receipt('PUBLIX', '1700 North Monroe Street'))).toMatchObject({ store: 'p', certain: true })
+    expect(from(receipt('CVS Pharmacy', '2050 N. Monroe'))).toEqual({ store: 'b', certain: true, candidates: ['b', 'a'] })
+    expect(findReceiptStore({ ...receipt('CVS'), storeNumber: '0042' }, [cvsA, { ...cvsB, storeNumber: '42' }])).toMatchObject({ store: { id: 'b' }, certain: true })
   })
-  it('offers the right store first', () => {
-    const check = checkReceiptStore(receipt('CVS Pharmacy', '2050 N. Monroe'), publix, stores)
-    expect(check).toMatchObject({ status: 'differs', sameChain: false, certain: true })
-    expect(check.status === 'differs' && check.candidates.map((s) => s.id)).toEqual(['b', 'a'])
+  it('asks when only the name fits', () => {
+    expect(from(receipt('Publix Super Markets'))).toMatchObject({ store: 'p', certain: false })
+    expect(findReceiptStore(receipt("PETE'S CORNER MARKET"), [{ id: 'x', name: "Pete's Corner", chainName: 'Unknown' }])).toMatchObject({ store: { id: 'x' }, certain: false })
   })
-  it('notices another location of the same chain', () => {
-    expect(checkReceiptStore(receipt('CVS', '2050 N Monroe St'), cvsA, stores)).toMatchObject({ status: 'differs', sameChain: true, certain: true })
+  it("doesn't pick one of several at random, but where they are settles it", () => {
+    expect(from(receipt('CVS'))).toMatchObject({ store: null, certain: false })
+    expect(from(receipt('CVS'), 'b')).toMatchObject({ store: 'b', certain: false })
+    expect(from(receipt('CVS'), 'p')).toMatchObject({ store: null })
   })
-  it("has nothing to offer for a chain that's new", () => {
-    expect(checkReceiptStore(receipt('Trader Joe\'s'), publix, stores)).toMatchObject({ status: 'differs', candidates: [], certain: false })
+  it('never offers a store the address rules out', () => {
+    expect(from(receipt('Publix', '9999 Elsewhere Rd'), 'p')).toEqual({ store: null, certain: false, candidates: ['p'] })
+  })
+  it('tells apart two stores with the same street number', () => {
+    const twins = [{ ...publix, id: '1', address: '1700, West Tharpe Street, Tallahassee, FL, 32303' }, { ...publix, id: '2', address: '1700 Elm St, Ocala, FL 34470' }]
+    expect(findReceiptStore(receipt('Publix', '1700 Elm St'), twins)).toMatchObject({ store: null, certain: false })
+    expect(findReceiptStore({ ...receipt('Publix', '1700 Elm St'), zipCode: '34470-1234' }, twins)).toMatchObject({ store: { id: '2' }, certain: true })
+    expect(findReceiptStore({ ...receipt(null, '1700 Elm St'), zipCode: '34470' }, twins)).toMatchObject({ store: { id: '2' }, certain: true })
+  })
+  it('has nothing to offer for a new chain, or an unnamed receipt', () => {
+    expect(from(receipt("Trader Joe's"), 'p')).toEqual({ store: null, certain: false, candidates: [] })
+    expect(from(receipt(null), 'p')).toEqual({ store: null, certain: false, candidates: [] })
   })
 })
 

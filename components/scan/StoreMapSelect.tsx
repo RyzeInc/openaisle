@@ -3,20 +3,19 @@
 import * as React from "react";
 import { cn } from "@/lib/utils";
 import { calculateDistance } from "@/lib/geo";
+import { storeName, storeStreet } from "@/lib/storeHere";
 import dynamic from "next/dynamic";
 import {
   Search,
   MapPin,
+  ChevronLeft,
   ChevronRight,
   Store,
-  ShoppingCart,
   List,
   Map,
   Navigation,
   ChevronDown,
   Loader2,
-  Receipt,
-  X,
 } from "lucide-react";
 
 // ============================================
@@ -36,39 +35,11 @@ interface StoreMapSelectProps {
   stores: StoreOption[];
   lastStoreId?: string | null;
   onSelectStore: (storeId: string) => void;
-  /** Receipts kept on this phone. */
-  unfinished?: UnfinishedReceipt[];
+  /** Back to the camera. */
+  onClose: () => void;
+  /** Says why it's asking. */
+  heading?: string;
   className?: string;
-}
-
-export interface UnfinishedReceipt {
-  id: string;
-  title: string;
-  detail: string;
-  onOpen: () => void;
-  onDiscard: () => void;
-}
-
-function UnfinishedReceipts({ receipts, className }: { receipts?: UnfinishedReceipt[]; className?: string }) {
-  if (!receipts?.length) return null;
-  return (
-    <div className={cn("space-y-2", className)}>
-      {receipts.map(({ id, title, detail, onOpen, onDiscard }) => (
-        <div key={id} className="flex items-center rounded-xl border border-amber-300 bg-amber-50 text-amber-950">
-          <button type="button" onClick={onOpen} className="flex min-w-0 flex-1 items-center gap-3 p-3 text-left">
-            <Receipt className="size-5 shrink-0" />
-            <span className="min-w-0">
-              <span className="block truncate text-sm font-semibold">{title}</span>
-              <span className="block text-xs text-amber-900/70">{detail}</span>
-            </span>
-          </button>
-          <button type="button" onClick={onDiscard} aria-label={`Throw away: ${title}`} className="flex size-11 shrink-0 items-center justify-center text-amber-900/60">
-            <X className="size-4" />
-          </button>
-        </div>
-      ))}
-    </div>
-  );
 }
 
 interface UserLocation {
@@ -243,7 +214,7 @@ function StoreCard({ store, isNearest, isSelected, onSelect }: StoreCardProps) {
               isSelected ? "text-white" : "text-black"
             )}
           >
-            {store.chainName || store.name}
+            {storeName(store)}
           </p>
           {isNearest && !isSelected && (
             <span className="shrink-0 px-1.5 py-0.5 text-[10px] font-bold bg-emerald-500 text-white rounded-full">
@@ -251,14 +222,9 @@ function StoreCard({ store, isNearest, isSelected, onSelect }: StoreCardProps) {
             </span>
           )}
         </div>
-        <p
-          className={cn(
-            "text-sm truncate",
-            isSelected ? "text-white/80" : "text-black/50"
-          )}
-        >
-          {store.name}
-        </p>
+        {store.name.toLowerCase() !== storeName(store).toLowerCase() && (
+          <p className={cn("text-sm truncate", isSelected ? "text-white/80" : "text-black/50")}>{store.name}</p>
+        )}
         {store.address && (
           <p
             className={cn(
@@ -301,16 +267,12 @@ export function StoreMapSelect({
   stores,
   lastStoreId,
   onSelectStore,
-  unfinished,
+  onClose,
+  heading = "Which store are you in?",
   className,
 }: StoreMapSelectProps) {
   const [viewMode, setViewMode] = React.useState<ViewMode>("map");
-  const [sheetState, setSheetState] = React.useState<SheetState>("collapsed");
-  // They'd never see it under a closed sheet.
-  const hasUnfinished = !!unfinished?.length;
-  React.useEffect(() => {
-    if (hasUnfinished) setSheetState((now) => (now === "collapsed" ? "partial" : now));
-  }, [hasUnfinished]);
+  const [sheetState, setSheetState] = React.useState<SheetState>("partial");
   const [searchQuery, setSearchQuery] = React.useState("");
   const [selectedPinId, setSelectedPinId] = React.useState<string | null>(null);
 
@@ -421,6 +383,8 @@ export function StoreMapSelect({
     return stores.find((s) => s.id === lastStoreId) ?? null;
   }, [stores, lastStoreId]);
 
+  const lastStreet = storeStreet(lastStore?.address);
+
   const storesWithLocation = React.useMemo(() => {
     return sortedStores.filter((s) => s.lat !== undefined && s.lng !== undefined);
   }, [sortedStores]);
@@ -449,14 +413,11 @@ export function StoreMapSelect({
       <div className={cn("h-full bg-[#F4EFE6] flex flex-col overflow-hidden", className)}>
         <div className="px-6 pt-12 pb-4 shrink-0">
           <div className="flex items-center justify-between mb-4">
-            <div className="flex items-center gap-3">
-              <div className="p-2.5 rounded-2xl bg-[#6c47ff]/10">
-                <ShoppingCart className="size-6 text-[#6c47ff]" />
-              </div>
-              <div>
-                <h1 className="text-2xl font-bold text-black">Start Shopping</h1>
-                <p className="text-sm text-black/60">Select the store you&apos;re at</p>
-              </div>
+            <div className="flex items-center gap-1">
+              <button type="button" onClick={onClose} aria-label="Back to the camera" className="-ml-3 flex size-11 shrink-0 items-center justify-center">
+                <ChevronLeft className="size-6 text-black" />
+              </button>
+              <h1 className="text-xl font-bold text-black">{heading}</h1>
             </div>
             <button
               type="button"
@@ -480,7 +441,6 @@ export function StoreMapSelect({
           </div>
         </div>
 
-        <UnfinishedReceipts receipts={unfinished} className="px-6 mb-4" />
         {lastStore && !searchQuery && (
           <div className="px-6 mb-4">
             <button
@@ -492,8 +452,7 @@ export function StoreMapSelect({
                 <Store className="size-5" />
               </div>
               <div className="flex-1 text-left">
-                <p className="font-semibold">Continue at {lastStore.chainName || lastStore.name}</p>
-                <p className="text-sm text-white/80">{lastStore.name}</p>
+                <p className="font-semibold">Still at {storeName(lastStore)}{lastStreet && `, ${lastStreet}`}?</p>
               </div>
               <ChevronRight className="size-5 text-white/60" />
             </button>
@@ -539,7 +498,9 @@ export function StoreMapSelect({
       {/* Floating Search Bar */}
       <div className="absolute top-12 inset-x-4 z-[1000]">
         <div className="relative">
-          <Search className="absolute left-4 top-1/2 -translate-y-1/2 size-4 text-black/40" />
+          <button type="button" onClick={onClose} aria-label="Back to the camera" className="absolute left-0 top-0 flex h-full w-11 items-center justify-center">
+            <ChevronLeft className="size-5 text-black" />
+          </button>
           <input
             type="text"
             value={searchQuery}
@@ -626,7 +587,7 @@ export function StoreMapSelect({
             <div className="flex items-center gap-2">
               <MapPin className="size-4 text-[#6c47ff]" />
               <h2 className="font-semibold text-black">
-                {searchQuery ? "Search Results" : "Nearby Stores"}
+                {searchQuery ? "Search results" : heading}
               </h2>
               <span className="text-xs text-black/40">
                 {filteredStores.length} stores
@@ -643,7 +604,6 @@ export function StoreMapSelect({
           </div>
         </div>
 
-        <UnfinishedReceipts receipts={unfinished} className="px-4 pt-3" />
         {lastStore && !searchQuery && (
           <div className="px-4 pt-3">
             <button
@@ -654,7 +614,7 @@ export function StoreMapSelect({
               <Store className="size-5 text-white/80" />
               <div className="flex-1 text-left">
                 <p className="text-sm font-semibold">
-                  Continue at {lastStore.chainName || lastStore.name}
+                  Still at {storeName(lastStore)}{lastStreet && `, ${lastStreet}`}?
                 </p>
               </div>
               <ChevronRight className="size-4 text-white/60" />

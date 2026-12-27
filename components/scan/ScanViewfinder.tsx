@@ -51,3 +51,32 @@ export function RoundButton({
     />
   );
 }
+
+export type ScanMode = "shelf" | "receipt";
+
+/** What the camera is for. Stays in the same place in both. */
+export function ModeSwitch({ mode, onChange, unfinished = 0 }: { mode: ScanMode; onChange: (mode: ScanMode) => void; unfinished?: number }) {
+  return (
+    <div role="group" aria-label="What to scan" className="flex h-12 rounded-full bg-black/45 p-1 backdrop-blur-md">
+      {(["shelf", "receipt"] as const).map((option) => (
+        <button
+          key={option}
+          type="button"
+          aria-pressed={mode === option}
+          onClick={() => mode !== option && onChange(option)}
+          className={cn(
+            "relative w-24 rounded-full text-sm font-semibold transition-colors",
+            mode === option ? "bg-white text-black" : "text-white",
+          )}
+        >
+          {option === "shelf" ? "Shelf" : "Receipt"}
+          {option === "receipt" && mode === "shelf" && unfinished > 0 && (
+            <span className="absolute right-2 top-1.5 size-2 rounded-full bg-[#f5a524]">
+              <span className="sr-only">, one to finish</span>
+            </span>
+          )}
+        </button>
+      ))}
+    </div>
+  );
+}

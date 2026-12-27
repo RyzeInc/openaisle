@@ -2,7 +2,7 @@
 
 import * as React from "react";
 import { cn } from "@/lib/utils";
-import { Search, Mic, ScanBarcode, X, Clock } from "lucide-react";
+import { Search, ScanBarcode, X, Clock } from "lucide-react";
 
 interface SearchInputProps {
   /** Current search query */
@@ -13,8 +13,6 @@ interface SearchInputProps {
   onSubmit?: () => void;
   /** Called when scan button is pressed */
   onScan?: () => void;
-  /** Called when voice button is pressed */
-  onVoice?: () => void;
   /** Placeholder text */
   placeholder?: string;
   /** Recent searches for suggestions */
@@ -39,7 +37,6 @@ interface SearchInputProps {
  * 
  * Features:
  * - Prominent, large search field
- * - Voice search button (optional)
  * - Barcode scan button
  * - Recent searches dropdown
  * - Auto-complete suggestions
@@ -50,7 +47,6 @@ export function SearchInput({
   onChange,
   onSubmit,
   onScan,
-  onVoice,
   placeholder = "Search products, brands, UPC...",
   recentSearches = [],
   onRecentSelect,
@@ -139,18 +135,6 @@ export function SearchInput({
                 aria-label="Clear search"
               >
                 <X className="size-4" />
-              </button>
-            )}
-
-            {/* Voice Button */}
-            {onVoice && (
-              <button
-                type="button"
-                onClick={onVoice}
-                className="p-2 text-zinc-400 hover:text-emerald-600 transition-colors"
-                aria-label="Voice search"
-              >
-                <Mic className="size-5" />
               </button>
             )}
 

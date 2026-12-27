@@ -8,15 +8,18 @@ import type { ParsedReceipt } from "./types";
 export interface ReceiptDraft {
   id: string;
   savedAt: number;
-  storeId: string;
+  /** The store the shopper settled on. Otherwise the receipt says. */
+  storeId?: string;
   /** For the card that offers to finish it. */
-  storeName: string;
+  storeName?: string;
   /** Taken, but not read yet. */
   image?: string;
   receipt?: ParsedReceipt;
   reviewed: string[];
-  /** The shopper settled which store it's from. */
+  /** Kept before stores came off the receipt: `storeId` only counts with this. */
   storeKept?: boolean;
+  /** They chose to finish it another time, so it doesn't open by itself. */
+  later?: boolean;
 }
 
 const KEEP_MS = 14 * 86_400_000;
@@ -54,9 +57,13 @@ export function readyToKeep(receipt: ParsedReceipt): ParsedReceipt {
   };
 }
 
+/** Saves one after another, so an older version can't land on a newer one. */
+let queue: Promise<unknown> = Promise.resolve();
+
 /** Newest first. Old ones are dropped. Empty when this phone can't keep any. */
 export async function listDrafts(now = Date.now()): Promise<ReceiptDraft[]> {
   try {
+    await queue; // One that was just saved or thrown away.
     const all = await run<ReceiptDraft[]>("readonly", (store) => store.getAll());
     const sorted = all.sort((a, b) => b.savedAt - a.savedAt);
     const kept = sorted.filter((d) => now - d.savedAt < KEEP_MS).slice(0, MAX_KEPT);
@@ -67,8 +74,6 @@ export async function listDrafts(now = Date.now()): Promise<ReceiptDraft[]> {
   }
 }
 
-/** Saves one after another, so an older version can't land on a newer one. */
-let queue: Promise<unknown> = Promise.resolve();
 const inTurn = (work: () => Promise<unknown>): Promise<void> => {
   const next = queue.then(work).then(
     () => {},

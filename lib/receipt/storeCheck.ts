@@ -1,4 +1,4 @@
-/** Whether a receipt is from the store that was picked before scanning it. */
+/** Which store a receipt is from, going by what's printed on it. */
 
 import { toChainKey } from "./shorthandNormalizer";
 import type { ReceiptMetadata } from "./types";
@@ -12,21 +12,18 @@ export interface KnownStore {
   zipCode?: string;
 }
 
-export type StoreCheck =
-  | { status: "fits" }
-  | {
-      status: "differs";
-      /** The same chain, but another of its stores. */
-      sameChain: boolean;
-      /** What the receipt calls itself. */
-      receiptStore: string;
-      /** Our stores it could be from, likeliest first. */
-      candidates: KnownStore[];
-      /** The first candidate is this very store, going by its address. */
-      certain: boolean;
-    };
+export interface ReceiptStore {
+  /** What the receipt calls itself. */
+  printed: string | null;
+  /** The store it's from, as far as we can tell. */
+  store: KnownStore | null;
+  /** The number or address on the receipt is that store's. Otherwise, ask. */
+  certain: boolean;
+  /** Our stores of that chain, likeliest first. */
+  candidates: KnownStore[];
+}
 
-const chainName = (store: KnownStore) => (store.chainName && store.chainName !== "Unknown" ? store.chainName : store.name);
+export const chainOf = (store: KnownStore) => (store.chainName && store.chainName !== "Unknown" ? store.chainName : store.name);
 const plain = (key: string) => key.replace(/-/g, "");
 
 /** "Pete's Corner" and "PETE'S CORNER MARKET" are one store. */
@@ -35,8 +32,10 @@ function sameChain(a: string, b: string): boolean {
   return short.length >= 3 ? long.startsWith(short) : short === long;
 }
 
-const isOfChain = (store: KnownStore, key: string) => sameChain(toChainKey(chainName(store)), key) || sameChain(toChainKey(store.name), key);
+const isOfChain = (store: KnownStore, key: string) => sameChain(toChainKey(chainOf(store)), key) || sameChain(toChainKey(store.name), key);
 const streetNumber = (address?: string | null) => address?.match(/^\s*(\d+)/)?.[1];
+/** Only at the end: a street number can have five digits, too. */
+const zip = (text?: string | null) => text?.match(/\b(\d{5})(?:-\d{4})?\s*$/)?.[1];
 const digits = (number?: string | null) => number?.replace(/\D/g, "").replace(/^0+/, "") || undefined;
 
 type Place = Pick<ReceiptMetadata, "storeAddress" | "storeNumber" | "zipCode">;
@@ -46,25 +45,29 @@ function isThisStore(store: KnownStore, receipt: Place): boolean | null {
   const [a, b] = [digits(store.storeNumber), digits(receipt.storeNumber)];
   if (a && b) return a === b;
   const [x, y] = [streetNumber(store.address), streetNumber(receipt.storeAddress)];
-  return x && y ? x === y : null;
+  if (!x || !y) return null;
+  const [here, there] = [zip(store.zipCode || store.address), zip(receipt.zipCode || receipt.storeAddress)];
+  return x === y && (!here || !there || here === there);
 }
 
-export function checkReceiptStore(receipt: Place & Pick<ReceiptMetadata, "storeName">, selected: KnownStore | null, stores: KnownStore[]): StoreCheck {
-  // Without a name on it, what they picked is all there is.
-  if (!receipt.storeName || !selected) return { status: "fits" };
-  const key = toChainKey(receipt.storeName);
-  const chainFits = isOfChain(selected, key);
-  if (chainFits && isThisStore(selected, receipt) !== false) return { status: "fits" };
+/** @param likelyId Where they are, or shopped last. Only settles a tie. */
+export function findReceiptStore(receipt: Place & Pick<ReceiptMetadata, "storeName">, stores: KnownStore[], likelyId?: string | null): ReceiptStore {
+  const printed = receipt.storeName?.trim() || null;
+  const key = printed && toChainKey(printed);
+  const zipCode = zip(receipt.zipCode || receipt.storeAddress);
+  const inZip = (store: KnownStore) => !!zipCode && zip(store.zipCode || store.address) === zipCode;
 
-  const likely = (store: KnownStore) => (isThisStore(store, receipt) ? 2 : 0) + (store.zipCode && store.zipCode === receipt.zipCode?.slice(0, 5) ? 1 : 0);
-  const candidates = stores
-    .filter((s) => s.id !== selected.id && isOfChain(s, key))
-    .sort((a, b) => likely(b) - likely(a));
-  return {
-    status: "differs",
-    sameChain: chainFits,
-    receiptStore: receipt.storeName,
-    candidates,
-    certain: !!candidates[0] && isThisStore(candidates[0], receipt) === true,
-  };
+  // Without a name, only the street number and the zip code together will do.
+  const ofChain = stores.filter((s) => (key ? isOfChain(s, key) : inZip(s) && isThisStore(s, receipt) === true));
+  const likely = (store: KnownStore) => (isThisStore(store, receipt) ? 4 : 0) + (inZip(store) ? 2 : 0) + (store.id === likelyId ? 1 : 0);
+  const candidates = [...ofChain].sort((a, b) => likely(b) - likely(a));
+
+  const same = candidates.filter((s) => isThisStore(s, receipt) === true);
+  if (same.length === 1) return { printed, store: same[0], certain: true, candidates };
+
+  // Not one the receipt rules out, and not a pick at random.
+  const possible = candidates.filter((s) => isThisStore(s, receipt) !== false);
+  const [best, next] = possible;
+  const store = best && (!next || likely(best) > likely(next)) ? best : null;
+  return { printed, store, certain: false, candidates };
 }

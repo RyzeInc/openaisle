@@ -1,10 +1,11 @@
 "use client";
 
-import { useSyncExternalStore } from "react";
+import { useEffect, useState, useSyncExternalStore } from "react";
 import { OnboardingFlow } from "./OnboardingFlow";
 import { useUser } from "@clerk/nextjs";
 
-const storageKey = (userId: string) => `onboarding_seen_${userId}`;
+const KEY = "onboarding_seen_";
+const storageKey = (userId: string) => `${KEY}${userId}`;
 
 /**
  * Shows the first-run walkthrough once per account.
@@ -38,6 +39,27 @@ export function OnboardingManager() {
       }}
     />
   );
+}
+
+/**
+ * True once the walkthrough isn't going to cover the app, so it's a good time
+ * to ask for the camera. Doesn't wait for the account on a phone that has seen
+ * it, or for long when the account can't be reached.
+ */
+export function useWelcomeDone(): boolean {
+  const { isLoaded, user } = useUser();
+  const userId = user?.id;
+  const [waited, setWaited] = useState(false);
+  useEffect(() => {
+    const timer = window.setTimeout(() => setWaited(true), 3000);
+    return () => window.clearTimeout(timer);
+  }, []);
+  const seen = useSyncExternalStore(
+    subscribeToStorage,
+    () => (userId ? window.localStorage.getItem(storageKey(userId)) !== null : Object.keys(window.localStorage).some((key) => key.startsWith(KEY))),
+    () => false,
+  );
+  return seen || (isLoaded ? !userId : waited);
 }
 
 function subscribeToStorage(onChange: () => void) {

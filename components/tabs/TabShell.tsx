@@ -24,6 +24,9 @@ export function useTabs(): TabsCtx {
   return ctx;
 }
 
+/** For a screen that's also a page of its own, without tabs. */
+export const useTabsIfAny = () => useContext(TabsContext);
+
 function readHashTab(): TabId | null {
   const hash = window.location.hash || "";
   const m = hash.match(/^#(scan|basket|search|posts|menu)$/);

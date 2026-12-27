@@ -18,7 +18,9 @@ import { receiptLines, receiptUnitPrice } from "@/lib/receipt/receiptPrice";
 import { hasNoBarcode } from "@/lib/productNames";
 
 import { useOwnerKey } from "@/lib/useOwnerKey";
-import { useLocalStoreIds } from "@/lib/useLocalStoreIds";
+import { useShoppingStore } from "@/lib/useShoppingStore";
+import { storeName } from "@/lib/storeHere";
+import { useWelcomeDone } from "@/components/onboarding/OnboardingManager";
 import { useToast } from "@/components/ui/toast";
 import { useProductLookup, type LookedUpProduct } from "@/lib/useProductLookup";
 import { reportProblem } from "@/lib/reportProblem";
@@ -33,7 +35,9 @@ import {
 } from "@/components/scan/UpdatePriceSheet";
 import { ProductPickerSheet } from "@/components/scan/ProductPickerSheet";
 import { ScanCard, type ScanCardProps } from "@/components/scan/ScanCard";
-import { FocusFrame, RoundButton } from "@/components/scan/ScanViewfinder";
+import { FocusFrame, ModeSwitch, RoundButton } from "@/components/scan/ScanViewfinder";
+import { StorePill } from "@/components/scan/StorePill";
+import { UnfinishedReceipts } from "@/components/scan/UnfinishedReceipts";
 import { DealLine } from "@/components/ui/deal-line";
 
 import {
@@ -47,7 +51,7 @@ import {
   type InferredPriceData,
 } from "@/lib/priceBasisInference";
 
-import { RotateCcw, Flashlight, FlashlightOff, Camera, X, Keyboard, Receipt, ScanBarcode, ImagePlus, Scan, Check, Plus, Volume2, VolumeX } from "lucide-react";
+import { RotateCcw, Flashlight, FlashlightOff, Camera, X, Keyboard, ImagePlus, Scan, Check, Plus, Volume2, VolumeX } from "lucide-react";
 
 import { StoreMapSelect, type StoreOption } from "@/components/scan/StoreMapSelect";
 import { ManualProductEntry } from "@/components/scan/ManualProductEntry";
@@ -81,9 +85,9 @@ import {
   type ProductSearchResult,
   type MatchedProduct,
 } from "@/lib/receipt";
-import { checkReceiptStore, type KnownStore } from "@/lib/receipt/storeCheck";
+import { chainOf, findReceiptStore, type KnownStore } from "@/lib/receipt/storeCheck";
 import { dropDraft, keepDraft, listDrafts, type ReceiptDraft } from "@/lib/receipt/drafts";
-import { SameReceiptNotice, WrongStoreNotice, type EarlierReceipt } from "@/components/scan/ReceiptNotices";
+import { ReceiptStoreNotice, SameReceiptNotice, type EarlierReceipt } from "@/components/scan/ReceiptNotices";
 
 // New utilities
 import { 
@@ -126,7 +130,6 @@ const IS_DEV = process.env.NODE_ENV === "development";
 
 // ---------- State machine types ----------
 type ScanPhase = 
-  | "storeSelect" 
   | "scanningBarcode" 
   | "lookingUpProduct" 
   | "productNotFound" 
@@ -173,7 +176,6 @@ interface ScanState {
 }
 
 type ScanEvent =
-  | { type: "SELECT_STORE" }
   | { type: "BARCODE_LOCKED"; value: string; normalized: string }
   | { type: "RETRY_LOOKUP" }
   | { type: "PRODUCT_FOUND"; product: LookedUpProduct }
@@ -184,7 +186,6 @@ type ScanEvent =
   | { type: "PRICE_LOCKED"; rawText: string; inferred: InferredPriceData }
   | { type: "RESET" }
   | { type: "BACK" }
-  | { type: "END_TRIP" }
   // Receipt events
   | { type: "SWITCH_TO_RECEIPT" }
   | { type: "SWITCH_TO_BARCODE" }
@@ -192,6 +193,7 @@ type ScanEvent =
   | { type: "RECEIPT_PROCESSING_UPDATE"; step: ProcessingStep; progress: number }
   | { type: "RECEIPT_FAILED"; message: string }
   | { type: "RECEIPT_RETAKE" }
+  | { type: "RECEIPT_SET_ASIDE" }
   | { type: "RECEIPT_RESUMED"; receipt: ParsedReceipt; reviewed: string[] }
   | { type: "RECEIPT_PARSED"; receipt: ParsedReceipt }
   | { type: "RECEIPT_ITEM_SELECT"; index: number }
@@ -208,7 +210,7 @@ type ScanEvent =
   | { type: "RECEIPT_COMPLETE" };
 
 const initialState: ScanState = {
-  phase: "storeSelect",
+  phase: "scanningBarcode",
   barcode: undefined,
   normalizedBarcode: undefined,
   rawPriceText: undefined,
@@ -239,9 +241,6 @@ const clearReceiptState = (state: ScanState): Partial<ScanState> => ({
 
 function scanReducer(state: ScanState, event: ScanEvent): ScanState {
   switch (event.type) {
-    case "SELECT_STORE":
-      return { phase: "scanningBarcode", barcode: undefined, normalizedBarcode: undefined, rawPriceText: undefined, inferredPrice: undefined, product: undefined };
-
     case "BARCODE_LOCKED":
       if (state.phase !== "scanningBarcode") return state;
       return { ...state, phase: "lookingUpProduct", barcode: event.value, normalizedBarcode: event.normalized };
@@ -297,8 +296,8 @@ function scanReducer(state: ScanState, event: ScanEvent): ScanState {
       }
       return state;
 
-    case "END_TRIP":
-      return { phase: "storeSelect", barcode: undefined, normalizedBarcode: undefined, rawPriceText: undefined, inferredPrice: undefined, product: undefined, ...clearReceiptState(state) };
+    case "RECEIPT_SET_ASIDE":
+      return { ...initialState, phase: "scanningReceipt" };
 
     // Receipt scanning events
     case "SWITCH_TO_RECEIPT":
@@ -474,6 +473,9 @@ const PRICE_STABILITY_MS = 100;
 /** Below this, an automatic read is dropped and the shopper takes the photo. */
 const AUTO_READ_MIN_CONFIDENCE = 0.6;
 
+/** A receipt left open longer than this waits under Receipt instead. */
+const REOPEN_WITHIN_MS = 3_600_000;
+
 /** A barcode just saved or closed is ignored until it's been out of view this long. */
 const RESCAN_AFTER_MS = 1500;
 /** The outline disappears once the barcode hasn't been seen for this long. */
@@ -489,7 +491,6 @@ interface AutoRead {
 export default function ScanTab() {
   const { activeTab, setActiveTab } = useTabs();
   const { ownerKey } = useOwnerKey();
-  const { currentStoreId, setCurrent } = useLocalStoreIds();
   const { addToast } = useToast();
 
   // Convex calls
@@ -526,7 +527,6 @@ export default function ScanTab() {
   }, [sendPrice, addToast]);
 
   // Local UI state
-  const [selectedStoreId, setSelectedStoreId] = useState<string | null>(currentStoreId ?? null);
   const [isStoreBrand, setIsStoreBrand] = useState(false);
   const [isSaving, setIsSaving] = useState(false);
   
@@ -553,11 +553,6 @@ export default function ScanTab() {
   const [dealRemoved, setDealRemoved] = useState(false);
   const [showProductPicker, setShowProductPicker] = useState(false);
   const [evidencePhoto, setEvidencePhoto] = useState<File | null>(null);
-
-  // Keep selected store synced when local store changes
-  useEffect(() => {
-    if (currentStoreId && !selectedStoreId) setSelectedStoreId(currentStoreId);
-  }, [currentStoreId, selectedStoreId]);
 
   useEffect(() => {
     ensureSeeded?.({}).catch(() => {});
@@ -591,6 +586,26 @@ export default function ScanTab() {
   }, [activeTab]);
 
   const [state, dispatch] = useReducer(scanReducer, initialState);
+
+  /** The camera and location are asked for once nothing covers the app. */
+  const welcomeDone = useWelcomeDone();
+  const scanning = activeTab === "scan" && welcomeDone;
+
+  // ---------- Which store ----------
+  const storeOptions: StoreOption[] | undefined = useMemo(
+    () => storesList?.map(({ _id, name, chainName, address, lat, lng }) => ({ id: String(_id), name, chainName, address, lat, lng })),
+    [storesList],
+  );
+  const shopping = useShoppingStore(storeOptions, { active: scanning, holding: !!state.barcode });
+  /** Null until it's settled. */
+  const selectedStoreId = shopping.storeId;
+  /** The map and list of stores, with the save that's waiting for one, if any. */
+  const [stores, setStores] = useState<{ save?: { basket?: { quantity: number; estimatedWeight?: number } } } | null>(null);
+  const storesOpen = !!stores;
+  // The scan button always comes back to the camera.
+  useEffect(() => {
+    if (activeTab !== "scan") setStores(null);
+  }, [activeTab]);
 
   const videoRef = useRef<HTMLVideoElement | null>(null);
   /** The box drawn on screen. Only what's inside it gets scanned. */
@@ -657,8 +672,8 @@ export default function ScanTab() {
   /** Something is covering the camera, so there's nothing worth scanning. */
   const cameraCoveredRef = useRef(false);
   useEffect(() => {
-    cameraCoveredRef.current = detailsOpen || addingProduct || showManualBarcodeEntry;
-  }, [detailsOpen, addingProduct, showManualBarcodeEntry]);
+    cameraCoveredRef.current = detailsOpen || addingProduct || showManualBarcodeEntry || storesOpen;
+  }, [detailsOpen, addingProduct, showManualBarcodeEntry, storesOpen]);
   useEffect(() => {
     phaseRef.current = state.phase;
     cardBarcodeRef.current = state.barcode;
@@ -1292,28 +1307,13 @@ export default function ScanTab() {
     };
   }, [state.phase, receiptAutoMode, capturedReceiptImage, isReceiptCapturing, drawReceiptBoundsOverlay, captureReceiptWithBounds]);
 
-  const storeOptions: StoreOption[] = useMemo(() => {
-    if (!storesList || !Array.isArray(storesList)) return [];
-    // Filter to only show visible locations (not hidden, and kind="location")
-    return storesList
-      .filter((s) => s.kind === "location" && s.hidden !== true)
-      .map((s) => ({
-        id: String(s._id),
-        name: s.name,
-        chainName: s.chainName,
-        address: s.address,
-        lat: s.lat,
-        lng: s.lng,
-      }));
-  }, [storesList]);
-
   const knownStores: KnownStore[] = useMemo(
     () => (storesList ?? []).map(({ _id, name, chainName, address, storeNumber, zipCode }) => ({ id: String(_id), name, chainName, address, storeNumber, zipCode })),
     [storesList],
   );
 
   const availableStores: StoreInfo[] = useMemo(() => {
-    return storeOptions.map(s => ({
+    return (storeOptions ?? []).map(s => ({
       id: s.id,
       name: s.name,
       chainName: s.chainName,
@@ -1324,28 +1324,23 @@ export default function ScanTab() {
     return availableStores.find(s => s.id === selectedStoreId) ?? null;
   }, [availableStores, selectedStoreId]);
 
-  const selectedStore = knownStores.find((s) => s.id === selectedStoreId) ?? null;
+  // ---------- The receipt's own store, wherever they are now ----------
   const receiptMeta = state.parsedReceipt?.metadata;
-
-  /** The receipt and store the shopper said go together, whatever the receipt says. */
-  const [keptStoreFor, setKeptStoreFor] = useState<string | null>(null);
-  const storeKept = !!state.parsedReceipt && keptStoreFor === `${state.parsedReceipt.id}:${selectedStoreId}`;
-  const storeCheck = useMemo(
-    () => (receiptMeta && !storeKept ? checkReceiptStore(receiptMeta, selectedStore, knownStores) : null),
-    [receiptMeta, storeKept, selectedStore, knownStores],
+  /** The store the shopper settled on, whatever the receipt says. */
+  const [receiptPick, setReceiptPick] = useState<{ receiptId: string; storeId: string } | null>(null);
+  const receiptFound = useMemo(
+    () => (receiptMeta ? findReceiptStore(receiptMeta, knownStores, shopping.storeId ?? shopping.lastId) : null),
+    [receiptMeta, knownStores, shopping.storeId, shopping.lastId],
   );
-
+  const pickedStore = receiptPick && receiptPick.receiptId === state.parsedReceipt?.id ? knownStores.find((s) => s.id === receiptPick.storeId) ?? null : null;
+  const receiptStore = pickedStore ?? receiptFound?.store ?? null;
+  const receiptStoreSettled = !!pickedStore || !!receiptFound?.certain;
   /**
    * Whose shorthand a receipt is written in. "GV" only means Great Value at
-   * Walmart, so what's learned is kept per chain, going by the receipt itself.
+   * Walmart, so what's learned is kept per chain, going by the receipt itself
+   * unless the shopper said otherwise.
    */
-  const chainKeyFor = useCallback(
-    (printedName: string | null | undefined, kept = false) => {
-      const picked = selectedStore?.chainName && selectedStore.chainName !== "Unknown" ? selectedStore.chainName : selectedStore?.name;
-      return toChainKey(kept ? picked : printedName || picked);
-    },
-    [selectedStore],
-  );
+  const receiptChain = toChainKey(pickedStore ? chainOf(pickedStore) : receiptMeta?.storeName || (receiptStore && chainOf(receiptStore)));
 
   /** Bumped when a receipt is left, so its result can't turn up in the next one. */
   const receiptRunRef = useRef(0);
@@ -1353,7 +1348,7 @@ export default function ScanTab() {
   const draftIdRef = useRef<string | null>(null);
   const [drafts, setDrafts] = useState<ReceiptDraft[]>([]);
   useEffect(() => {
-    if (state.phase === "storeSelect") void listDrafts().then(setDrafts);
+    if (state.phase === "scanningBarcode" || state.phase === "scanningReceipt") void listDrafts().then(setDrafts);
   }, [state.phase]);
 
   /** Saved, or thrown away. */
@@ -1372,36 +1367,45 @@ export default function ScanTab() {
     closeReceipt();
   }, [state.parsedReceipt, state.reviewedReceiptItems, closeReceipt]);
 
-  /** Back to the stores, where it's offered again. */
-  const finishReceiptLater = useCallback(() => {
+  /** What there is to keep of the receipt on screen. */
+  const currentDraft = (id: string): ReceiptDraft | null => {
+    const receipt = state.parsedReceipt;
+    if (!receipt) return null;
+    return {
+      id,
+      savedAt: Date.now(),
+      storeId: pickedStore?.id,
+      storeKept: !!pickedStore,
+      storeName: receipt.metadata.storeName || (receiptStore ? storeName(receiptStore) : undefined),
+      receipt,
+      reviewed: [...(state.reviewedReceiptItems ?? [])],
+    };
+  };
+
+  /** Back to the receipt camera, where it's offered again. */
+  const finishReceiptLater = () => {
+    const id = draftIdRef.current;
+    const draft = id && (currentDraft(id) ?? (state.receiptImage && { id, savedAt: Date.now(), image: state.receiptImage, reviewed: [] }));
     receiptRunRef.current++;
     draftIdRef.current = null;
-    dispatch({ type: "END_TRIP" });
-  }, []);
+    dispatch({ type: "RECEIPT_SET_ASIDE" });
+    if (draft) void keepDraft({ ...draft, later: true }).then(() => listDrafts()).then(setDrafts);
+  };
 
   // Keep every step on the phone, in case the app closes.
   useEffect(() => {
     const id = draftIdRef.current;
-    const receipt = state.parsedReceipt;
-    if (!id || !receipt || !selectedStoreId) return;
-    const draft: ReceiptDraft = {
-      id,
-      savedAt: Date.now(),
-      storeId: selectedStoreId,
-      storeName: receipt.metadata.storeName || selectedStore?.name || "store",
-      receipt,
-      reviewed: [...(state.reviewedReceiptItems ?? [])],
-      storeKept,
-    };
+    const draft = id && currentDraft(id);
+    if (!draft) return;
     const timer = window.setTimeout(() => {
       if (draftIdRef.current === id) void keepDraft(draft);
     }, 250);
     return () => window.clearTimeout(timer);
-  }, [state.parsedReceipt, state.reviewedReceiptItems, selectedStoreId, selectedStore?.name, storeKept]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- everything currentDraft reads
+  }, [state.parsedReceipt, state.reviewedReceiptItems, pickedStore?.id, receiptStore?.id]);
 
   // Process captured receipt image
   const processReceiptImage = useCallback(async (imageDataUrl: string) => {
-    if (!selectedStoreId) return;
     const run = ++receiptRunRef.current;
     const left = () => run !== receiptRunRef.current;
 
@@ -1409,21 +1413,18 @@ export default function ScanTab() {
     setCapturedReceiptImage(null); // Clear preview
 
     const id = (draftIdRef.current ??= crypto.randomUUID());
-    const storeName = currentStore?.name || "Store";
-    void keepDraft({ id, savedAt: Date.now(), storeId: selectedStoreId, storeName, image: imageDataUrl, reviewed: [] });
+    void keepDraft({ id, savedAt: Date.now(), image: imageDataUrl, reviewed: [] });
 
     try {
       const result = await processReceipt(
         imageDataUrl,
-        {
-          chainName: currentStore?.chainName || "",
-          storeName,
-        },
+        // The receipt says which store it's from. A guess would only sway the reader.
+        undefined,
         (step: ProcessingStep, progress: number) => {
           if (!left()) dispatch({ type: "RECEIPT_PROCESSING_UPDATE", step, progress });
         },
         // Lines confirmed at this chain before match straight from our own data.
-        (printedName) => createConvexMemoryProvider(convexClient, chainKeyFor(printedName)),
+        (printedName) => createConvexMemoryProvider(convexClient, toChainKey(printedName)),
       );
 
       if (left()) return;
@@ -1448,33 +1449,41 @@ export default function ScanTab() {
       reportProblem(navigator.onLine ? "reader-failed" : "no-signal", "receipt photo", err);
       dispatch({ type: "RECEIPT_FAILED", message: err instanceof ReaderError ? err.message : "Something went wrong while reading it." });
     }
-  }, [selectedStoreId, currentStore?.chainName, currentStore?.name, convexClient, chainKeyFor]);
+  }, [convexClient]);
 
   const resumeDraft = (draft: ReceiptDraft) => {
-    if (storesList && !knownStores.some((s) => s.id === draft.storeId)) {
-      addToast({ type: "info", title: "Pick the store first", message: "The one it was scanned at isn't listed anymore." });
-      return;
-    }
     draftIdRef.current = draft.id;
-    setSelectedStoreId(draft.storeId);
-    setCurrent(draft.storeId);
     if (draft.receipt) {
-      setKeptStoreFor(draft.storeKept ? `${draft.receipt.id}:${draft.storeId}` : null);
+      setReceiptPick(draft.storeKept && draft.storeId ? { receiptId: draft.receipt.id, storeId: draft.storeId } : null);
       dispatch({ type: "RECEIPT_RESUMED", receipt: draft.receipt, reviewed: draft.reviewed });
     } else {
-      dispatch({ type: "SELECT_STORE" });
       dispatch({ type: "SWITCH_TO_RECEIPT" });
       setCapturedReceiptImage(draft.image ?? null);
     }
   };
 
+  // Phones close web apps that are out of sight. Coming back soon after picks a
+  // receipt up where it was, unless they had put it aside.
+  const reopenedRef = useRef(false);
+  useEffect(() => {
+    if (reopenedRef.current) return;
+    reopenedRef.current = true;
+    void listDrafts().then(([latest]) => {
+      if (!latest || latest.later || Date.now() - latest.savedAt > REOPEN_WITHIN_MS) return;
+      if (phaseRef.current === "scanningBarcode" && !draftIdRef.current) resumeDraft(latest);
+    });
+  }, []);
+
   // ---------- Which store, and whether it's been saved before ----------
   const addStoreFromReceipt = useMutation(api.stores.addFromReceipt);
   const [isAddingStore, setIsAddingStore] = useState(false);
   const takeStoreForReceipt = (storeId: string) => {
-    setSelectedStoreId(storeId);
-    setCurrent(storeId);
-    if (state.parsedReceipt) setKeptStoreFor(`${state.parsedReceipt.id}:${storeId}`);
+    const receipt = state.parsedReceipt;
+    if (!receipt) return;
+    if (receiptStore && receiptStore.id !== storeId) {
+      reportProblem("wrong-store", receiptMeta?.storeName ?? "receipt", `we said ${receiptStore.name}, ${receiptStore.address ?? "no address"}`);
+    }
+    setReceiptPick({ receiptId: receipt.id, storeId });
   };
   const addReceiptStore = async () => {
     if (!receiptMeta?.storeName || isAddingStore) return;
@@ -1502,14 +1511,6 @@ export default function ScanTab() {
     }
   };
 
-  const wrongStoreRef = useRef<string | null>(null);
-  useEffect(() => {
-    const id = state.parsedReceipt?.id;
-    if (storeCheck?.status !== "differs" || !id || !selectedStore || wrongStoreRef.current === id) return;
-    wrongStoreRef.current = id;
-    reportProblem("wrong-store", storeCheck.receiptStore, `picked ${selectedStore.name}`);
-  }, [storeCheck, selectedStore, state.parsedReceipt?.id]);
-
   const [earlier, setEarlier] = useState<{ receiptId: string; found: EarlierReceipt; again?: boolean } | null>(null);
   const receiptBatchId = state.parsedReceipt && (earlier?.receiptId === state.parsedReceipt.id && earlier.again && earlier.found.batchId
     ? earlier.found.batchId
@@ -1518,13 +1519,14 @@ export default function ScanTab() {
   const lookedForRef = useRef<string | null>(null);
   useEffect(() => {
     const receipt = state.parsedReceipt;
-    if (!receipt || lookedForRef.current === receipt.id) return;
+    // Without a name on it, the store has to be known first.
+    if (!receipt || lookedForRef.current === receipt.id || (!receipt.metadata.storeName && !receiptStoreSettled)) return;
     lookedForRef.current = receipt.id;
     const m = receipt.metadata;
     void withTimeout(
       convexClient.query(api.scans.findSameReceipt, {
         ownerKey,
-        chainKey: chainKeyFor(m.storeName),
+        chainKey: receiptChain,
         receiptDate: m.receiptDate?.getTime(),
         receiptTime: m.receiptTime ?? undefined,
         totalCents: m.total == null ? undefined : Math.round(m.total * 100),
@@ -1542,7 +1544,7 @@ export default function ScanTab() {
       },
       (err) => console.warn("[Receipt] couldn't check for an earlier one:", err),
     );
-  }, [state.parsedReceipt, convexClient, ownerKey, chainKeyFor]);
+  }, [state.parsedReceipt, convexClient, ownerKey, receiptChain, receiptStoreSettled]);
 
   // Confirm receipt capture and start processing
   const confirmReceiptCapture = useCallback(() => {
@@ -1859,7 +1861,6 @@ export default function ScanTab() {
 
         initTorchFromVideo();
 
-        // Camera started, phase transition handled by store selection
       } catch (err) {
         console.error("Error starting barcode scanner", err);
         setCameraError(err instanceof Error ? err.message : "Unable to access camera.");
@@ -1870,7 +1871,7 @@ export default function ScanTab() {
 
   // ---------- Stop scanning when leaving Scan tab ----------
   useEffect(() => {
-    if (activeTab !== "scan") {
+    if (!scanning) {
       priceEngineRef.current?.stop();
       priceEngineRef.current = null;
 
@@ -1880,11 +1881,8 @@ export default function ScanTab() {
       return;
     }
 
-    // Only resume camera if we're past the store selection phase
-    if (state.phase !== "storeSelect") {
-      void ensureBarcodeScannerRunning();
-    }
-  }, [activeTab, ensureBarcodeScannerRunning, state.phase, torchOn, turnTorchOff]);
+    void ensureBarcodeScannerRunning();
+  }, [scanning, ensureBarcodeScannerRunning, state.phase, torchOn, turnTorchOff]);
 
   // ---------- Manage price OCR ----------
   useEffect(() => {
@@ -1967,29 +1965,9 @@ export default function ScanTab() {
 
   // ---------- UI helpers ----------
   const handleSelectStore = (storeId: string) => {
-    setSelectedStoreId(storeId);
-    setCurrent(storeId);
-    dispatch({ type: "SELECT_STORE" });
-    // Start camera after store is selected
-    void ensureBarcodeScannerRunning();
-  };
-
-  const endTrip = () => {
-    priceEngineRef.current?.stop();
-    priceEngineRef.current = null;
-    barcodeEngineRef.current?.stop();
-    barcodeEngineRef.current = null;
-    if (torchOn) void turnTorchOff();
-    
-    dispatch({ type: "END_TRIP" });
-    lastBarcodeValueRef.current = null;
-    lastBarcodeSeenAtRef.current = null;
-    lastPriceValueRef.current = null;
-    lastPriceSeenAtRef.current = null;
-    setEditedPriceCents(null);
-    setEditedPriceBasis(null);
-    setDealRemoved(false);
-    setIsStoreBrand(false);
+    setStores(null);
+    shopping.choose(storeId);
+    if (stores?.save) void saveShelfPrice(stores.save.basket, storeId);
   };
 
   const resetAll = () => {
@@ -2137,7 +2115,6 @@ export default function ScanTab() {
     const missing: string[] = [];
     
     if (!state.barcode) missing.push("product barcode");
-    if (!selectedStoreId) missing.push("store selection");
     if (priceData.priceCents === 0) missing.push("price (enter manually if OCR failed)");
     
     if (missing.length > 0) {
@@ -2170,7 +2147,8 @@ export default function ScanTab() {
     capturedCanvas: HTMLCanvasElement | null,
     detectedPrice: number | undefined,
     confirmedPrice: number,
-    barcode: string | undefined
+    barcode: string | undefined,
+    storeId: string
   ) => {
     if (!capturedCanvas) {
       if (IS_DEV) console.warn("[ScanTab Training] No captured frame to record");
@@ -2193,7 +2171,7 @@ export default function ScanTab() {
         : state.inferredPrice?.confidence === "medium" ? 0.7
         : 0.5,
       correctedPrice: confirmedPrice,
-      storeId: selectedStoreId || undefined,
+      storeId,
       barcode,
       inferredPrice: state.inferredPrice,
     });
@@ -2255,7 +2233,7 @@ export default function ScanTab() {
         }
       });
     }, 0);
-  }, [state.inferredPrice, priceData, selectedStoreId]);
+  }, [state.inferredPrice, priceData]);
 
   // ---------- Receipt save ----------
   /**
@@ -2269,11 +2247,7 @@ export default function ScanTab() {
     const receipt = state.parsedReceipt;
     if (!receipt) return;
 
-    if (!selectedStoreId) {
-      addToast({ type: "error", title: "Pick a store", message: "Choose which store this receipt is from." });
-      return;
-    }
-    if (isSaving || storeCheck?.status === "differs" || unsettledEarlier) return;
+    if (isSaving || !receiptStore || !receiptStoreSettled || unsettledEarlier) return;
 
     // Only save lines the user left matched and didn't skip. An unmatched or
     // skipped line is deliberately dropped rather than guessed at.
@@ -2293,14 +2267,14 @@ export default function ScanTab() {
 
     setIsSaving(true);
     const m = receipt.metadata;
-    const chainKey = chainKeyFor(m.storeName, storeKept);
+    const chainKey = receiptChain;
     const toCents = (n: number | null | undefined) =>
       n == null || !Number.isFinite(n) ? undefined : Math.round(n * 100);
 
     try {
       const result = await withTimeout(confirmReceiptScan({
         ownerKey: ownerKey || "anon",
-        storeId: selectedStoreId as Id<"stores">,
+        storeId: receiptStore.id as Id<"stores">,
         // The same receipt sent twice, after a lost signal, only counts once.
         batchId: receiptBatchId!,
         receiptDate: m.receiptDate?.getTime(),
@@ -2431,14 +2405,13 @@ export default function ScanTab() {
     }
   }, [
     state.parsedReceipt,
-    selectedStoreId,
+    receiptStore,
+    receiptStoreSettled,
+    receiptChain,
     isSaving,
     ownerKey,
-    storeCheck,
-    storeKept,
     unsettledEarlier,
     receiptBatchId,
-    chainKeyFor,
     convexClient,
     confirmReceiptScan,
     recordReceiptLines,
@@ -2460,7 +2433,7 @@ export default function ScanTab() {
     };
   };
 
-  const saveShelfPrice = async (basket?: { quantity: number; estimatedWeight?: number }) => {
+  const saveShelfPrice = async (basket?: { quantity: number; estimatedWeight?: number }, storeId = selectedStoreId) => {
     const validation = validateScanData();
     if (!validation.valid) {
       addToast({
@@ -2471,9 +2444,15 @@ export default function ScanTab() {
       return;
     }
 
+    // Rare: the phone couldn't tell, and they haven't said. Picking one saves it.
+    if (!storeId) {
+      setStores({ save: { basket } });
+      return;
+    }
+
     setIsSaving(true);
     try {
-      setCurrent(selectedStoreId!);
+      shopping.remember(storeId);
 
       // Upload evidence photo first when one is attached — it's the only part
       // of the save that needs a round-trip before the mutation can reference it.
@@ -2485,7 +2464,7 @@ export default function ScanTab() {
         evidenceStorageId,
         // The shopper may have picked another product than the barcode's.
         upc: state.product?.upc ? normalizeBarcode(state.product.upc) : state.normalizedBarcode || state.barcode!,
-        storeId: selectedStoreId as Id<"stores">,
+        storeId: storeId as Id<"stores">,
         priceCents: priceData.priceCents,
         priceBasis: priceData.priceBasis,
         unitPriceCents: priceData.unitPriceCents,
@@ -2521,7 +2500,8 @@ export default function ScanTab() {
         lastReadPhoto(),
         state.inferredPrice?.displayPriceCents ? state.inferredPrice.displayPriceCents / 100 : undefined,
         priceData.priceCents / 100,
-        state.barcode
+        state.barcode,
+        storeId
       );
       if (editedPriceCents !== null && state.inferredPrice?.displayPriceCents) {
         reportProblem("corrected", "shelf tag price", `read ${state.inferredPrice.displayPriceCents}, typed ${editedPriceCents}`);
@@ -2562,8 +2542,6 @@ export default function ScanTab() {
   // ---------- UI State ----------
   const statusText = useMemo(() => {
     switch (state.phase) {
-      case "storeSelect":
-        return "Select a store to start scanning";
       case "scanningBarcode":
         return "Fit the shelf tag in the box, about 6–8 inches away";
       // Receipt phases
@@ -2682,9 +2660,6 @@ export default function ScanTab() {
     state.phase === "processingReceipt" ||
     state.phase === "reviewingReceipt" ||
     state.phase === "reviewingReceiptItem";
-  const storeName =
-    (currentStore?.chainName !== "Unknown" && currentStore?.chainName) || currentStore?.name || "Store";
-
   // Handle manual product submission
   const handleManualProductSubmit = useCallback((product: {
     id: string;
@@ -2707,23 +2682,17 @@ export default function ScanTab() {
 
   return (
     <>
-      {/* Store Selection Screen - Map-first view with bottom sheet */}
-      {state.phase === "storeSelect" && (
-        <StoreMapSelect
-          stores={storeOptions}
-          lastStoreId={currentStoreId}
-          onSelectStore={handleSelectStore}
-          unfinished={drafts.map((draft) => ({
-            id: draft.id,
-            title: draft.receipt ? `Finish your ${draft.storeName} receipt` : `Read your ${draft.storeName} receipt`,
-            detail: draft.receipt ? `${draft.reviewed.length} of ${draft.receipt.items.length} items checked` : "The photo is ready",
-            onOpen: () => resumeDraft(draft),
-            onDiscard: () => {
-              setDrafts((all) => all.filter((d) => d.id !== draft.id));
-              void dropDraft(draft.id);
-            },
-          }))}
-        />
+      {/* Over the camera, which keeps running and keeps what's been scanned */}
+      {stores && (
+        <div className="absolute inset-0 z-[65] isolate">
+          <StoreMapSelect
+            stores={storeOptions ?? []}
+            lastStoreId={stores.save ? shopping.guessId : null}
+            heading={stores.save ? "Which store has this price?" : undefined}
+            onSelectStore={handleSelectStore}
+            onClose={() => setStores(null)}
+          />
+        </div>
       )}
 
       {/* Manual Product Entry - shown when product not found */}
@@ -2813,7 +2782,7 @@ export default function ScanTab() {
       )}
 
       {/* Camera View - shown during active scanning (not during manual entry) */}
-      {state.phase !== "storeSelect" && !(state.phase === "productNotFound" && addingProduct) && (
+      {!(state.phase === "productNotFound" && addingProduct) && (
         <main className="relative h-full w-full overflow-hidden bg-black text-white">
           {/* Fullscreen camera */}
           <video ref={videoRef} className="absolute inset-0 w-full h-full object-cover bg-black" autoPlay muted playsInline />
@@ -2878,7 +2847,7 @@ export default function ScanTab() {
                 onLeave={throwReceiptAway}
                 onFinishLater={finishReceiptLater}
                 isSaving={isSaving}
-                blocked={unsettledEarlier ? "Already saved. Check the top" : storeCheck?.status === "differs" ? "Choose the store first" : undefined}
+                blocked={unsettledEarlier ? "Already saved. Check the top" : receiptStoreSettled ? undefined : "Choose the store first"}
                 notices={
                   unsettledEarlier ? (
                     <SameReceiptNotice
@@ -2886,15 +2855,15 @@ export default function ScanTab() {
                       onLeave={closeReceipt}
                       onSaveAgain={() => setEarlier((e) => e && { ...e, again: true })}
                     />
-                  ) : storeCheck?.status === "differs" && selectedStore ? (
-                    <WrongStoreNotice
-                      check={storeCheck}
-                      selected={selectedStore}
+                  ) : receiptFound && storesList ? (
+                    <ReceiptStoreNotice
+                      found={receiptFound}
+                      store={receiptStore}
+                      settled={receiptStoreSettled}
                       stores={knownStores}
                       adding={isAddingStore}
                       onUse={takeStoreForReceipt}
                       onAdd={() => void addReceiptStore()}
-                      onKeep={() => takeStoreForReceipt(selectedStore.id)}
                     />
                   ) : undefined
                 }
@@ -2963,17 +2932,14 @@ export default function ScanTab() {
               <span className="size-11 shrink-0" />
             )}
 
-            {/* Leaving the store here would throw the receipt away */}
-            {state.phase !== "scanningReceiptItem" && (
-              <button
-                type="button"
-                onClick={endTrip}
-                aria-label={`${storeName}. Change store`}
-                className="flex h-11 min-w-0 items-center gap-2 rounded-full bg-black/45 px-4 backdrop-blur-md"
-              >
-                <span className="truncate text-sm font-semibold">{storeName}</span>
-                <X className="size-3.5 shrink-0 text-white/60" />
-              </button>
+            {!inReceipt && state.phase !== "scanningReceiptItem" && (
+              <StorePill
+                store={storeOptions?.find((s) => s.id === selectedStoreId) ?? null}
+                guess={storeOptions?.find((s) => s.id === shopping.guessId) ?? null}
+                looking={shopping.looking || !storesList}
+                onYes={shopping.choose}
+                onChange={() => setStores({})}
+              />
             )}
 
             <div className="flex shrink-0 items-center gap-2">
@@ -2983,42 +2949,19 @@ export default function ScanTab() {
                 </RoundButton>
               )}
 
-              {/* Barcode scan button - switches back from receipt mode */}
-              {state.phase === "scanningReceipt" && (
-                <button
-                  type="button"
-                  onClick={() => dispatch({ type: "SWITCH_TO_BARCODE" })}
-                  className="p-2 rounded-xl bg-black/50 backdrop-blur-sm border border-white/20 hover:bg-white/10 transition-colors"
-                  aria-label="Scan barcode"
-                  title="Switch to barcode scanner"
-                >
-                  <ScanBarcode className="size-5 text-white/70" />
-                </button>
-              )}
-
-              {/* Receipt auto mode toggle */}
-              {state.phase === "scanningReceipt" && !capturedReceiptImage && (
-                <button
-                  type="button"
-                  onClick={() => {
-                    setReceiptAutoMode(!receiptAutoMode);
-                    documentDetectorRef.current?.reset();
-                  }}
-                  className={`p-2 rounded-xl backdrop-blur-sm border transition-colors ${
-                    receiptAutoMode
-                      ? "bg-green-500/20 border-green-400/50 hover:bg-green-500/30"
-                      : "bg-black/50 border-white/20 hover:bg-white/10"
-                  }`}
-                  aria-label={receiptAutoMode ? "Disable auto-capture" : "Enable auto-capture"}
-                  title={receiptAutoMode ? "Auto mode ON" : "Auto mode OFF"}
-                >
-                  <Scan className={`size-5 ${receiptAutoMode ? "text-green-400" : "text-white/70"}`} />
-                </button>
-              )}
-
-              {/* Receipt gallery button */}
               {state.phase === "scanningReceipt" && !capturedReceiptImage && (
                 <>
+                  <RoundButton
+                    on={receiptAutoMode}
+                    onClick={() => {
+                      setReceiptAutoMode(!receiptAutoMode);
+                      documentDetectorRef.current?.reset();
+                    }}
+                    aria-label="Take the photo by itself"
+                    aria-pressed={receiptAutoMode}
+                  >
+                    <Scan />
+                  </RoundButton>
                   <input
                     type="file"
                     accept="image/*"
@@ -3026,41 +2969,57 @@ export default function ScanTab() {
                     className="hidden"
                     id="receipt-gallery-input"
                   />
-                  <label
-                    htmlFor="receipt-gallery-input"
-                    className="p-2 rounded-xl bg-black/50 backdrop-blur-sm border border-white/20 hover:bg-white/10 transition-colors cursor-pointer"
-                    title="Select from gallery"
-                  >
-                    <ImagePlus className="size-5 text-white/70" />
-                  </label>
+                  <RoundButton onClick={() => document.getElementById("receipt-gallery-input")?.click()} aria-label="Choose a photo">
+                    <ImagePlus />
+                  </RoundButton>
                 </>
               )}
 
-              {/* Receipt rotate button (when image captured) */}
               {state.phase === "scanningReceipt" && capturedReceiptImage && (
-                <button
-                  type="button"
-                  onClick={rotateReceiptImage}
-                  className="p-2 rounded-xl bg-black/50 backdrop-blur-sm border border-white/20 hover:bg-white/10 transition-colors"
-                  aria-label="Rotate image"
-                  title="Rotate image"
-                >
-                  <RotateCcw className="size-5 text-white/70" />
-                </button>
+                <RoundButton onClick={rotateReceiptImage} aria-label="Rotate the photo">
+                  <RotateCcw />
+                </RoundButton>
               )}
-
             </div>
           </div>
 
           {/* Receipt label + status */}
           {inReceipt && (
             <div className="pointer-events-none absolute inset-x-0 top-[calc(env(safe-area-inset-top)+5rem)] z-10 flex flex-col items-center px-4">
-              <span className="mb-3 rounded-full bg-black/60 px-4 py-1.5 text-xs font-medium uppercase tracking-wider text-white/90 backdrop-blur-sm">
-                {receiptAutoMode ? "Receipt Scan • Auto" : "Receipt Scan"}
-              </span>
               <p className="max-w-xs rounded-2xl bg-black/50 px-4 py-2 text-center text-sm text-white/80 backdrop-blur-sm">
                 {statusText}
               </p>
+              {state.phase === "scanningReceipt" && !capturedReceiptImage && (
+                <UnfinishedReceipts
+                  className="pointer-events-auto mt-3 max-h-40 w-full max-w-sm overflow-y-auto"
+                  receipts={drafts.map((draft) => ({
+                    id: draft.id,
+                    title: `${draft.receipt ? "Finish" : "Read"} your ${draft.storeName ? `${draft.storeName} ` : ""}receipt`,
+                    detail: draft.receipt ? `${draft.reviewed.length} of ${draft.receipt.items.length} items checked` : "The photo is ready",
+                    onOpen: () => resumeDraft(draft),
+                    onDiscard: () => {
+                      setDrafts((all) => all.filter((d) => d.id !== draft.id));
+                      void dropDraft(draft.id);
+                    },
+                  }))}
+                />
+              )}
+            </div>
+          )}
+
+          {/* Shelf or receipt, in the same place for both */}
+          {(state.phase === "scanningBarcode" || (state.phase === "scanningReceipt" && !capturedReceiptImage)) && (
+            <div className="absolute inset-x-0 bottom-5 z-20 flex justify-center">
+              <ModeSwitch
+                mode={inReceipt ? "receipt" : "shelf"}
+                onChange={(mode) => dispatch({ type: mode === "receipt" ? "SWITCH_TO_RECEIPT" : "SWITCH_TO_BARCODE" })}
+                unfinished={drafts.length}
+              />
+              {!inReceipt && (
+                <RoundButton onClick={() => setShowManualBarcodeEntry(true)} aria-label="Type barcode" className="absolute right-4 size-12">
+                  <Keyboard />
+                </RoundButton>
+              )}
             </div>
           )}
 
@@ -3075,26 +3034,10 @@ export default function ScanTab() {
                 ) : (
                   <p role="status" className="text-balance rounded-2xl bg-black/45 px-4 py-2 text-center text-sm backdrop-blur-md">
                     {scanSeemsStuck
-                      ? "Still looking. Pull back until the bars look sharp, or type the barcode below."
+                      ? "Still looking. Pull back until the bars look sharp, or tap the keyboard to type it."
                       : statusText}
                   </p>
                 )}
-              </div>
-              <div className="absolute inset-x-0 bottom-5 flex justify-center gap-3 px-4">
-                <button
-                  type="button"
-                  onClick={() => dispatch({ type: "SWITCH_TO_RECEIPT" })}
-                  className="flex h-12 items-center gap-2 rounded-full bg-black/45 px-5 text-sm font-medium backdrop-blur-md"
-                >
-                  <Receipt className="size-5" /> Scan a receipt
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setShowManualBarcodeEntry(true)}
-                  className="flex h-12 items-center gap-2 rounded-full bg-black/45 px-5 text-sm font-medium backdrop-blur-md"
-                >
-                  <Keyboard className="size-5" /> Type barcode
-                </button>
               </div>
             </>
           )}
@@ -3142,7 +3085,7 @@ export default function ScanTab() {
 
       {/* Receipt stability progress indicator */}
       {state.phase === "scanningReceipt" && receiptAutoMode && receiptDetection?.detected && !receiptDetection.isStable && !capturedReceiptImage && (
-        <div className="absolute inset-x-0 bottom-36 flex justify-center pointer-events-none">
+        <div className="absolute inset-x-0 bottom-48 flex justify-center pointer-events-none">
           <div className="w-32 h-1.5 bg-white/20 rounded-full overflow-hidden">
             <div 
               className="h-full bg-green-400 transition-all duration-150 ease-out rounded-full"
@@ -3154,7 +3097,7 @@ export default function ScanTab() {
 
       {/* Receipt capture/review controls at bottom */}
       {state.phase === "scanningReceipt" && (
-        <div className="absolute bottom-0 inset-x-0 p-6 pb-10 flex items-center justify-center pointer-events-auto z-10">
+        <div className={`absolute inset-x-0 ${capturedReceiptImage ? "bottom-10" : "bottom-24"} flex items-center justify-center pointer-events-auto z-10`}>
           {capturedReceiptImage ? (
             <div className="flex items-center gap-8">
               <button
@@ -3180,6 +3123,7 @@ export default function ScanTab() {
           ) : (
             <button
               onClick={manualReceiptCapture}
+              aria-label="Take the photo"
               disabled={isReceiptCapturing}
               className="group"
             >
@@ -3231,7 +3175,7 @@ export default function ScanTab() {
         onSavePrice={handleSavePrice}
         onSaveAndAddToBasket={handleSaveAndAddToBasket}
         onChangeProduct={() => setShowProductPicker(true)}
-        onChangeStore={(storeId) => setSelectedStoreId(storeId)}
+        onChangeStore={(storeId) => storeId && shopping.choose(storeId)}
         onChangePriceBasis={(basis) => setEditedPriceBasis(basis)}
         onEditPrice={(cents) => setEditedPriceCents(cents)}
         onRemoveDeal={() => setDealRemoved(true)}
