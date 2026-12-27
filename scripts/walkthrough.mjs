@@ -234,6 +234,25 @@ const walks = {
     await must(p.page.getByText("West Tharpe Street"), "which Publix it is");
     await p.look("shelf");
   },
+  // The first run on a database adds the store, and really looks up where it is.
+  async "recognizes a store that was added from a receipt"(phone) {
+    const from = { storeName: "TRADER JOE'S", storeAddress: "3888 TOWNSFAIR WAY", city: "COLUMBUS", state: "OH", zipCode: "43219" };
+    const p = await phone({ receipt: receipt({ ...from, total: (run + 7) / 100, transactionId: String(run + 7) }) });
+    await p.open();
+    await p.scanReceipt();
+    await must(p.page.getByText("0 / 2 items"), "the list of items");
+    const add = p.page.getByRole("button", { name: "Add TRADER JOE'S" });
+    const added = p.page.locator("span:not(:has(*))", { hasText: "TOWNSFAIR WAY" });
+    await must(add.or(added).first(), "the store, or an offer to add it");
+    if (await add.count()) await add.click();
+    await must(added, "the store it's from");
+    await p.look("added-store");
+    const other = await phone({ at: { latitude: 40.0493, longitude: -82.918, accuracy: 20 } });
+    await other.open();
+    await must(other.page.getByRole("button", { name: "Trader Joe's. Change store" }), "the added store, from where the phone is");
+    await other.look("in-added-store");
+    await p.page.context().close();
+  },
   async "asks about the last store when the phone can't tell"(phone) {
     const p = await phone();
     await p.openStore("Winn-Dixie");

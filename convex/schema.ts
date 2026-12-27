@@ -141,6 +141,8 @@ const schema = defineSchema({
     /** The shopper who added it from a receipt, and the chain's own number for it. */
     addedBy: v.optional(v.string()),
     storeNumber: v.optional(v.string()),
+    /** Times we've looked for where it is and not found it (placeStores.ts). */
+    placeTries: v.optional(v.number()),
     createdAt: v.number(),
   })
     .index("by_chain", ["chainId"])

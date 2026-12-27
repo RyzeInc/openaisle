@@ -88,11 +88,18 @@ which need more.
 - **Exit:** `vector.openstreetmap.org` serves the same layout, so changing the
   address in the style is enough. The files can also be downloaded and hosted.
 
-### 🔴 Geocoding — Nominatim / OpenStreetMap
-Used for store location lookup. Nominatim's usage policy forbids heavy
-automated use.
-- **Exit:** geocode **once** at store-creation time and persist `lat`/`lng`
-  (columns exist). Never geocode on a read path. Low volume, low effort.
+### 🟡 Where stores are — Nominatim / OpenStreetMap, US Census
+A store added from a receipt is looked up once, on the server, and its
+`lat`/`lng` are saved (`lib/placeStore.ts`, `convex/placeStores.ts`). Stores we
+already have at that address are used first. Never look one up on a read path.
+Nominatim allows one request a second and no heavy automated use; at most 50
+stores can be added a day. The Census is only asked about stores OpenStreetMap
+lists without a street number. Its own positions are on the street, often 200 m
+from the store, so they're never saved.
+
+- **If it stops:** new stores still save and can be chosen from the list. They
+  aren't recognized by location. Each is tried again daily, five times.
+- **Exit:** Nominatim can be self-hosted, or an admin can enter the position.
 
 ### ⚪ Platform vendors — Convex, Clerk
 Database and auth. These are infrastructure choices rather than knowledge

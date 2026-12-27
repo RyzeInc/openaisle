@@ -1,4 +1,5 @@
 import { internalMutation, internalQuery, mutation, query } from "./_generated/server";
+import { internal } from "./_generated/api";
 import { v } from "convex/values";
 import { requireAdmin, resolveOwnerForWrite } from "./lib/auth";
 import { toChainKey } from "../lib/receipt/shorthandNormalizer";
@@ -488,7 +489,10 @@ export const addFromReceipt = mutation({
         ((!!args.storeNumber && s.storeNumber === args.storeNumber) ||
           (streetNumber ? s.address?.match(/^\d+/)?.[0] === streetNumber && (!args.zipCode || !s.zipCode || s.zipCode === args.zipCode) : !s.address)),
     );
-    if (same) return { storeId: same._id, name: same.name, added: false };
+    if (same) {
+      if (same.lat === undefined) await ctx.scheduler.runAfter(0, internal.placeStores.place, { storeId: same._id });
+      return { storeId: same._id, name: same.name, added: false };
+    }
 
     const today = locations.filter((s) => s.addedBy && s.createdAt > now - 86_400_000);
     if (today.filter((s) => s.addedBy === owner.ownerKey).length >= MAX_STORES_A_DAY || today.length >= 50) {
@@ -499,6 +503,13 @@ export const addFromReceipt = mutation({
       chain = (await ctx.db.get(chainId))!;
     }
     const city = tidy(args.city);
+    const zipCode = tidy(args.zipCode, 10);
+    // One we've hidden still knows where that address is.
+    const zipOf = (text?: string) => text?.match(/\b(\d{5})(?:-\d{4})?\s*$/)?.[1];
+    const known = locations.find(
+      (s) =>
+        s.chainId === chain?._id && s.lat !== undefined && !!streetNumber && s.address?.match(/^\d+/)?.[0] === streetNumber && !!zipOf(zipCode) && zipOf(s.zipCode ?? s.address) === zipOf(zipCode),
+    );
     const storeId = await ctx.db.insert("stores", {
       chainId: chain._id,
       name: city ? `${chain.name} ${city}` : chain.name,
@@ -506,12 +517,15 @@ export const addFromReceipt = mutation({
       address: [address, city, [tidy(args.state, 2)?.toUpperCase(), tidy(args.zipCode, 10)].filter(Boolean).join(" ")].filter(Boolean).join(", ") || undefined,
       city,
       state: tidy(args.state, 2)?.toUpperCase(),
-      zipCode: tidy(args.zipCode, 10),
+      zipCode,
+      lat: known?.lat,
+      lng: known?.lng,
       phone: tidy(args.phone, 20),
       storeNumber: tidy(args.storeNumber, 20),
       addedBy: owner.ownerKey,
       createdAt: now,
     });
+    if (!known) await ctx.scheduler.runAfter(0, internal.placeStores.place, { storeId });
     return { storeId, name: city ? `${chain.name} ${city}` : chain.name, added: true };
   },
 });

@@ -27,7 +27,7 @@ export const chainOf = (store: KnownStore) => (store.chainName && store.chainNam
 const plain = (key: string) => key.replace(/-/g, "");
 
 /** "Pete's Corner" and "PETE'S CORNER MARKET" are one store. */
-function sameChain(a: string, b: string): boolean {
+export function sameChain(a: string, b: string): boolean {
   const [short, long] = [plain(a), plain(b)].sort((x, y) => x.length - y.length);
   return short.length >= 3 ? long.startsWith(short) : short === long;
 }

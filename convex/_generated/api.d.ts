@@ -32,6 +32,7 @@ import type * as market from "../market.js";
 import type * as massUpdate from "../massUpdate.js";
 import type * as messages from "../messages.js";
 import type * as offApi from "../offApi.js";
+import type * as placeStores from "../placeStores.js";
 import type * as posts from "../posts.js";
 import type * as priceConsensus from "../priceConsensus.js";
 import type * as priceEvidence from "../priceEvidence.js";
@@ -79,6 +80,7 @@ declare const fullApi: ApiFromModules<{
   massUpdate: typeof massUpdate;
   messages: typeof messages;
   offApi: typeof offApi;
+  placeStores: typeof placeStores;
   posts: typeof posts;
   priceConsensus: typeof priceConsensus;
   priceEvidence: typeof priceEvidence;
