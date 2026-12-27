@@ -409,7 +409,7 @@ export const confirmReceiptScan = mutation({
       const name = product?.name || item.productName || `UPC ${item.upc}`;
       const brand = product?.brand;
       const sizeText = product?.sizeText;
-      const searchText = [name, brand, item.upc].filter(Boolean).join(" ");
+      const searchText = searchTextFor({ name, brand, upc: item.upc });
       
       // 2) Record observation
       await ctx.db.insert("priceObservations", {

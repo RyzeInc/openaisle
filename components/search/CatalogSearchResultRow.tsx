@@ -6,6 +6,7 @@ import { cn } from "@/lib/utils";
 import type { PricedWithDeal } from "@/lib/deal";
 import { DealLine } from "@/components/ui/deal-line";
 import { AddStepper } from "@/components/ui/add-stepper";
+import { hasNoBarcode } from "@/lib/productNames";
 import { Package, Store, TrendingDown } from "lucide-react";
 
 export interface CatalogSearchItem {
@@ -157,7 +158,7 @@ export function CatalogSearchResultRow({
           </div>
 
           {/* UPC (small) */}
-          <p className="text-[10px] text-zinc-400 font-mono mt-1">{item.upc}</p>
+          <p className="text-[10px] text-zinc-400 font-mono mt-1">{hasNoBarcode(item.upc) ? "No barcode yet" : item.upc}</p>
         </div>
 
         {/* Add to Basket */}

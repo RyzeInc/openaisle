@@ -15,6 +15,7 @@ import { VisionPriceEngine, TAG_IMAGE_MAX_EDGE } from "../../lib/scanner/visionP
 import { grabFrame, shelfCropFromBarcode, videoRectToDisplay } from "../../lib/scanner/focusBox";
 import { readShelfLabel, type LabelReadResult } from "../../lib/scanner/labelProvider";
 import { receiptLines, receiptUnitPrice } from "@/lib/receipt/receiptPrice";
+import { hasNoBarcode } from "@/lib/productNames";
 
 import { useOwnerKey } from "@/lib/useOwnerKey";
 import { useLocalStoreIds } from "@/lib/useLocalStoreIds";
@@ -1003,6 +1004,22 @@ export default function ScanTab() {
     }
   }, []);
 
+  // The light is for seeing through the camera, so it goes off once a receipt's
+  // photo is taken or a form covers the view.
+  const lightForRetakeRef = useRef(false);
+  const cameraHidden =
+    (state.phase === "scanningReceipt" && !!capturedReceiptImage) ||
+    state.phase === "processingReceipt" ||
+    state.phase === "reviewingReceipt" ||
+    state.phase === "reviewingReceiptItem" ||
+    (state.phase === "productNotFound" && addingProduct);
+  useEffect(() => {
+    if (state.phase !== "scanningReceipt") lightForRetakeRef.current = false;
+    if (!cameraHidden || !torchOn) return;
+    lightForRetakeRef.current = state.phase === "scanningReceipt";
+    void turnTorchOff();
+  }, [cameraHidden, torchOn, state.phase, turnTorchOff]);
+
   const toggleTorch = async () => {
     const track = videoTrackRef.current;
     if (!track) return;
@@ -1339,6 +1356,11 @@ export default function ScanTab() {
     setCapturedReceiptImage(null);
     setIsReceiptCapturing(false);
     documentDetectorRef.current?.reset();
+    // They had the light on for the first one.
+    if (lightForRetakeRef.current && videoTrackRef.current) {
+      lightForRetakeRef.current = false;
+      void enableTorch(videoTrackRef.current).then(setTorchOn);
+    }
   }, []);
 
   // Rotate receipt image
@@ -1451,6 +1473,22 @@ export default function ScanTab() {
     }
   }, [receiptItem, receiptStoreName]);
 
+  // An item without a match gets one more look when it's opened. The shop
+  // listings take two searches at a time, so a long receipt can't ask for all.
+  const lookedAgainRef = useRef<string | null>(null);
+  useEffect(() => {
+    if (state.phase !== "reviewingReceiptItem") {
+      lookedAgainRef.current = null;
+      return;
+    }
+    if (!receiptItem || receiptItem.matchedProduct || receiptItem.packageRead) return;
+    if (lookedAgainRef.current === receiptItem.id) return;
+    lookedAgainRef.current = receiptItem.id;
+    void handleReceiptProductSearch(
+      receiptItem.searchQuery || [receiptItem.brand, receiptItem.productName].filter(Boolean).join(" "),
+    );
+  }, [state.phase, receiptItem, handleReceiptProductSearch]);
+
   /**
    * Link the open receipt line to the product the shopper chose or scanned.
    * It's only remembered for next time once the receipt is saved, after the
@@ -1472,7 +1510,7 @@ export default function ScanTab() {
         scannedBarcode,
         replacedUpc: receiptItem.replacedUpc ?? (before !== product.upc ? before : undefined),
         // A photo of the package stays with it, not with what we took it for.
-        photo: before && before !== product.upc ? undefined : receiptItem.photo,
+        photo: before && before !== product.upc && !hasNoBarcode(before) ? undefined : receiptItem.photo,
         checkNote: undefined,
         skipped: false,
         userCorrected: true,
@@ -1545,9 +1583,9 @@ export default function ScanTab() {
       // Nobody lists it, but the barcode still says which product it is. Keep
       // the name if the shopper has already settled it.
       const known = receiptItem.matchedProduct;
-      const settled = known && !known.nameFrom && normalizeBarcode(known.upc) === upc;
+      const settled = known && !known.nameFrom && (hasNoBarcode(known.upc) || normalizeBarcode(known.upc) === upc);
       linkReceiptItem(
-        settled ? known : { upc, name: receiptItem.productName, brand: receiptItem.brand ?? undefined, nameFrom: "reader" },
+        settled ? { ...known, upc } : { upc, name: receiptItem.productName, brand: receiptItem.brand ?? undefined, nameFrom: "reader" },
         true,
       );
       addToast({
@@ -2105,7 +2143,7 @@ export default function ScanTab() {
             rawText: i.rawText || i.productName,
             normalized: normalizeShorthand(i.rawText || i.productName).normalized,
             predictedName: i.productName,
-            predictedUpc: i.matchedProduct?.upc,
+            predictedUpc: hasNoBarcode(i.matchedProduct?.upc) ? undefined : i.matchedProduct?.upc,
             predictedConfidence:
               i.matchConfidence === "high" ? 0.9 : i.matchConfidence === "medium" ? 0.6 : 0.3,
             matchMethod: i.matchMethod,

@@ -5,13 +5,17 @@
 
 import type { Doc, Id } from "../_generated/dataModel";
 import type { MutationCtx, QueryCtx } from "../_generated/server";
+import { hasNoBarcode, joinInitials } from "../../lib/productNames";
 
 /** What the search index reads. Set whenever a name, brand or barcode is. */
 export function searchTextFor(product: { name?: string; brand?: string; upc: string }): string {
-  return [product.name, product.brand, product.upc].filter(Boolean).join(" ");
+  const { name, brand, upc } = product;
+  // "e.l.f." has to be found by typing "elf" as well.
+  const initials = brand && joinInitials(brand).trim() !== brand ? joinInitials(brand).trim() : undefined;
+  return [name, brand, initials, hasNoBarcode(upc) ? undefined : upc].filter(Boolean).join(" ");
 }
 
-const plain = (text: string) => text.toLowerCase().replace(/['’]/g, "");
+const plain = (text: string) => joinInitials(text).toLowerCase().replace(/['’]/g, "");
 
 /** Products with every word in their name or brand, "hills" and "Hill's" alike. */
 export async function findInCatalog(

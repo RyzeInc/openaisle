@@ -5,6 +5,8 @@
  * Designed for local-first architecture (normalize before local DB lookup).
  */
 
+import { hasNoBarcode } from "./productNames";
+
 // ============================================
 // TYPES
 // ============================================
@@ -206,6 +208,7 @@ export function validateBarcode(barcode: string): BarcodeValidationResult {
  * Per OFF guidelines: pad with leading zeros to 13 digits.
  */
 export function normalizeBarcode(barcode: string): string {
+  if (hasNoBarcode(barcode)) return barcode;
   const cleaned = barcode.replace(/\D/g, "");
   
   if (cleaned.length === 0) return "";

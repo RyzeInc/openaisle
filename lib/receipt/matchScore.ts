@@ -7,6 +7,7 @@
 // been bought at that store. A wrong link files a price under the wrong
 // product, so when the brand can't be confirmed the shopper is asked.
 
+import { joinInitials } from "@/lib/productNames";
 import type { ConfidenceLevel } from "./types";
 
 /** Brands sold only by one chain, with the store names they belong to. */
@@ -32,7 +33,7 @@ const FILLER = new Set(
 );
 
 function plain(text: string): string {
-  return text
+  return joinInitials(text)
     .normalize("NFD")
     .replace(/[\u0300-\u036f]/g, "")
     .toLowerCase()

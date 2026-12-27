@@ -52,13 +52,35 @@ export async function searchFood(query: string): Promise<PublicProduct[]> {
 
 const OTHER_SECTIONS = ["openpetfoodfacts", "openbeautyfacts", "openproductsfacts"];
 
-/** They block anyone who searches more than 10 times a minute. */
-const PER_MINUTE = 9;
-/** What matching a receipt may use, so a search someone types still goes through. */
-const PER_MINUTE_AUTOMATIC = 5;
-
-let searchTimes: number[] = [];
-const answers = new Map<string, Promise<PublicProduct[] | null>>();
+/**
+ * Remembers answers, and stays under a limit per minute. Null when it can't ask
+ * now or got no answer. Matching a receipt may only use part of the limit, so a
+ * search someone types still goes through.
+ */
+function limited(perMinute: number, automaticPerMinute: number, ask: (query: string) => Promise<PublicProduct[] | null>) {
+  let times: number[] = [];
+  const answers = new Map<string, Promise<PublicProduct[] | null>>();
+  return {
+    search(query: string, automatic: boolean): Promise<PublicProduct[] | null> {
+      const key = query.trim().toLowerCase();
+      const before = answers.get(key);
+      if (before) return before;
+      const now = Date.now();
+      times = times.filter((t) => now - t < 60_000);
+      if (times.length >= (automatic ? automaticPerMinute : perMinute)) return Promise.resolve(null);
+      times.push(now);
+      const answer = ask(key);
+      answers.set(key, answer);
+      // Not an answer worth keeping.
+      void answer.then((found) => found === null && answers.delete(key));
+      return answer;
+    },
+    forget() {
+      times = [];
+      answers.clear();
+    },
+  };
+}
 
 async function askOtherSections(query: string): Promise<PublicProduct[] | null> {
   const params = new URLSearchParams({
@@ -80,29 +102,39 @@ async function askOtherSections(query: string): Promise<PublicProduct[] | null> 
   return found.every((f) => f === null) ? null : found.flatMap((f) => f ?? []);
 }
 
+/** They block anyone who searches more than 10 times a minute. */
+const otherSections = limited(9, 5, askOtherSections);
+
 /**
  * Pet food, beauty and household products. Null when none of them answered, or
  * when asking now would get this person blocked.
  */
 export function searchOtherSections(query: string, automatic = false): Promise<PublicProduct[] | null> {
-  const key = query.trim().toLowerCase();
-  const before = answers.get(key);
-  if (before) return before;
+  return otherSections.search(query, automatic);
+}
 
-  const now = Date.now();
-  searchTimes = searchTimes.filter((t) => now - t < 60_000);
-  if (searchTimes.length >= (automatic ? PER_MINUTE_AUTOMATIC : PER_MINUTE)) return Promise.resolve(null);
-  searchTimes.push(now);
+/** Through our own server, because UPCitemdb doesn't answer browsers. */
+async function askShopListings(query: string): Promise<PublicProduct[] | null> {
+  try {
+    return (await getJson(`/api/products/listings?q=${encodeURIComponent(query)}`)).products ?? [];
+  } catch {
+    return null;
+  }
+}
 
-  const answer = askOtherSections(key);
-  answers.set(key, answer);
-  // Not an answer worth keeping.
-  void answer.then((found) => found === null && answers.delete(key));
-  return answer;
+/** They allow 2 every half minute and 40 a day, for everyone together. */
+const shopListings = limited(4, 2, askShopListings);
+
+/**
+ * What shops sell, from UPCitemdb. It lists far more than Open Food Facts, but
+ * it's strictly limited, so ask it last. Null when it didn't answer.
+ */
+export function searchShopListings(query: string, automatic = false): Promise<PublicProduct[] | null> {
+  return shopListings.search(query, automatic);
 }
 
 /** For tests. */
 export function forgetSearches() {
-  searchTimes = [];
-  answers.clear();
+  otherSections.forget();
+  shopListings.forget();
 }

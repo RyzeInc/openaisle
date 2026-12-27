@@ -17,6 +17,7 @@ import {
   ScanBarcode,
 } from "lucide-react";
 import type { ReceiptItem, ProductSearchResult } from "@/lib/receipt/types";
+import { hasNoBarcode, nameKey } from "@/lib/productNames";
 import { ReceiptPriceDetail } from "./ReceiptPriceDetail";
 
 interface ReceiptItemReviewProps {
@@ -45,6 +46,7 @@ interface ReceiptItemReviewProps {
  * Allows user to:
  * - Confirm matched product
  * - Scan the package's barcode, or search for the product
+ * - Save it by name, when no barcode turned up
  * - Edit price/quantity
  * - Skip item
  */
@@ -65,24 +67,29 @@ export function ReceiptItemReview({
   className,
 }: ReceiptItemReviewProps) {
   const [isEditing, setIsEditing] = React.useState(false);
-  // With nothing linked, picking a product is the whole job.
-  const [showSearch, setShowSearch] = React.useState(!item.matchedProduct);
+  // Open when there's something to pick from, or a search to try again.
+  const [showSearch, setShowSearch] = React.useState(
+    !item.matchedProduct && (!!item.suggestions?.length || !!item.searchFailed || !!item.replacedUpc),
+  );
   const [searchQuery, setSearchQuery] = React.useState([item.brand, item.productName].filter(Boolean).join(" "));
   const [editedPrice, setEditedPrice] = React.useState(item.totalPrice.toFixed(2));
   const [editedQuantity, setEditedQuantity] = React.useState(item.quantity.toString());
 
-  // A guessed name has to be looked at, so it opens ready to fix.
+  // A name nobody has confirmed has to be looked at, so it opens ready to fix.
   const product = item.matchedProduct;
+  const read = item.packageRead;
   const isGuess = product?.nameFrom === "reader";
-  const [isNaming, setIsNaming] = React.useState(isGuess);
-  const [name, setName] = React.useState(product?.name ?? "");
-  const [brand, setBrand] = React.useState(product?.brand ?? item.brand ?? "");
-  const [size, setSize] = React.useState(product?.sizeText ?? item.sizeText ?? "");
+  const [isNaming, setIsNaming] = React.useState(isGuess || !product);
+  const [name, setName] = React.useState(product?.name ?? read?.name ?? item.productName);
+  const [brand, setBrand] = React.useState(product?.brand ?? read?.brand ?? item.brand ?? "");
+  const [size, setSize] = React.useState(product?.sizeText ?? read?.sizeText ?? item.sizeText ?? "");
 
   // With a barcode the product is certain, so only its name can be wrong.
+  // Without one, the name is all there is.
   const hasItsBarcode = !!product && (item.scannedBarcode || item.matchMethod === "upc_receipt");
-  const canSayWrong = !!product && !isGuess && !isNaming && (hasItsBarcode || !!onWrong);
-  const read = item.packageRead;
+  const isByName = hasNoBarcode(product?.upc);
+  const onlyNameCanBeWrong = hasItsBarcode || isByName;
+  const canSayWrong = !!product && !isGuess && !isNaming && (onlyNameCanBeWrong || !!onWrong);
   const isReadingPhoto = !!item.photo && !item.photo.storageId && (isGuess || !product);
 
   // A photo of the package has just been read: use what it says.
@@ -101,19 +108,23 @@ export function ReceiptItemReview({
   }, [read, product, onSearchProduct]);
 
   const saveName = () => {
-    if (!product || !name.trim()) return;
-    const changed = name.trim() !== product.name || brand.trim() !== (product.brand ?? "");
+    if (!name.trim()) return;
+    const named = { name: name.trim(), brand: brand.trim() || undefined, sizeText: size.trim() || undefined };
+    const before = product ?? { name: item.productName, brand: item.brand };
+    const changed = named.name !== before.name || brand.trim() !== (before.brand ?? "");
+    // Until someone scans it, its name stands in for the barcode.
+    const byName = !product || isByName;
+    const upc = byName ? nameKey(named) : product.upc;
     onEdit({
-      matchedProduct: {
-        ...product,
-        name: name.trim(),
-        brand: brand.trim() || undefined,
-        sizeText: size.trim() || undefined,
-        nameFrom: undefined,
-      },
-      matchConfidence: "high",
+      matchedProduct: { ...product, ...named, upc, nameFrom: undefined },
+      matchConfidence: byName ? "medium" : "high",
+      ...(byName && {
+        matchMethod: "user_selected",
+        searchFailed: false,
+        replacedUpc: item.replacedUpc ?? (product && product.upc !== upc ? product.upc : undefined),
+      }),
       checkNote: undefined,
-      nameCorrected: item.nameCorrected || changed,
+      nameCorrected: item.nameCorrected || (changed && !byName),
       ...(changed && {
         userCorrected: true,
         correctedData: { productName: name.trim() },
@@ -166,7 +177,6 @@ export function ReceiptItemReview({
     <div className={cn(
       "fixed inset-x-0 bottom-0 z-50 bg-[#F4EFE6] rounded-t-3xl shadow-2xl",
       "max-h-[94%] overflow-y-auto overscroll-contain",
-      "pb-[calc(env(safe-area-inset-bottom)+16px)]",
       className
     )}>
       {/* Handle bar */}
@@ -174,7 +184,7 @@ export function ReceiptItemReview({
         <div className="w-10 h-1 rounded-full bg-black/20 mx-auto" />
       </div>
       
-      <div className="px-4 pb-4 space-y-4">
+      <div className="px-4 pb-[calc(env(safe-area-inset-bottom)+4px)] space-y-4">
         {/* Header */}
         <div className="flex items-start justify-between">
           <div>
@@ -211,12 +221,22 @@ export function ReceiptItemReview({
                 <p className="text-sm text-black/70">
                   {isReadingPhoto
                     ? "Reading the name off your photo…"
-                    : isGuess && read
+                    : (isGuess || !product) && read
                     ? "We read this off your photo. Check it against the package."
+                    : !product && isSearching
+                    ? "Looking for its barcode… You can save it by name either way."
                     : isGuess && item.searchFailed
                     ? "The product database is busy, so this name is our guess from the receipt. Look it up again, or check it against the package."
                     : isGuess
                     ? "No product database lists this barcode, so this name is our guess from the receipt. Take a photo of the package to read its name, or type it."
+                    : !product && item.searchFailed
+                    ? "The product search didn't answer. Try it again below, or save it by name."
+                    : !product && item.replacedUpc
+                    ? "Thanks, we've taken that one off. Pick the right one below, or save it by name."
+                    : !product && results.some((r) => r.matchScore > 0.5)
+                    ? "Is it one of the products listed below? If not, you can save it by name."
+                    : !product
+                    ? "We couldn't find its barcode, and that's OK. If the name is right, you can save it."
                     : "Type it the way the package does."}
                 </p>
               ) : (
@@ -228,13 +248,13 @@ export function ReceiptItemReview({
                 </>
               )}
               
-              {isNaming ? null : product ? (
+              {!isNaming && product && (
                 <div className="flex flex-wrap items-center gap-2 mt-2">
-                  {!item.checkNote && <ConfidencePill confidence={item.matchConfidence} />}
+                  {!item.checkNote && !isByName && <ConfidencePill confidence={item.matchConfidence} />}
                   <span className="text-xs text-black/40">
-                    {item.scannedBarcode || item.matchMethod === "upc_receipt" ? "from its barcode" : `via ${item.matchMethod.replace("_", " ")}`}
+                    {isByName ? "no barcode yet" : hasItsBarcode ? "from its barcode" : `via ${item.matchMethod.replace("_", " ")}`}
                   </span>
-                  {hasItsBarcode && (
+                  {onlyNameCanBeWrong && (
                     <button
                       onClick={() => setIsNaming(true)}
                       className="-my-3 ml-auto flex h-11 items-center gap-1 text-sm font-medium text-[#5a37e0]"
@@ -244,16 +264,6 @@ export function ReceiptItemReview({
                     </button>
                   )}
                 </div>
-              ) : (
-                <p className="mt-2 text-sm font-medium text-amber-700">
-                  {isReadingPhoto
-                    ? "Reading the name off your photo…"
-                    : item.searchFailed
-                    ? "The product search didn't answer. Try it again below."
-                    : item.replacedUpc
-                    ? "Thanks, we've taken that one off. Which product is it?"
-                    : "Not matched to a product yet"}
-                </p>
               )}
             </div>
           </div>
@@ -281,7 +291,7 @@ export function ReceiptItemReview({
                   />
                 </label>
               ))}
-              {!isGuess && (
+              {product && !isGuess && (
                 <Button type="submit" className="w-full" disabled={!name.trim()}>
                   Save name
                 </Button>
@@ -313,22 +323,23 @@ export function ReceiptItemReview({
 
           {/* The barcode on the package settles it; a search is a good guess. */}
           <p className="mt-4 text-sm text-black/60">
-            {item.matchedProduct ? "Not the right product?" : "Have the product with you? Scan it, or add a photo and we'll read its name."}
+            {isByName
+              ? "Have the product with you? Scan it to add its barcode."
+              : product
+              ? "Not the right product?"
+              : "Have the product with you? Scan it, or add a photo and we'll read its name."}
           </p>
           <div className="mt-2 flex gap-2">
             {onScanBarcode && (
               <button
                 onClick={onScanBarcode}
-                className={cn(
-                  "flex h-12 flex-1 items-center justify-center gap-2 rounded-xl text-sm font-semibold",
-                  item.matchedProduct ? "bg-[#6c47ff]/10 text-[#5a37e0]" : "bg-[#6c47ff] text-white",
-                )}
+                className="flex h-12 flex-1 items-center justify-center gap-2 rounded-xl bg-[#6c47ff]/10 text-sm font-semibold text-[#5a37e0]"
               >
                 <ScanBarcode className="size-5" />
                 Scan barcode
               </button>
             )}
-            {!showSearch && (
+            {!showSearch && searchResults.length === 0 && (
               <button
                 onClick={() => setShowSearch(true)}
                 className="flex h-12 flex-1 items-center justify-center gap-2 rounded-xl bg-black/5 text-sm font-semibold text-black/70"
@@ -341,7 +352,7 @@ export function ReceiptItemReview({
         </div>
         
         {/* Product Search */}
-        {showSearch && (
+        {(showSearch || searchResults.length > 0) && (
           <div className="p-4 rounded-2xl bg-white/70 border border-black/10 space-y-3">
             <p className="text-sm text-black/60">{onScanBarcode ? "Or search by name" : "Search by name"}</p>
             <form onSubmit={handleSearch} className="flex items-center gap-2">
@@ -386,7 +397,7 @@ export function ReceiptItemReview({
                     <div className="flex-1 min-w-0">
                       <p className="text-sm font-medium text-black truncate">{result.name}</p>
                       <p className="truncate text-xs text-black/50">
-                        {[result.brand, result.sizeText].filter(Boolean).join(" · ") || `Barcode ${result.upc}`}
+                        {[result.brand, result.sizeText].filter(Boolean).join(" · ") || (hasNoBarcode(result.upc) ? "No barcode yet" : `Barcode ${result.upc}`)}
                       </p>
                     </div>
                   </button>
@@ -462,7 +473,7 @@ export function ReceiptItemReview({
         </div>
         
         {/* Flags/Warnings */}
-        {product && !isGuess && item.matchConfidence !== "high" && !item.checkNote && (
+        {product && !isGuess && !isByName && item.matchConfidence !== "high" && !item.checkNote && (
           <div className="p-3 rounded-xl bg-amber-50 border border-amber-200/50 flex items-start gap-2">
             <AlertCircle className="size-4 text-amber-600 shrink-0 mt-0.5" />
             <div className="text-sm text-amber-800">
@@ -477,11 +488,11 @@ export function ReceiptItemReview({
           </div>
         )}
         
-        {/* Actions */}
-        <div className="flex gap-2 pt-2">
+        {/* Actions. Always in view, however long the form gets. */}
+        <div className="sticky bottom-0 z-10 -mx-4 flex gap-2 border-t border-black/5 bg-[#F4EFE6] px-4 py-3">
           {canSayWrong ? (
             <button
-              onClick={hasItsBarcode ? () => setIsNaming(true) : onWrong}
+              onClick={onlyNameCanBeWrong ? () => setIsNaming(true) : onWrong}
               className="flex-1 flex items-center justify-center gap-2 rounded-2xl px-4 py-3.5 bg-red-50 text-red-700 font-medium"
             >
               <X className="size-4" />
@@ -501,11 +512,11 @@ export function ReceiptItemReview({
               if (isNaming) saveName();
               onConfirm();
             }}
-            disabled={!product || isReadingPhoto || (isNaming && !name.trim())}
+            disabled={isReadingPhoto || (isNaming && !name.trim())}
             className="disabled:bg-black/10 disabled:text-black/40 flex-1 flex items-center justify-center gap-2 rounded-2xl px-4 py-3.5 bg-[#6c47ff] text-white font-medium active:scale-[0.98] transition-transform"
           >
             <Check className="size-4" />
-            {!product ? "Scan or search first" : isNaming ? "Name is right" : "Confirm"}
+            {isNaming ? "Name is right" : "Confirm"}
           </button>
         </div>
         {canSayWrong && (

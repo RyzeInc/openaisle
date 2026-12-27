@@ -1,4 +1,5 @@
 import type { Promotion } from "@/lib/deal";
+import { hasNoBarcode } from "@/lib/productNames";
 import { parsePackageSize } from "@/lib/scanner/packageSize";
 import type { ParsedReceipt, ReceiptItem } from "./types";
 
@@ -107,8 +108,8 @@ export function receiptLines(items: ParsedReceipt["items"]) {
     .map((item) => ({
       text: item.rawText || item.productName,
       productName: item.matchedProduct?.name || item.productName,
-      brand: item.brand || undefined,
-      upc: item.matchedProduct?.upc || undefined,
+      brand: item.matchedProduct?.brand || item.brand || undefined,
+      upc: hasNoBarcode(item.matchedProduct?.upc) ? undefined : item.matchedProduct?.upc || undefined,
       quantity: Number.isFinite(item.quantity) ? item.quantity : undefined,
       unit: item.unit || undefined,
       unitPriceCents: cents(item.unitPrice),

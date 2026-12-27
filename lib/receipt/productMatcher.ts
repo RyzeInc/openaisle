@@ -8,8 +8,9 @@
  *   1. UPC printed on the receipt line          → exact, free. If no database
  *      lists it, the name is only a guess and the shopper is asked to check it
  *   2. Learned shorthand memory (our own DB)    → instant, free, improves with use
- *   3. Open Food Facts search, all sections     → network, generic
- *   4. Unmatched → user picks, and we LEARN it  → feeds step 2 forever
+ *   3. Open Food Facts search, all sections     → network, generic. Then what
+ *      shops list, which is limited, so only when nothing there fits
+ *   4. Unmatched → user picks or names it, and we LEARN it → feeds step 2 forever
  *
  * How a search result is judged (brand, store, name) is in matchScore.ts.
  *
@@ -27,7 +28,8 @@ import type {
   ConfidenceLevel,
   MatchMethod,
 } from "./types";
-import { ProductSearchError, searchFood, searchOtherSections, type PublicProduct } from "@/lib/publicSearch";
+import { joinInitials } from "@/lib/productNames";
+import { ProductSearchError, searchFood, searchOtherSections, searchShopListings, type PublicProduct } from "@/lib/publicSearch";
 import { normalizeShorthand } from "./shorthandNormalizer";
 import {
   brandAgrees,
@@ -84,7 +86,7 @@ async function findByBarcode(upc: string): Promise<MatchedProduct | null> {
   let response: Response;
   try {
     // Longer than the search: several databases may be asked in turn.
-    response = await fetch(`/api/products/${upc}`, { signal: AbortSignal.timeout(15_000) });
+    response = await fetch(`/api/products/${encodeURIComponent(upc)}`, { signal: AbortSignal.timeout(15_000) });
   } catch (err) {
     throw new ProductSearchError(String(err));
   }
@@ -158,6 +160,7 @@ function rank(
   products: PublicProduct[],
   line: { productName: string; brand?: string | null },
   storeName?: string | null,
+  fromShops: ReadonlySet<PublicProduct> = new Set(),
 ): ProductSearchResult[] {
   const seen = new Set<string>();
   return products
@@ -168,7 +171,8 @@ function rank(
       const abroad = countries.length > 0 && !countries.includes("en:united-states");
       let matchScore = Math.max(0, scoreProduct(line, product) - (abroad ? 0.25 : 0));
       // Fine to suggest, not to assume: the same code is another item elsewhere.
-      if (p.code.length > 8 && isStoreMadeCode(p.code)) matchScore = Math.min(matchScore, 0.75);
+      // And shops list each size and shade apart, which a receipt can't settle.
+      if ((p.code.length > 8 && isStoreMadeCode(p.code)) || fromShops.has(p)) matchScore = Math.min(matchScore, 0.7 + matchScore / 20);
       return {
         ...product,
         matchScore,
@@ -183,7 +187,7 @@ function rank(
 /** Wordings to try, most exact first. */
 export function searchPhrases(line: { productName: string; brand?: string | null; searchQuery?: string }): string[] {
   const brand = brandKeywords(line.brand).join(" ");
-  const words = line.productName
+  const words = joinInitials(line.productName)
     .toLowerCase()
     .replace(/\d+(\.\d+)?\s*(oz|lb|lbs|g|kg|ml|l|ct|pk)\b/g, " ")
     .replace(/[^a-z0-9' ]+/g, " ")
@@ -208,6 +212,7 @@ async function findProducts(
   typed = false,
 ): Promise<ProductSearchResult[]> {
   const found: PublicProduct[] = [];
+  const fromShops = new Set<PublicProduct>();
   const best = () => rank(found, line, storeName)[0]?.matchScore ?? 0;
   // Without a brand nothing scores "high", so a decent fit is as good as it gets.
   const goodEnough = line.brand ? 0.9 : 0.7;
@@ -240,8 +245,19 @@ async function findProducts(
     await food();
     if (best() < goodEnough) await others();
   }
+  // Nothing that could be linked. Loose produce has no barcode to find.
+  if (scoreToLevel(best()) === "low" && (typed || line.brand)) {
+    // The reader leaves letters it couldn't make out of its own wording.
+    const listed = await searchShopListings(joinInitials(line.searchQuery ?? "").trim() || phrases[0], !typed);
+    for (const product of listed ?? []) {
+      if (isStoreMadeCode(product.code)) continue; // Some shops list their own numbers.
+      fromShops.add(product);
+      found.push(product);
+    }
+    if (listed) answered = true;
+  }
   if (!answered) throw failure ?? new ProductSearchError("No product database answered");
-  return rank(found, line, storeName);
+  return rank(found, line, storeName, fromShops);
 }
 
 /**
@@ -275,7 +291,7 @@ export async function searchProductsForItem(
 
 /** What someone types can hold the brand, so products with every word come first. */
 function byWordsTyped(query: string, products: ProductSearchResult[]): ProductSearchResult[] {
-  const plain = (text: string) => text.toLowerCase().replace(/['’]/g, "");
+  const plain = (text: string) => joinInitials(text).toLowerCase().replace(/['’]/g, "");
   const words = plain(query).split(/[^\p{L}\p{N}]+/u).filter(Boolean).map((w) => (w.length > 3 ? w.replace(/s$/, "") : w));
   const missing = (p: ProductSearchResult) => {
     const inside = plain(`${p.brand ?? ""} ${p.name}`);

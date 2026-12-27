@@ -18,6 +18,7 @@ import { useMemo, useState, useCallback } from "react";
 import type { PricedWithDeal } from "@/lib/deal";
 import { DealLine } from "@/components/ui/deal-line";
 import { DataCredit } from "@/components/find/DataCredit";
+import { hasNoBarcode } from "@/lib/productNames";
 
 export default function ProductDetailPage() {
   const params = useParams();
@@ -356,7 +357,7 @@ export default function ProductDetailPage() {
       )}
       
       {/* UPC */}
-      {product.upc && (
+      {product.upc && !hasNoBarcode(product.upc) && (
         <div className="px-4 pt-4">
           <p className="text-xs text-zinc-400">
             UPC: {product.upc}

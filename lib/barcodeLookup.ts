@@ -1,6 +1,6 @@
 /**
- * Finds a product by its barcode in the public databases. The lookup itself
- * only works on a server.
+ * Finds a product by its barcode, or shop listings by name, in the public
+ * databases. Asking them only works on a server.
  *
  * Open Food Facts keeps pet food, beauty and household goods on sister sites,
  * and `product_type=all` asks them all at once. UPCitemdb is a general list
@@ -8,6 +8,8 @@
  * so it goes last and every answer should be saved (see `listingToSave`). Only
  * its facts are used: the photos belong to the shops.
  */
+
+import { normalizeBarcode, validateBarcode } from "./barcodeUtils";
 
 const USER_AGENT = "OpenAisle - Web - Version 1.0 - https://openaisle.app";
 const TIMEOUT_MS = 6000;
@@ -160,9 +162,11 @@ export function cleanListing(item: { title?: string; brand?: string; category?: 
       .trim();
   const brand = text(item.brand) || undefined;
   let name = text(item.title)
+    // Selling points after the size: ".08 fl oz: Paraben-Free, Vegan".
+    .replace(/(\d\s*(?:fl\.? ?oz|oz|ounces?|ct|count))\.?\s*:.*$/i, "$1")
     .replace(/\(\s*(?:pack|case|set) of \d+\s*\)|\(B0[A-Z0-9]{8}\)|,?\s*\b\d+[\s-]*(?:pack|pk|count case)\b/gi, "")
     // The listing may be for a case of them, so its size isn't trusted.
-    .replace(/[\s,-]*\b\d+(?:\.\d+)?[\s-]*(?:fl\.? ?oz|oz|ounces?|lbs?|pounds?)\.?(?:\s+(?:bag|can|pouch|box|bottle|jar|tub))?[\s,]*$/i, "")
+    .replace(/[\s,/-]*\.?\b\d+(?:\.\d+)?[\s-]*(?:fl\.? ?oz|oz|ounces?|lbs?|pounds?)\.?(?:\s+(?:bag|can|pouch|box|bottle|jar|tub))?[\s,]*$/i, "")
     .replace(/[\s,-]+$/, "")
     .trim();
   if (brand && name.toLowerCase().startsWith(`${brand.toLowerCase()} `)) name = name.slice(brand.length + 1).trim();
@@ -193,8 +197,11 @@ export function listingToSave(product: ListedProduct, source: string, upc: strin
   };
 }
 
-/** UPCitemdb said to slow down. Asking sooner only gets refused again. */
-let listPausedUntil = 0;
+/**
+ * UPCitemdb said to slow down. Asking sooner only gets refused again. Searches
+ * by name have their own, tighter limit, so they don't hold up barcodes.
+ */
+const pausedUntil = { lookup: 0, search: 0 };
 
 async function getJson(url: string) {
   const response = await fetch(url, {
@@ -202,7 +209,7 @@ async function getJson(url: string) {
     headers: { "User-Agent": USER_AGENT, Accept: "application/json" },
   });
   if (response.status === 429 && url.includes("upcitemdb")) {
-    listPausedUntil = Date.now() + Math.min(3600, Number(response.headers.get("Retry-After")) || 60) * 1000;
+    pausedUntil[url.includes("/search?") ? "search" : "lookup"] = Date.now() + Math.min(3600, Number(response.headers.get("Retry-After")) || 60) * 1000;
   }
   // Both answer 404 for a barcode they don't have.
   if (!response.ok && response.status !== 404) throw new Error(`${new URL(url).host} answered ${response.status}`);
@@ -227,7 +234,7 @@ export async function lookupBarcodeOnline(barcode: string): Promise<BarcodeLooku
   try {
     // Our keys are padded to 13 digits; UPCitemdb lists the 12 printed ones.
     const upc = barcode.replace(/^0(?=\d{12}$)/, "");
-    if (Date.now() < listPausedUntil) throw new Error("api.upcitemdb.com is at its limit");
+    if (Date.now() < pausedUntil.lookup) throw new Error("api.upcitemdb.com is at its limit");
     const data = await getJson(`https://api.upcitemdb.com/prod/trial/lookup?upc=${upc}`);
     const listing = data.items?.[0] && cleanListing(data.items[0]);
     if (listing) {
@@ -243,4 +250,39 @@ export async function lookupBarcodeOnline(barcode: string): Promise<BarcodeLooku
 
   if (error) console.warn("[Barcode lookup]", barcode, error);
   return { found: false, source: "none", error: error && "A product database didn't answer" };
+}
+
+interface ShopListing {
+  ean?: string;
+  upc?: string;
+  title?: string;
+  brand?: string;
+  category?: string;
+  offers?: Array<{ domain?: string }>;
+}
+
+/** Anyone can sell here, often under a barcode number they made up. */
+const MARKETPLACES = /(^|\.)(walmart|jet|rakuten|sears|kmart|newegg|neweggbusiness|ebay|amazon|unbeatablesale|pricefalls|massgenie)\./i;
+
+/** The maker's own barcode for one of them, going by who sells it. */
+export function isRealListing({ title = "", offers = [] }: ShopListing): boolean {
+  if (/\b(?:pack|case|set|lot) of (?!1\b)\d|\(\s*\d+[\s-]*(?:pack|pk)\s*\)/i.test(title)) return false;
+  return offers.some((o) => o.domain && !MARKETPLACES.test(o.domain));
+}
+
+/** Products by name, from UPCitemdb. Throws when it can't be asked. */
+export async function searchListingsOnline(query: string) {
+  if (Date.now() < pausedUntil.search) throw new Error("api.upcitemdb.com is at its limit");
+  const params = new URLSearchParams({ s: query, match_mode: "0", type: "product" });
+  const data = await getJson(`https://api.upcitemdb.com/prod/trial/search?${params}`);
+  return ((data.items ?? []) as ShopListing[]).filter(isRealListing).flatMap(
+    (item) => {
+      const code = normalizeBarcode(item.ean || item.upc || "");
+      const listing = cleanListing(item);
+      if (!listing || !validateBarcode(code).checkDigitValid) return [];
+      // The size tells two listings apart.
+      const size = item.title!.match(/\d*\.?\d+\s*(?:fl\.? ?oz|oz|ounces?|lbs?|ct|count)\b/i)?.[0].trim();
+      return [{ code, product_name: listing.name, brands: listing.brand, quantity: size, countries_tags: ["en:united-states"] }];
+    },
+  );
 }

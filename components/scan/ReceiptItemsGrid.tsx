@@ -14,10 +14,10 @@ import {
   X,
   CheckCircle2,
   Loader2,
-  ScanBarcode,
   Pencil,
 } from "lucide-react";
 import type { ReceiptItem, ReceiptMetadata } from "@/lib/receipt/types";
+import { hasNoBarcode } from "@/lib/productNames";
 import { ReceiptPriceDetail } from "./ReceiptPriceDetail";
 
 interface ReceiptItemsGridProps {
@@ -186,6 +186,7 @@ export function ReceiptItemsGrid({
           const isSelected = index === currentReviewIndex;
           // Only something that will really be saved gets a green check.
           const isGuess = item.matchedProduct?.nameFrom === "reader";
+          const isByName = hasNoBarcode(item.matchedProduct?.upc);
           const isDone = isReviewed && !item.skipped && !!item.matchedProduct;
           const brand = item.matchedProduct?.brand || item.brand;
           const detail = [brand, item.matchedProduct?.sizeText].filter(Boolean).join(" · ");
@@ -209,7 +210,7 @@ export function ReceiptItemsGrid({
               <div className="relative shrink-0">
                 <AddablePhoto
                   src={item.matchedProduct?.imageUrl ?? item.photo?.url}
-                  alt={item.matchedProduct?.name || item.productName}
+                  alt={item.matchedProduct?.name || item.packageRead?.name || item.productName}
                   className="size-16"
                   adding={!!item.photo && !item.photo.storageId}
                   onAdd={onAddPhoto && ((file) => onAddPhoto(item, file))}
@@ -229,7 +230,7 @@ export function ReceiptItemsGrid({
                   "font-medium line-clamp-2 leading-snug",
                   isDone ? "text-emerald-700" : "text-black"
                 )}>
-                  {item.matchedProduct?.name || item.productName}
+                  {item.matchedProduct?.name || item.packageRead?.name || item.productName}
                 </p>
                 
                 <div className="flex items-center gap-2 mt-0.5">
@@ -239,7 +240,7 @@ export function ReceiptItemsGrid({
                   {item.skipped ? (
                     <span className="text-xs text-black/50">Skipped</span>
                   ) : (
-                    item.matchedProduct && !isGuess && !(item.checkNote && !isReviewed) && (
+                    item.matchedProduct && !isGuess && !isByName && !(item.checkNote && !isReviewed) && (
                       <ConfidencePill confidence={item.matchConfidence} className="scale-90" />
                     )
                   )}
@@ -250,9 +251,10 @@ export function ReceiptItemsGrid({
                 {detail && <p className="mt-0.5 truncate text-xs text-black/50">{detail}</p>}
                 {!item.matchedProduct && !item.skipped && (
                   <p className="mt-0.5 text-xs font-medium text-amber-700">
-                    {item.searchFailed ? "Couldn't search. Tap to try again" : "Tap to scan or search"}
+                    {item.searchFailed ? "Couldn't search. Tap to try again" : "No barcode found. Tap to check the name"}
                   </p>
                 )}
+                {isByName && !item.skipped && <p className="mt-0.5 text-xs text-black/50">By name, no barcode yet</p>}
                 {isGuess && !isReviewed && !item.checkNote && (
                   <p className="mt-0.5 text-xs font-medium text-amber-700">This name is a guess. Tap to check it</p>
                 )}
@@ -272,7 +274,7 @@ export function ReceiptItemsGrid({
               <div className="flex items-center gap-1 shrink-0">
                 {!isReviewed && (
                   <>
-                    {isGuess ? (
+                    {isGuess || !item.matchedProduct ? (
                       <button
                         onClick={(e) => {
                           e.stopPropagation();
@@ -283,7 +285,7 @@ export function ReceiptItemsGrid({
                       >
                         <Pencil className="size-4" />
                       </button>
-                    ) : item.matchedProduct ? (
+                    ) : (
                       <button
                         onClick={(e) => {
                           e.stopPropagation();
@@ -293,17 +295,6 @@ export function ReceiptItemsGrid({
                         className="p-2 rounded-full bg-emerald-100 text-emerald-600 hover:bg-emerald-200 transition-colors"
                       >
                         <CheckCircle2 className="size-4" />
-                      </button>
-                    ) : (
-                      <button
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          onSelectItem(index);
-                        }}
-                        aria-label={`Scan or search for ${item.productName}`}
-                        className="p-2 rounded-full bg-amber-100 text-amber-700 hover:bg-amber-200 transition-colors"
-                      >
-                        <ScanBarcode className="size-4" />
                       </button>
                     )}
                     <button
@@ -398,7 +389,9 @@ export function ReceiptItemsGrid({
         </button>
         
         <p className="text-center text-xs text-black/50 mt-2">
-          Your contributions help others shop smarter 🙏
+          {allReviewed && savedCount === 0
+            ? "Every item was skipped. Tap one to save it after all."
+            : "Your contributions help others shop smarter 🙏"}
         </p>
       </div>
 
