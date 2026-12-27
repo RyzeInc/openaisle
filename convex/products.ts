@@ -594,9 +594,8 @@ export const getProductWithPrices = query({
 });
 
 /**
- * Seeds sample grocery products into the database for demo/dev purposes.
- * Creates products in the `products` table and populates `storeProducts` 
- * with prices at each seeded store.
+ * Adds sample grocery products, priced only at the hidden "Test Store".
+ * Made-up prices never go under a real store: shoppers would take them for real.
  */
 export const seedProducts = mutation({
   args: {},
@@ -651,10 +650,9 @@ export const seedProducts = mutation({
       { upc: "044000032182", name: "Oreo Cookies", brand: "Nabisco", sizeText: "14.3 oz", basePriceCents: 499 },
     ];
 
-    // Get all seeded stores and chains upfront (minimize queries)
-    const stores = await ctx.db.query("stores").collect();
+    const stores = (await ctx.db.query("stores").collect()).filter((s) => s.name === "Test Store" && s.hidden);
     if (stores.length === 0) {
-      throw new Error("No stores found. Run ensureSeeded first.");
+      throw new Error('There\'s no hidden store called "Test Store" to put sample prices under.');
     }
     
     const chains = await ctx.db.query("storeChains").collect();
@@ -694,6 +692,7 @@ export const seedProducts = mutation({
           name: item.name,
           brand: item.brand ?? undefined,
           sizeText: item.sizeText,
+          source: "seed", // what clearSeedData looks for
           createdAt: now,
           updatedAt: now,
         });

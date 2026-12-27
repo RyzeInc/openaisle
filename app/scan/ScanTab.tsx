@@ -86,7 +86,7 @@ import {
   type MatchedProduct,
 } from "@/lib/receipt";
 import { chainOf, findReceiptStore, type KnownStore } from "@/lib/receipt/storeCheck";
-import { dropDraft, keepDraft, listDrafts, type ReceiptDraft } from "@/lib/receipt/drafts";
+import { dropDraft, keepDraft, listDrafts, notePutAside, type ReceiptDraft } from "@/lib/receipt/drafts";
 import { ReceiptStoreNotice, SameReceiptNotice, type EarlierReceipt } from "@/components/scan/ReceiptNotices";
 
 // New utilities
@@ -1388,6 +1388,7 @@ export default function ScanTab() {
     const draft = id && (currentDraft(id) ?? (state.receiptImage && { id, savedAt: Date.now(), image: state.receiptImage, reviewed: [] }));
     receiptRunRef.current++;
     draftIdRef.current = null;
+    if (id) notePutAside(id, true);
     dispatch({ type: "RECEIPT_SET_ASIDE" });
     if (draft) void keepDraft({ ...draft, later: true }).then(() => listDrafts()).then(setDrafts);
   };
@@ -1453,6 +1454,7 @@ export default function ScanTab() {
 
   const resumeDraft = (draft: ReceiptDraft) => {
     draftIdRef.current = draft.id;
+    notePutAside(draft.id, false);
     if (draft.receipt) {
       setReceiptPick(draft.storeKept && draft.storeId ? { receiptId: draft.receipt.id, storeId: draft.storeId } : null);
       dispatch({ type: "RECEIPT_RESUMED", receipt: draft.receipt, reviewed: draft.reviewed });

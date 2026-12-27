@@ -648,6 +648,11 @@ const schema = defineSchema({
     basketId: v.id("baskets"),
     productId: v.optional(v.id("products")),
     catalogItemId: v.optional(v.id("catalogItems")),
+    /**
+     * "Eggs": any product that fits will do (see lib/basket/wanted.ts). With a
+     * productId as well, the shopper chose that one, and can go back to any.
+     */
+    wanted: v.optional(v.string()),
     quantity: v.number(),
     // For produce/variable weight: "lb", "ea", etc.
     quantityUnit: v.optional(v.string()),

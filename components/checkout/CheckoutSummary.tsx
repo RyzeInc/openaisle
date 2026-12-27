@@ -24,7 +24,8 @@ interface BasketItem {
   name: string;
   brand?: string;
   quantity: number;
-  priceCents: number;
+  /** Absent when nobody has priced it at this store. */
+  priceCents?: number;
   originalPriceCents?: number;
   imageUrl?: string;
   isSubstituted?: boolean;
@@ -153,7 +154,7 @@ export function CheckoutSummary({
                   {item.name}
                 </span>
                 <span className="price-figure order-last shrink-0 text-sm text-zinc-900">
-                  {formatPrice(item.priceCents * item.quantity)}
+                  {item.priceCents === undefined ? "no price" : formatPrice(item.priceCents * item.quantity)}
                 </span>
               </span>
             </li>

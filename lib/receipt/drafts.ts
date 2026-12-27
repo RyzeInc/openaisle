@@ -57,6 +57,30 @@ export function readyToKeep(receipt: ParsedReceipt): ParsedReceipt {
   };
 }
 
+const LATER_KEY = "oa_receipts_later";
+
+function putAsideIds(): string[] {
+  try {
+    const ids: unknown = JSON.parse(localStorage.getItem(LATER_KEY) ?? "[]");
+    return Array.isArray(ids) ? ids.filter((id) => typeof id === "string") : [];
+  } catch {
+    return [];
+  }
+}
+
+/**
+ * Notes at once whether a receipt waits for later. Saving the receipt itself
+ * takes a moment, and the app may close before that's done.
+ */
+export function notePutAside(id: string, later: boolean) {
+  const others = putAsideIds().filter((other) => other !== id);
+  try {
+    localStorage.setItem(LATER_KEY, JSON.stringify(later ? [id, ...others].slice(0, MAX_KEPT) : others));
+  } catch {
+    // The saved receipt says so too, a moment later.
+  }
+}
+
 /** Saves one after another, so an older version can't land on a newer one. */
 let queue: Promise<unknown> = Promise.resolve();
 
@@ -68,7 +92,8 @@ export async function listDrafts(now = Date.now()): Promise<ReceiptDraft[]> {
     const sorted = all.sort((a, b) => b.savedAt - a.savedAt);
     const kept = sorted.filter((d) => now - d.savedAt < KEEP_MS).slice(0, MAX_KEPT);
     for (const old of sorted.filter((d) => !kept.includes(d))) await dropDraft(old.id);
-    return kept;
+    const aside = putAsideIds();
+    return kept.map((d) => (aside.includes(d.id) ? { ...d, later: true } : d));
   } catch {
     return [];
   }
@@ -86,4 +111,7 @@ const inTurn = (work: () => Promise<unknown>): Promise<void> => {
 export const keepDraft = (draft: ReceiptDraft) =>
   inTurn(() => run("readwrite", (store) => store.put({ ...draft, receipt: draft.receipt && readyToKeep(draft.receipt) })));
 
-export const dropDraft = (id: string) => inTurn(() => run("readwrite", (store) => store.delete(id)));
+export const dropDraft = (id: string) => {
+  notePutAside(id, false);
+  return inTurn(() => run("readwrite", (store) => store.delete(id)));
+};

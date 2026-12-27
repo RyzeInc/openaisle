@@ -1,4 +1,4 @@
-import { mutation, query, type QueryCtx } from "./_generated/server";
+import { mutation, query, type MutationCtx, type QueryCtx } from "./_generated/server";
 import { v } from "convex/values";
 import type { Doc, Id } from "./_generated/dataModel";
 import {
@@ -8,6 +8,9 @@ import {
   resolveOwnerForRead,
   resolveOwnerForWrite,
 } from "./lib/auth";
+import { amountForProduct, costOf, pickOffer, type Offer } from "../lib/basket/compareStores";
+import { unitLabel } from "../lib/units";
+import { MAX_LIST, readList, readWanted, stapleFor, wantedKey } from "../lib/basket/wanted";
 
 function formatMoney(cents: number | null | undefined): string | null {
   if (cents == null) return null;
@@ -122,7 +125,7 @@ export const getBasketView = query({
       lines.push({
         id: it._id,
         upc: product?.upc ?? null,
-        name: product?.name ?? (product?.upc ? `UPC ${product.upc}` : "Unknown item"),
+        name: product?.name ?? (product?.upc ? `UPC ${product.upc}` : it.wanted ?? "Unknown item"),
         brand: product?.brand ?? null,
         quantity: it.quantity,
         currentPrice: formatMoney(currentCents),
@@ -371,6 +374,11 @@ export const claimAnonymousOwner = mutation({
           .withIndex("by_basket", (q) => q.eq("basketId", anonBasket._id))
           .collect();
 
+        const ownItems = await ctx.db
+          .query("basketItems")
+          .withIndex("by_basket", (q) => q.eq("basketId", ownBasket._id))
+          .collect();
+
         for (const item of anonItems) {
           const existing = item.productId
             ? await ctx.db
@@ -379,7 +387,7 @@ export const claimAnonymousOwner = mutation({
                   q.eq("basketId", ownBasket._id).eq("productId", item.productId)
                 )
                 .first()
-            : null;
+            : ownItems.find((own) => !own.productId && own.wanted && item.wanted && wantedKey(own.wanted) === wantedKey(item.wanted));
 
           if (existing) {
             await ctx.db.patch(existing._id, {
@@ -441,9 +449,179 @@ export const claimAnonymousOwner = mutation({
   },
 });
 
+// ========================
+// THE LIST, AND WHAT IT COSTS AT EVERY STORE
+// ========================
+
+async function basketOf(ctx: QueryCtx | MutationCtx, ownerKey: string) {
+  return await ctx.db.query("baskets").withIndex("by_owner", (q) => q.eq("ownerKey", ownerKey)).first();
+}
+
+/** Adds typed or pasted items: "eggs, milk" or a numbered list. */
+export const addList = mutation({
+  args: { ownerKey: v.optional(v.string()), text: v.string() },
+  handler: async (ctx, { ownerKey, text }) => {
+    const owner = await resolveOwnerForWrite(ctx, ownerKey);
+    const entries = readList(text.slice(0, 5000));
+    if (entries.length === 0) return { added: 0, names: [], full: false };
+
+    const now = Date.now();
+    const basketId =
+      (await basketOf(ctx, owner.ownerKey))?._id ??
+      (await ctx.db.insert("baskets", { ownerKey: owner.ownerKey, name: "My Basket", createdAt: now, updatedAt: now }));
+    const items = await ctx.db.query("basketItems").withIndex("by_basket", (q) => q.eq("basketId", basketId)).collect();
+    const byKey = new Map(items.filter((it) => it.wanted).map((it) => [wantedKey(it.wanted!), it]));
+
+    let room = MAX_LIST - items.length;
+    const names: string[] = [];
+    for (const { name, quantity } of entries) {
+      const same = byKey.get(wantedKey(name));
+      if (same) {
+        await ctx.db.patch(same._id, { quantity: Math.min(99, same.quantity + quantity), updatedAt: now });
+      } else {
+        if (room <= 0) continue;
+        room--;
+        await ctx.db.insert("basketItems", { basketId, wanted: name, quantity, quantityUnit: "ea", addedAt: now, updatedAt: now });
+      }
+      names.push(name);
+    }
+    await ctx.db.patch(basketId, { updatedAt: now });
+    return { added: names.length, names, full: names.length < entries.length };
+  },
+});
+
+/** Settles a line on one product, or with none, goes back to any that fits. */
+export const chooseProduct = mutation({
+  args: { itemId: v.id("basketItems"), productId: v.optional(v.id("products")), ownerKey: v.optional(v.string()) },
+  handler: async (ctx, { itemId, productId, ownerKey }) => {
+    const item = await ctx.db.get(itemId);
+    const basket = item && (await ctx.db.get(item.basketId));
+    if (!item || !basket) throw new Error("Basket item not found");
+    await assertOwns(ctx, basket.ownerKey, ownerKey);
+
+    let wanted = item.wanted;
+    if (!productId && !wanted && item.productId) {
+      wanted = stapleFor((await ctx.db.get(item.productId))?.name ?? "") ?? undefined;
+      if (!wanted) throw new Error("There's no plain word for this product");
+    }
+    await ctx.db.patch(itemId, { productId, wanted, updatedAt: Date.now() });
+  },
+});
+
+/** Products looked at per line. Each one costs a read of its prices. */
+const CANDIDATES = 40;
+
+/**
+ * Every line of the basket, with its price at each store that has one. No
+ * store is chosen here: the app compares them, or shows one.
+ */
+export const getBasketComparison = query({
+  args: { ownerKey: v.optional(v.string()) },
+  handler: async (ctx, { ownerKey }) => {
+    const owner = await resolveOwnerForRead(ctx, ownerKey);
+    const basket = owner && (await basketOf(ctx, owner.ownerKey));
+    const items = basket
+      ? await ctx.db.query("basketItems").withIndex("by_basket", (q) => q.eq("basketId", basket._id)).take(MAX_LIST * 2)
+      : [];
+    if (items.length === 0) return { lines: [], stores: [] };
+
+    const now = Date.now();
+    const chains = new Map((await ctx.db.query("storeChains").collect()).map((c) => [c._id, c]));
+    const stores = new Map((await ctx.db.query("stores").collect()).filter((s) => !s.hidden).map((s) => [s._id, s]));
+    // Products saved before the search index was kept up can't be found by it.
+    const unindexed = (await ctx.db.query("products").take(1000)).filter((p) => !p.searchText);
+
+    const lines = await Promise.all(
+      items.map(async (it) => {
+        const product = it.productId ? await ctx.db.get(it.productId) : null;
+        let wanted = it.wanted;
+        if (!product && !wanted && it.productId) {
+          // The product was deleted. Its last name still says what was meant.
+          const last = await ctx.db.query("storeProducts").withIndex("by_product", (q) => q.eq("productId", it.productId!)).first();
+          if (last && !last.name.startsWith("UPC ")) wanted = stapleFor(last.name) ?? last.name;
+        }
+
+        const plan = !product && wanted ? readWanted(wanted) : null;
+        let candidates: Doc<"products">[] = product ? [product] : [];
+        if (plan) {
+          const indexed = await ctx.db.query("products").withSearchIndex("search_products", (q) => q.search("searchText", plan.find)).take(100);
+          candidates = [...indexed, ...unindexed].filter((p) => p.moderationStatus !== "rejected" && plan.fits(p)).slice(0, CANDIDATES);
+        }
+
+        const tags = (
+          await Promise.all(
+            candidates.map(async (p) => {
+              const priced = await ctx.db.query("storeProducts").withIndex("by_product", (q) => q.eq("productId", p._id)).take(200);
+              return priced.filter((tag) => stores.has(tag.storeId)).map((tag) => ({ p, tag }));
+            }),
+          )
+        ).flat();
+
+        const amount = plan ? plan.amount : product ? amountForProduct(product, tags.map((t) => t.tag), it.estimatedWeight) : undefined;
+        const byStore = new Map<Id<"stores">, Offer[]>();
+        for (const { p, tag } of tags) {
+          const cost = costOf(tag, p, amount);
+          if (!cost) continue;
+          // Without a usual amount, two packages may hold very different ones.
+          const sameAmount = cost.sameAmount && (!plan || !!amount);
+          const offer: Offer = {
+            storeId: tag.storeId,
+            productId: p._id,
+            productName: p.displayName ?? p.name ?? `Barcode ${p.upc}`,
+            brand: p.brand,
+            sizeText: p.sizeText,
+            imageUrl: p.imageUrlSmall ?? p.imageUrl,
+            priceCents: tag.priceCents,
+            priceBasis: tag.priceBasis || "each",
+            observedAt: tag.observedAt,
+            promotionText: tag.promotionText,
+            promotionEffectiveCents: tag.promotionEffectiveCents,
+            promotion: tag.promotion,
+            costCents: cost.costCents,
+            sameAmount,
+          };
+          byStore.set(tag.storeId, [...(byStore.get(tag.storeId) ?? []), offer]);
+        }
+
+        return {
+          id: it._id,
+          productId: product?._id,
+          upc: product?.upc,
+          name: product ? (product.displayName ?? product.name ?? `Barcode ${product.upc}`) : (wanted ?? "Unknown item"),
+          brand: product?.brand,
+          sizeText: product?.sizeText,
+          imageUrl: product?.imageUrl ?? product?.imageUrlSmall,
+          /** The plain word this could be, or go back to being. */
+          anyBrand: product ? (it.wanted ?? stapleFor(product.name ?? "") ?? undefined) : undefined,
+          amountLabel: plan ? plan.amountLabel : amount && `${amount.size} ${unitLabel(amount.unit)}`,
+          quantity: it.quantity,
+          offers: [...byStore.values()].map((offers) => pickOffer(offers, now)!),
+        };
+      }),
+    );
+
+    const used = new Set(lines.flatMap((line) => line.offers.map((o) => o.storeId)));
+    return {
+      lines,
+      stores: [...stores.values()]
+        .filter((s) => used.has(s._id))
+        .map((s) => ({
+          id: s._id as string,
+          name: s.displayName ?? s.name,
+          chainName: chains.get(s.chainId)?.name,
+          address: s.address,
+          lat: s.lat,
+          lng: s.lng,
+        })),
+    };
+  },
+});
+
 /**
  * Get enriched basket with full price observation data for each item.
- * Used for detailed basket view with confidence indicators.
+ *
+ * This and getBasketStoreTotals are only for phones still running the app from
+ * before the list stopped belonging to a store. Remove them a release later.
  */
 export const getDetailedBasketView = query({
   args: {
@@ -528,7 +706,7 @@ export const getDetailedBasketView = query({
         id: it._id,
         productId: it.productId ?? null,
         upc: product?.upc ?? null,
-        name: product?.name ?? (product?.upc ? `UPC ${product.upc}` : "Unknown item"),
+        name: product?.name ?? (product?.upc ? `UPC ${product.upc}` : it.wanted ?? "Unknown item"),
         brand: product?.brand ?? null,
         sizeText: product?.sizeText ?? null,
         imageUrl: product?.imageUrl ?? product?.imageUrlSmall ?? null,

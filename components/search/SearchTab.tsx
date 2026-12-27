@@ -6,7 +6,7 @@ import { api } from "@/convex/_generated/api";
 import type { Id } from "@/convex/_generated/dataModel";
 import { useOwnerKey } from "@/lib/useOwnerKey";
 import { useRouter } from "next/navigation";
-import { Check, X } from "lucide-react";
+import { Check, Plus, X } from "lucide-react";
 import { cn } from "@/lib/utils";
 
 // New UI components
@@ -302,6 +302,19 @@ function SearchContent() {
   };
 
   const { addToast } = useToast();
+  const addList = useMutation(api.baskets.addList);
+
+  /** Puts the words themselves on the list, so any store's version counts. */
+  const addAnyBrand = async () => {
+    try {
+      const { added, full } = await addList({ ownerKey, text: debouncedQuery });
+      if (full) addToast({ type: "error", title: "Your basket is full", message: "Remove something to add more." });
+      else if (added > 0) addToast({ type: "success", title: "Added to basket", message: "Compare it at every store there." });
+    } catch (error) {
+      console.error("Failed to add to basket:", error);
+      addToast({ type: "error", title: "Couldn't update basket", message: "Please try again" });
+    }
+  };
 
   const handleQuantityChange = async (productId: string, quantity: number, upc: string) => {
     try {
@@ -370,6 +383,20 @@ function SearchContent() {
 
         {/* Content */}
         <div className="px-4 py-4">
+          {/[a-z]{2}/i.test(debouncedQuery) && (
+            <button
+              type="button"
+              onClick={() => void addAnyBrand()}
+              className="mb-4 flex min-h-14 w-full items-center gap-3 rounded-xl border border-zinc-200 bg-white px-4 py-2 text-left hover:bg-zinc-50"
+            >
+              <span className="min-w-0 flex-1">
+                <span className="block truncate text-sm font-semibold text-zinc-900">Add “{debouncedQuery}” to your basket</span>
+                <span className="block text-xs text-zinc-600">Any brand, compared at every store</span>
+              </span>
+              <Plus className="size-5 shrink-0 text-emerald-700" aria-hidden />
+            </button>
+          )}
+
           {/* Status */}
           <div className="mb-3 flex items-center justify-between">
             <p

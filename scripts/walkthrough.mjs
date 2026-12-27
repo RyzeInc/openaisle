@@ -202,6 +202,31 @@ const walks = {
     await card.click();
     await must(p.page.getByText("1 / 2 items"), "the same place again");
   },
+  async "leaves a receipt for later even if the app closes at once"(phone) {
+    const p = await phone({ receipt: receipt({ total: (run + 3) / 100, transactionId: String(run + 3) }) });
+    await p.open();
+    await p.scanReceipt();
+    await p.page.getByLabel(/^Confirm /).first().click();
+    await must(p.page.getByText("1 / 2 items"), "one item checked");
+    await p.page.waitForTimeout(700);
+    await p.page.getByRole("button", { name: "Leave this receipt" }).click();
+    const later = p.page.getByRole("button", { name: "Finish it later" });
+    await must(later, "the choice to finish it later");
+    // Closed in the same moment, before the receipt can be saved again.
+    await Promise.all([
+      p.page.waitForEvent("load"),
+      later.evaluate((button) => {
+        button.click();
+        location.reload();
+      }),
+    ]);
+    await p.page.waitForFunction(() => document.querySelector("video")?.srcObject);
+    await p.page.waitForTimeout(1000);
+    if (await p.page.getByText("1 / 2 items").count()) throw new Error("The receipt opened by itself");
+    await p.page.getByRole("button", { name: /^Receipt/ }).click();
+    await p.page.getByRole("button", { name: /^Finish your Publix receipt/ }).click();
+    await must(p.page.getByText("1 / 2 items"), "the same place again");
+  },
   async "knows the store from where the phone is"(phone) {
     const p = await phone({ at: { latitude: 30.4628, longitude: -84.2845, accuracy: 20 } });
     await p.open();
@@ -334,6 +359,29 @@ const walks = {
     p.world.noSignal = false;
     await p.page.reload({ waitUntil: "domcontentloaded" });
     await must(p.page.getByText("Your waiting price is saved"), "the price to arrive after all");
+  },
+  async "keeps a pasted list free of any store"(phone) {
+    const p = await phone();
+    await p.openStore("Publix"); // Scanning somewhere must not decide where the basket is priced.
+    await p.page.goto(`${base}/scan#basket`, { waitUntil: "domcontentloaded" });
+    await p.page.reload({ waitUntil: "domcontentloaded" });
+    const box = p.page.getByLabel("Add to your list");
+    await box.fill("1. Eggs\n2. Whole milk\n3. 2 bread\n4. Zqx fruit");
+    await p.page.getByRole("button", { name: "Add", exact: true }).click();
+    await must(p.page.locator("article").nth(3), "four items on the list");
+    await must(p.page.getByRole("group", { name: "How many: Bread" }).getByText("2", { exact: true }), "two of the bread");
+    const chosen = p.page.getByRole("group", { name: "Show prices at" }).locator("[aria-pressed=true]");
+    if ((await chosen.count()) && (await chosen.innerText()) !== "All stores") throw new Error("A store was chosen for the basket");
+    await p.look("basket-list");
+    // One item nobody has priced, so no store may be called the cheapest.
+    await p.page.getByRole("button", { name: "Compare stores" }).click();
+    if (await p.page.getByText("is cheapest for the whole list").count()) throw new Error("Named a cheapest store with a price missing");
+    await p.look("basket-stores");
+    await p.page.getByRole("button", { name: "My list" }).click();
+    await p.page.locator("article").last().locator("button").first().click();
+    await must(p.page.getByRole("dialog").getByText("Nobody has added a price for this yet"), "the item's sheet");
+    await p.page.getByRole("button", { name: "Remove from basket" }).click();
+    await p.page.locator("article").nth(3).waitFor({ state: "detached" });
   },
   async "doesn't call a product new when the lookup failed"(phone) {
     const p = await phone();
