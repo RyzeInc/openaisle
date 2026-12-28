@@ -51,7 +51,7 @@ import {
   type InferredPriceData,
 } from "@/lib/priceBasisInference";
 
-import { RotateCcw, Flashlight, FlashlightOff, Camera, X, Keyboard, ImagePlus, Scan, Check, Plus, Volume2, VolumeX } from "lucide-react";
+import { RotateCcw, Flashlight, FlashlightOff, Camera, X, Keyboard, ImagePlus, Check, Plus, Volume2, VolumeX } from "lucide-react";
 
 import { StoreMapSelect, type StoreOption } from "@/components/scan/StoreMapSelect";
 import { ManualProductEntry } from "@/components/scan/ManualProductEntry";
@@ -59,7 +59,6 @@ import { ManualProductEntry } from "@/components/scan/ManualProductEntry";
 // Receipt scanning
 import { useAddProductPhoto } from "@/lib/useAddProductPhoto";
 import { preparePhoto, readPackage, storePhoto } from "@/lib/productPhoto";
-import { DocumentDetector, type DocumentBounds, type DetectionResult } from "@/lib/receipt/documentDetection";
 import { ReceiptProcessing } from "@/components/scan/ReceiptProcessing";
 import { ReceiptItemsGrid } from "@/components/scan/ReceiptItemsGrid";
 import { ReceiptItemReview } from "@/components/scan/ReceiptItemReview";
@@ -536,16 +535,10 @@ export default function ScanTab() {
   const [manualBarcodeError, setManualBarcodeError] = useState<string | null>(null);
 
   // Receipt document detection state
-  const [receiptAutoMode, setReceiptAutoMode] = useState(true);
-  const [receiptDetection, setReceiptDetection] = useState<DetectionResult | null>(null);
-  const [isReceiptCapturing, setIsReceiptCapturing] = useState(false);
   const [capturedReceiptImage, setCapturedReceiptImage] = useState<string | null>(null);
   const [isReceiptSearching, setIsReceiptSearching] = useState(false);
   const [receiptSearchResults, setReceiptSearchResults] = useState<ProductSearchResult[]>([]);
   const [receiptSearchMessage, setReceiptSearchMessage] = useState<string | null>(null);
-  const documentDetectorRef = useRef<DocumentDetector | null>(null);
-  const receiptOverlayCanvasRef = useRef<HTMLCanvasElement>(null);
-  const receiptDetectionFrameRef = useRef<number>(0);
 
   // Price editing state (for UpdatePriceSheet callbacks)
   const [editedPriceCents, setEditedPriceCents] = useState<number | null>(null);
@@ -1101,211 +1094,17 @@ export default function ScanTab() {
     }
   };
 
-  // ---------- Receipt document detection ----------
-  // Initialize document detector
-  useEffect(() => {
-    documentDetectorRef.current = new DocumentDetector();
-    return () => {
-      documentDetectorRef.current = null;
-      if (receiptDetectionFrameRef.current) {
-        cancelAnimationFrame(receiptDetectionFrameRef.current);
-      }
-    };
-  }, []);
-
-  // Draw document bounds overlay on canvas
-  const drawReceiptBoundsOverlay = useCallback((bounds: DocumentBounds | null, stabilityProgress: number) => {
-    const canvas = receiptOverlayCanvasRef.current;
+  /** The whole picture. The reader finds the receipt in it. */
+  const takeReceiptPhoto = useCallback(() => {
     const video = videoRef.current;
-    if (!canvas || !video) return;
-
-    const ctx = canvas.getContext("2d");
-    if (!ctx) return;
-
-    // Match canvas to video display size
-    const rect = video.getBoundingClientRect();
-    canvas.width = rect.width;
-    canvas.height = rect.height;
-
-    // Clear
-    ctx.clearRect(0, 0, canvas.width, canvas.height);
-
-    if (!bounds) return;
-
-    // Scale bounds to display size
-    const scaleX = rect.width / video.videoWidth;
-    const scaleY = rect.height / video.videoHeight;
-
-    const scaledBounds = {
-      topLeft: { x: bounds.topLeft.x * scaleX, y: bounds.topLeft.y * scaleY },
-      topRight: { x: bounds.topRight.x * scaleX, y: bounds.topRight.y * scaleY },
-      bottomRight: { x: bounds.bottomRight.x * scaleX, y: bounds.bottomRight.y * scaleY },
-      bottomLeft: { x: bounds.bottomLeft.x * scaleX, y: bounds.bottomLeft.y * scaleY },
-    };
-
-    // Draw semi-transparent overlay outside bounds
-    ctx.fillStyle = "rgba(0, 0, 0, 0.4)";
-    ctx.fillRect(0, 0, canvas.width, canvas.height);
-
-    // Clear the document area (cut out)
-    ctx.globalCompositeOperation = "destination-out";
-    ctx.beginPath();
-    ctx.moveTo(scaledBounds.topLeft.x, scaledBounds.topLeft.y);
-    ctx.lineTo(scaledBounds.topRight.x, scaledBounds.topRight.y);
-    ctx.lineTo(scaledBounds.bottomRight.x, scaledBounds.bottomRight.y);
-    ctx.lineTo(scaledBounds.bottomLeft.x, scaledBounds.bottomLeft.y);
-    ctx.closePath();
-    ctx.fill();
-    ctx.globalCompositeOperation = "source-over";
-
-    // Draw bounds outline - white/green to match barcode scanner
-    const color = stabilityProgress >= 1
-      ? "rgba(74, 222, 128, 1)" // green-400 when stable
-      : `rgba(255, 255, 255, ${0.4 + stabilityProgress * 0.4})`; // White, brightening
-
-    ctx.strokeStyle = color;
-    ctx.lineWidth = 3;
-    ctx.lineCap = "round";
-    ctx.lineJoin = "round";
-
-    ctx.beginPath();
-    ctx.moveTo(scaledBounds.topLeft.x, scaledBounds.topLeft.y);
-    ctx.lineTo(scaledBounds.topRight.x, scaledBounds.topRight.y);
-    ctx.lineTo(scaledBounds.bottomRight.x, scaledBounds.bottomRight.y);
-    ctx.lineTo(scaledBounds.bottomLeft.x, scaledBounds.bottomLeft.y);
-    ctx.closePath();
-    ctx.stroke();
-
-    // Draw corner handles
-    const handleSize = 20;
-    ctx.fillStyle = color;
-    [scaledBounds.topLeft, scaledBounds.topRight, scaledBounds.bottomRight, scaledBounds.bottomLeft].forEach((corner) => {
-      ctx.beginPath();
-      ctx.arc(corner.x, corner.y, handleSize / 2, 0, Math.PI * 2);
-      ctx.fill();
-    });
-  }, []);
-
-  // Capture receipt with detected bounds
-  const captureReceiptWithBounds = useCallback((bounds: DocumentBounds | null) => {
-    if (!videoRef.current) {
-      setIsReceiptCapturing(false);
-      return;
-    }
-
-    const video = videoRef.current;
-    
-    // Create a canvas for capture
-    if (!trainingCanvasRef.current) {
-      trainingCanvasRef.current = document.createElement("canvas");
-    }
+    if (!video?.videoWidth) return;
+    trainingCanvasRef.current ??= document.createElement("canvas");
     const canvas = trainingCanvasRef.current;
-    const ctx = canvas.getContext("2d");
-    if (!ctx) {
-      setIsReceiptCapturing(false);
-      return;
-    }
-
-    if (bounds) {
-      // Calculate bounding box of the quadrilateral
-      const minX = Math.min(bounds.topLeft.x, bounds.bottomLeft.x);
-      const maxX = Math.max(bounds.topRight.x, bounds.bottomRight.x);
-      const minY = Math.min(bounds.topLeft.y, bounds.topRight.y);
-      const maxY = Math.max(bounds.bottomLeft.y, bounds.bottomRight.y);
-
-      const width = maxX - minX;
-      const height = maxY - minY;
-      const pad = Math.min(width, height) * 0.02;
-
-      canvas.width = Math.round(width + pad * 2);
-      canvas.height = Math.round(height + pad * 2);
-
-      ctx.drawImage(
-        video,
-        Math.max(0, minX - pad),
-        Math.max(0, minY - pad),
-        width + pad * 2,
-        height + pad * 2,
-        0,
-        0,
-        canvas.width,
-        canvas.height
-      );
-    } else {
-      // Full frame capture
-      canvas.width = video.videoWidth;
-      canvas.height = video.videoHeight;
-      ctx.drawImage(video, 0, 0);
-    }
-
-    const dataUrl = canvas.toDataURL("image/jpeg", 0.92);
-    setCapturedReceiptImage(dataUrl);
-    setIsReceiptCapturing(false);
-
-    // Clear overlay
-    const overlayCanvas = receiptOverlayCanvasRef.current;
-    if (overlayCanvas) {
-      const overlayCtx = overlayCanvas.getContext("2d");
-      overlayCtx?.clearRect(0, 0, overlayCanvas.width, overlayCanvas.height);
-    }
+    canvas.width = video.videoWidth;
+    canvas.height = video.videoHeight;
+    canvas.getContext("2d")?.drawImage(video, 0, 0);
+    setCapturedReceiptImage(canvas.toDataURL("image/jpeg", 0.92));
   }, []);
-
-  // Receipt detection loop - runs when in scanningReceipt phase
-  useEffect(() => {
-    if (state.phase !== "scanningReceipt" || !receiptAutoMode || capturedReceiptImage || isReceiptCapturing) {
-      if (receiptDetectionFrameRef.current) {
-        cancelAnimationFrame(receiptDetectionFrameRef.current);
-      }
-      // Clear overlay when not detecting
-      if (state.phase !== "scanningReceipt") {
-        const canvas = receiptOverlayCanvasRef.current;
-        if (canvas) {
-          const ctx = canvas.getContext("2d");
-          ctx?.clearRect(0, 0, canvas.width, canvas.height);
-        }
-      }
-      return;
-    }
-
-    const detectFrame = () => {
-      const video = videoRef.current;
-      const detector = documentDetectorRef.current;
-
-      if (!video || !detector || video.readyState < 2) {
-        receiptDetectionFrameRef.current = requestAnimationFrame(detectFrame);
-        return;
-      }
-
-      try {
-        const result = detector.detectDocument(video);
-        setReceiptDetection(result);
-
-        // Draw overlay
-        drawReceiptBoundsOverlay(result.bounds, detector.getStabilityProgress());
-
-        // Auto-capture when stable
-        if (result.isStable && !isReceiptCapturing) {
-          setIsReceiptCapturing(true);
-          // Small delay for visual feedback
-          setTimeout(() => {
-            captureReceiptWithBounds(result.bounds);
-          }, 200);
-        }
-      } catch (err) {
-        console.error("[ScanTab] Receipt detection error:", err);
-      }
-
-      receiptDetectionFrameRef.current = requestAnimationFrame(detectFrame);
-    };
-
-    receiptDetectionFrameRef.current = requestAnimationFrame(detectFrame);
-
-    return () => {
-      if (receiptDetectionFrameRef.current) {
-        cancelAnimationFrame(receiptDetectionFrameRef.current);
-      }
-    };
-  }, [state.phase, receiptAutoMode, capturedReceiptImage, isReceiptCapturing, drawReceiptBoundsOverlay, captureReceiptWithBounds]);
 
   const knownStores: KnownStore[] = useMemo(
     () => (storesList ?? []).map(({ _id, name, chainName, address, storeNumber, zipCode }) => ({ id: String(_id), name, chainName, address, storeNumber, zipCode })),
@@ -1558,8 +1357,6 @@ export default function ScanTab() {
   // Retake receipt photo
   const retakeReceiptPhoto = useCallback(() => {
     setCapturedReceiptImage(null);
-    setIsReceiptCapturing(false);
-    documentDetectorRef.current?.reset();
     // They had the light on for the first one.
     if (lightForRetakeRef.current && videoTrackRef.current) {
       lightForRetakeRef.current = false;
@@ -1590,15 +1387,6 @@ export default function ScanTab() {
     };
     img.src = capturedReceiptImage;
   }, [capturedReceiptImage]);
-
-  // Manual receipt capture (tap button)
-  const manualReceiptCapture = useCallback(() => {
-    if (receiptDetection?.bounds) {
-      captureReceiptWithBounds(receiptDetection.bounds);
-    } else {
-      captureReceiptWithBounds(null);
-    }
-  }, [receiptDetection, captureReceiptWithBounds]);
 
   // Handle gallery selection for receipt
   const handleReceiptGallerySelect = useCallback((e: React.ChangeEvent<HTMLInputElement>) => {
@@ -2549,14 +2337,7 @@ export default function ScanTab() {
       // Receipt phases
       case "scanningReceipt":
         if (capturedReceiptImage) return "Review your capture";
-        if (isReceiptCapturing) return "Capturing...";
-        if (!receiptAutoMode) return "Position receipt and tap to capture";
-        if (receiptDetection?.detected) {
-          if (receiptDetection.isStable) return "Hold steady...";
-          const progress = Math.round((documentDetectorRef.current?.getStabilityProgress() || 0) * 100);
-          return `Document detected • ${progress}%`;
-        }
-        return "Position receipt in frame";
+        return "Fit the whole receipt in the frame";
       case "processingReceipt":
         return `Processing receipt...`;
       case "reviewingReceipt":
@@ -2566,7 +2347,7 @@ export default function ScanTab() {
       default:
         return "";
     }
-  }, [state.phase, capturedReceiptImage, isReceiptCapturing, receiptAutoMode, receiptDetection]);
+  }, [state.phase, capturedReceiptImage]);
 
   const toggleSound = () => {
     setSoundMuted(!muted);
@@ -2786,16 +2567,9 @@ export default function ScanTab() {
       {/* Camera View - shown during active scanning (not during manual entry) */}
       {!(state.phase === "productNotFound" && addingProduct) && (
         <main className="relative h-full w-full overflow-hidden bg-black text-white">
-          {/* Fullscreen camera */}
-          <video ref={videoRef} className="absolute inset-0 w-full h-full object-cover bg-black" autoPlay muted playsInline />
-
-          {/* Receipt document detection overlay - renders bounds on top of camera */}
-          {state.phase === "scanningReceipt" && !capturedReceiptImage && (
-            <canvas
-              ref={receiptOverlayCanvasRef}
-              className="absolute inset-0 w-full h-full pointer-events-none"
-            />
-          )}
+          {/* Fullscreen camera. No autoPlay: in Low Power Mode, iPhones put their own
+              play and pause buttons over a video that has it. The scanner starts it. */}
+          <video ref={videoRef} className="absolute inset-0 w-full h-full object-cover bg-black" muted playsInline />
 
           {/* Captured receipt image preview */}
           {state.phase === "scanningReceipt" && capturedReceiptImage && (
@@ -2818,7 +2592,6 @@ export default function ScanTab() {
                 onRetry={() => state.receiptImage && void processReceiptImage(state.receiptImage)}
                 onRetake={() => {
                   receiptRunRef.current++;
-                  documentDetectorRef.current?.reset();
                   dispatch({ type: "RECEIPT_RETAKE" });
                 }}
                 onCancel={state.receiptError ? finishReceiptLater : closeReceipt}
@@ -2939,6 +2712,7 @@ export default function ScanTab() {
                 store={storeOptions?.find((s) => s.id === selectedStoreId) ?? null}
                 guess={storeOptions?.find((s) => s.id === shopping.guessId) ?? null}
                 looking={shopping.looking || !storesList}
+                quiet={state.phase === "scanningBarcode"}
                 onYes={shopping.choose}
                 onChange={() => setStores({})}
               />
@@ -2953,17 +2727,6 @@ export default function ScanTab() {
 
               {state.phase === "scanningReceipt" && !capturedReceiptImage && (
                 <>
-                  <RoundButton
-                    on={receiptAutoMode}
-                    onClick={() => {
-                      setReceiptAutoMode(!receiptAutoMode);
-                      documentDetectorRef.current?.reset();
-                    }}
-                    aria-label="Take the photo by itself"
-                    aria-pressed={receiptAutoMode}
-                  >
-                    <Scan />
-                  </RoundButton>
                   <input
                     type="file"
                     accept="image/*"
@@ -3078,22 +2841,10 @@ export default function ScanTab() {
             </>
           )}
 
-      {/* Receipt framing guide - shown when no document detected and not showing captured image */}
-      {state.phase === "scanningReceipt" && !capturedReceiptImage && (!receiptAutoMode || !receiptDetection?.detected) && (
+      {/* Receipt framing guide */}
+      {state.phase === "scanningReceipt" && !capturedReceiptImage && (
         <div className="absolute inset-0 flex items-center justify-center pointer-events-none">
-          <div className="w-[80%] max-w-[320px] aspect-[3/4] relative rounded-2xl border-2 border-green-400" />
-        </div>
-      )}
-
-      {/* Receipt stability progress indicator */}
-      {state.phase === "scanningReceipt" && receiptAutoMode && receiptDetection?.detected && !receiptDetection.isStable && !capturedReceiptImage && (
-        <div className="absolute inset-x-0 bottom-48 flex justify-center pointer-events-none">
-          <div className="w-32 h-1.5 bg-white/20 rounded-full overflow-hidden">
-            <div 
-              className="h-full bg-green-400 transition-all duration-150 ease-out rounded-full"
-              style={{ width: `${(documentDetectorRef.current?.getStabilityProgress() || 0) * 100}%` }}
-            />
-          </div>
+          <div className="w-[80%] max-w-[320px] aspect-[3/4] relative rounded-2xl border-2 border-white/80" />
         </div>
       )}
 
@@ -3123,20 +2874,9 @@ export default function ScanTab() {
               </button>
             </div>
           ) : (
-            <button
-              onClick={manualReceiptCapture}
-              aria-label="Take the photo"
-              disabled={isReceiptCapturing}
-              className="group"
-            >
-              <div className={`size-20 rounded-full border-4 border-white flex items-center justify-center transition-all ${
-                isReceiptCapturing 
-                  ? "bg-green-500/30" 
-                  : "bg-white/10 group-hover:bg-white/20 group-active:scale-95"
-              }`}>
-                <div className={`size-14 rounded-full transition-colors ${
-                  isReceiptCapturing ? "bg-green-400" : "bg-white group-active:bg-white/80"
-                }`} />
+            <button type="button" onClick={takeReceiptPhoto} aria-label="Take the photo" className="group">
+              <div className="flex size-20 items-center justify-center rounded-full border-4 border-white bg-white/10 transition-transform group-active:scale-95">
+                <div className="size-14 rounded-full bg-white group-active:bg-white/80" />
               </div>
             </button>
           )}

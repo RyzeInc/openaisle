@@ -227,6 +227,29 @@ const walks = {
     await p.page.getByRole("button", { name: /^Finish your Publix receipt/ }).click();
     await must(p.page.getByText("1 / 2 items"), "the same place again");
   },
+  async "switches between shelf and receipt at once"(phone) {
+    const p = await phone();
+    await p.open();
+    // In Low Power Mode, iPhones put play and pause buttons over a video with this.
+    if (await p.page.locator("video[autoplay]").count()) throw new Error("the camera picture would get play and pause buttons");
+    const slowest = await p.page.evaluate(async () => {
+      const button = (name) => [...document.querySelectorAll('[aria-label="What to scan"] button')].find((b) => b.textContent.startsWith(name));
+      let worst = 0;
+      for (const name of ["Receipt", "Shelf", "Receipt", "Shelf", "Receipt"]) {
+        let last = performance.now();
+        button(name).click();
+        for (const end = last + 700; last < end; ) {
+          await new Promise((resolve) => requestAnimationFrame(resolve));
+          // Reading barcodes takes a moment. Nothing should in receipt mode.
+          if (name === "Receipt") worst = Math.max(worst, performance.now() - last);
+          last = performance.now();
+        }
+      }
+      return Math.round(worst);
+    });
+    if (slowest > 150) throw new Error(`the screen froze for ${slowest} ms`);
+    await p.look("receipt-camera");
+  },
   async "knows the store from where the phone is"(phone) {
     const p = await phone({ at: { latitude: 30.4628, longitude: -84.2845, accuracy: 20 } });
     await p.open();
@@ -257,7 +280,12 @@ const walks = {
     const p = await phone();
     await p.openStore("Winn-Dixie");
     await p.page.reload({ waitUntil: "domcontentloaded" });
-    await must(p.page.getByText("At Winn-Dixie?"), "the question");
+    await must(p.page.getByRole("button", { name: "Choose your store" }), "only a small button at first");
+    await p.page.waitForTimeout(1_500);
+    if (await p.page.getByText("At Winn-Dixie?").count()) throw new Error("it asked before anything was scanned");
+    await p.look("opened");
+    await p.typeBarcode("0099999000013");
+    await must(p.page.getByText("At Winn-Dixie?"), "the question, once something is scanned");
     await p.look("ask-store");
     await p.page.getByRole("button", { name: "Yes" }).click();
     await must(p.page.getByRole("button", { name: "Winn-Dixie. Change store" }), "the store settled");

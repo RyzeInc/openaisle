@@ -5,14 +5,21 @@
 
 import type { Doc, Id } from "../_generated/dataModel";
 import type { MutationCtx, QueryCtx } from "../_generated/server";
+import { canonicalBrand } from "../../lib/brands";
 import { hasNoBarcode, joinInitials } from "../../lib/productNames";
 
+/** One name per brand. What it was called before is kept, and still searchable. */
+export function tidyBrand({ brand, brandAsListed }: { brand?: string; brandAsListed?: string }) {
+  const name = canonicalBrand(brand);
+  return { brand: name, brandAsListed: name !== brand?.trim() ? brand?.trim() : brandAsListed };
+}
+
 /** What the search index reads. Set whenever a name, brand or barcode is. */
-export function searchTextFor(product: { name?: string; brand?: string; upc: string }): string {
-  const { name, brand, upc } = product;
+export function searchTextFor(product: { name?: string; brand?: string; brandAsListed?: string; upc: string }): string {
+  const { name, brand, brandAsListed, upc } = product;
   // "e.l.f." has to be found by typing "elf" as well.
   const initials = brand && joinInitials(brand).trim() !== brand ? joinInitials(brand).trim() : undefined;
-  return [name, brand, initials, hasNoBarcode(upc) ? undefined : upc].filter(Boolean).join(" ");
+  return [name, brand, brandAsListed, initials, hasNoBarcode(upc) ? undefined : upc].filter(Boolean).join(" ");
 }
 
 const plain = (text: string) => joinInitials(text).toLowerCase().replace(/['’]/g, "");

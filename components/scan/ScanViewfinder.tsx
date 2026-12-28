@@ -65,7 +65,7 @@ export function ModeSwitch({ mode, onChange, unfinished = 0 }: { mode: ScanMode;
           aria-pressed={mode === option}
           onClick={() => mode !== option && onChange(option)}
           className={cn(
-            "relative w-24 rounded-full text-sm font-semibold transition-colors",
+            "relative w-24 rounded-full text-sm font-semibold",
             mode === option ? "bg-white text-black" : "text-white",
           )}
         >

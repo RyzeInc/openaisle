@@ -29,6 +29,7 @@ import type {
   ConfidenceLevel,
   MatchMethod,
 } from "./types";
+import { canonicalBrand } from "@/lib/brands";
 import { joinInitials } from "@/lib/productNames";
 import { OTHER_LANGUAGES, ProductSearchError, searchFood, searchOtherSections, searchShopListings, type PublicProduct } from "@/lib/publicSearch";
 import { normalizeShorthand } from "./shorthandNormalizer";
@@ -94,7 +95,7 @@ async function findByBarcode(upc: string): Promise<MatchedProduct | null> {
   if (response.status === 404) return null;
   if (!response.ok) throw new ProductSearchError(`Barcode lookup answered ${response.status}`);
   const { found, product, named } = await response.json();
-  return found ? { ...product, nameFrom: named === "shopper" ? "shopper" : undefined } : null;
+  return found ? { ...product, brand: canonicalBrand(product.brand), nameFrom: named === "shopper" ? "shopper" : undefined } : null;
 }
 
 type BarcodeAnswer = { product: MatchedProduct | null; failed?: boolean };
@@ -133,7 +134,7 @@ function toMatchedProduct(product: PublicProduct): MatchedProduct {
   return {
     upc: product.code,
     name: product.product_name_en || product.product_name || "Unknown Product",
-    brand: readBrand(product.brands),
+    brand: canonicalBrand(readBrand(product.brands)),
     sizeText: product.quantity || undefined,
     imageUrl: product.image_front_small_url || product.image_small_url || product.image_url,
     categories: product.categories_tags?.slice(0, 5),

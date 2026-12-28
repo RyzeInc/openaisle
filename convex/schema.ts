@@ -171,6 +171,8 @@ const schema = defineSchema({
     name: v.optional(v.string()),
     displayName: v.optional(v.string()), // Custom display name for admin-curated naming
     brand: v.optional(v.string()),
+    /** How the brand was written before lib/brands.ts gave it one name. */
+    brandAsListed: v.optional(v.string()),
     sizeText: v.optional(v.string()),
     servingSize: v.optional(v.string()),
 

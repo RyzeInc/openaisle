@@ -77,7 +77,7 @@ export function BarcodeLookup({ onFound, onClose }: { onFound: (product: LookedU
   // On the page itself: inside a tab it would scroll away with the results.
   return createPortal(
     <div role="dialog" aria-modal="true" aria-label="Scan a barcode" className="fixed inset-0 z-[60] overflow-hidden bg-black text-white">
-      <video ref={videoRef} className="absolute inset-0 size-full object-cover" autoPlay muted playsInline />
+      <video ref={videoRef} className="absolute inset-0 size-full object-cover" muted playsInline />
       <FocusFrame ref={boxRef} />
       <RoundButton onClick={onClose} aria-label="Close" className="absolute right-4 top-[calc(env(safe-area-inset-top)+0.75rem)]">
         <X />

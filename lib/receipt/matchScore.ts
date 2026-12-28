@@ -24,6 +24,25 @@ const STORE_BRANDS: Array<{ brand: RegExp; stores: RegExp }> = [
   { brand: /\b(signature select|o organics|lucerne)\b/, stores: /safeway|albertsons|vons|jewel|acme|shaw s|randalls|tom thumb|pavilions|star market|haggen|carrs/ },
   { brand: /\b(h e b|heb|hill country fare|central market)\b/, stores: /h e b|heb|central market/ },
   { brand: /\bwegmans\b/, stores: /wegmans/ },
+  { brand: /\bwawa\b/, stores: /wawa/ },
+  { brand: /\bsheetz\b/, stores: /sheetz/ },
+  { brand: /\b7 (eleven|select)\b/, stores: /7 eleven|speedway|stripes/ },
+  { brand: /\bquiktrip\b/, stores: /quiktrip|\bqt\b/ },
+  { brand: /\bbuc ee s\b/, stores: /buc ee/ },
+  { brand: /\bmeijer\b/, stores: /meijer/ },
+  { brand: /\bhy vee\b/, stores: /hy vee/ },
+  { brand: /\bgiant eagle\b/, stores: /giant eagle|getgo/ },
+  { brand: /\b(food lion|hannaford)\b/, stores: /food lion|hannaford/ },
+  { brand: /\b(shoprite|bowl basket|bowl and basket|wholesome pantry)\b/, stores: /shoprite|price rite|fresh grocer/ },
+  { brand: /\b(winn dixie|southeastern grocers|se grocers)\b/, stores: /winn dixie|harveys|fresco y mas/ },
+  { brand: /\blidl\b/, stores: /lidl/ },
+  { brand: /\bsprouts farmers? market\b/, stores: /sprouts/ },
+  { brand: /\bthe fresh market\b/, stores: /fresh market/ },
+  { brand: /\b(wellsley farms|berkley jensen)\b/, stores: /\bbj/ },
+  { brand: /\b(cvs|gold emblem)\b/, stores: /cvs/ },
+  { brand: /\bwalgreens\b/, stores: /walgreens|duane reade/ },
+  { brand: /\b(dollar general|clover valley)\b/, stores: /dollar general/ },
+  { brand: /\bfamily dollar\b/, stores: /family dollar|dollar tree/ },
 ];
 
 /** Words that say little about which product it is. */
@@ -112,8 +131,9 @@ export function scoreProduct(
     if (brandAgrees(line.brand, product)) score = Math.min(1, score + 0.05);
     else score = Math.min(score, product.brand ? 0.4 : 0.5); // Below the same brand, however close the name.
   } else {
-    // The receipt doesn't say whose it is, so the name can't settle it.
-    score = Math.min(score, 0.75);
+    // The receipt doesn't say whose it is, so the name can't settle it. "Small
+    // Soup" isn't some company's tomato soup: it has to be the same thing.
+    score = Math.min(score, product.brand && extra > 0 ? 0.6 : 0.75);
   }
   return Math.max(0, score);
 }

@@ -9,6 +9,7 @@
  * its facts are used: the photos belong to the shops.
  */
 
+import { canonicalBrand } from "./brands";
 import { normalizeBarcode, validateBarcode } from "./barcodeUtils";
 
 const USER_AGENT = "OpenAisle - Web - Version 1.0 - https://openaisle.app";
@@ -121,7 +122,7 @@ function fromOpenFacts(p: Record<string, unknown>): ListedProduct {
   return {
     upc: (p.code as string) ?? "",
     name: (p.product_name as string) || (p.product_name_en as string),
-    brand: (p.brands as string) ?? undefined,
+    brand: canonicalBrand(p.brands as string | undefined),
     sizeText: quantity,
     servingSize,
     productType,
@@ -181,7 +182,7 @@ export function cleanListing(item: { title?: string; brand?: string; category?: 
       : /^health & beauty/i.test(category)
         ? "beauty"
         : "other";
-  return { name, brand, productType };
+  return { name, brand: canonicalBrand(brand), productType };
 }
 
 /** What our own database keeps of a listing. See convex/keepData.ts. */

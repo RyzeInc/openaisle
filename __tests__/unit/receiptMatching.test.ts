@@ -1,6 +1,6 @@
 import { brandAgrees, isOtherStoresBrand, scoreProduct, scoreToLevel } from '@/lib/receipt/matchScore'
 import { learnFromConfirmation, matchAllReceiptItems, searchPhrases, searchProductsForItem } from '@/lib/receipt/productMatcher'
-import { countUnits, parseReceiptDate, toReceiptItem } from '@/lib/receipt/receiptParser'
+import { checkYear, countUnits, parseReceiptDate, toReceiptItem } from '@/lib/receipt/receiptParser'
 import { isMemberPrice, receiptLines, receiptUnitPrice } from '@/lib/receipt/receiptPrice'
 import { createLocalMemoryProvider } from '@/lib/receipt/memoryProvider'
 
@@ -25,6 +25,19 @@ describe('receipt date', () => {
     expect(parseReceiptDate('2026-13-02')).toBeNull()
     expect(parseReceiptDate('11/29/2026')).toBeNull()
     expect(parseReceiptDate(null)).toBeNull()
+  })
+  it('takes a creased year from the number under the barcode', () => {
+    const now = new Date(2026, 11, 27)
+    const barcode = '6301104789 0624009 05132026 0'
+    expect(checkYear('2024-05-13', barcode, now)).toBe('2026-05-13')
+    expect(checkYear('2026-05-13', barcode, now)).toBe('2026-05-13')
+    expect(checkYear('2024-05-13', '123456789012', now)).toBe('2024-05-13')
+    expect(checkYear('2024-05-13', '', now)).toBe('2024-05-13')
+  })
+  it("doesn't believe a receipt from the future", () => {
+    expect(checkYear('2028-05-13', '', new Date(2026, 11, 27))).toBe('2026-05-13')
+    expect(checkYear('2029-12-30', '', new Date(2026, 11, 27))).toBe('2025-12-30')
+    expect(checkYear(null, '', new Date())).toBeNull()
   })
 })
 
@@ -97,6 +110,17 @@ describe('matching by brand and store', () => {
     expect(isOtherStoresBrand({ brand: '365 Everyday Value' }, 'Whole Foods Market')).toBe(false)
     expect(isOtherStoresBrand({ brand: 'General Mills' }, 'Whole Foods Market')).toBe(false)
     expect(isOtherStoresBrand({ brand: "Trader Joe's" }, null)).toBe(false)
+  })
+  it("doesn't find a gas station's soup at a grocery store", () => {
+    const wawa = { name: 'Wawa, Tomato Soup, Small', brand: 'Wawa' }
+    expect(isOtherStoresBrand(wawa, 'Whole Foods Market')).toBe(true)
+    expect(isOtherStoresBrand(wawa, 'Wawa #812')).toBe(false)
+    expect(isOtherStoresBrand({ name: 'Brussels Sprouts' }, 'Publix')).toBe(false)
+    expect(isOtherStoresBrand({ brand: 'Green Giant' }, 'Publix')).toBe(false)
+  })
+  it("doesn't turn a plain line into one company's version of it", () => {
+    expect(level({ productName: 'Small Soup' }, { name: 'Tomato Soup, Small', brand: 'Acme' })).toBe('low')
+    expect(level({ productName: 'Chicken Noodle Soup' }, { name: 'Chicken Noodle Soup', brand: 'Acme' })).toBe('medium')
   })
   it('reads brands past their filler words', () => {
     expect(brandAgrees('Lundberg Family Farms', { name: 'Rice wild blend lundberg farms' })).toBe(true)

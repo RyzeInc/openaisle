@@ -1,3 +1,4 @@
+import { canonicalBrand } from "@/lib/brands";
 import { NextRequest, NextResponse } from "next/server";
 import { extractJson, splitDataUrl } from "@/lib/ml/modelJson";
 import { readerFailed } from "@/lib/ml/readerFailed";
@@ -35,5 +36,5 @@ export async function POST(request: NextRequest) {
   }
   const confidence = Number(read.confidence) || 0;
   const name = confidence >= 0.5 ? text(read.name) : undefined;
-  return NextResponse.json({ name, brand: name && text(read.brand), sizeText: name && text(read.sizeText), confidence });
+  return NextResponse.json({ name, brand: name && (canonicalBrand(text(read.brand)) ?? null), sizeText: name && text(read.sizeText), confidence });
 }

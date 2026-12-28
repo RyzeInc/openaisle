@@ -10,6 +10,7 @@
  * prompt enforces this schema via response_format: json_object.
  */
 
+import { canonicalBrand } from "@/lib/brands";
 import type {
   ReceiptLineRaw,
   ReceiptItem,
@@ -155,6 +156,24 @@ export function parseReceiptDate(date?: string | null, time?: string | null): Da
   return parsed.getMonth() === month - 1 && parsed.getDate() === day ? parsed : null;
 }
 
+/**
+ * A creased year is easily misread, and it decides whether a price counts as
+ * current. Many receipts repeat the date in the number under the barcode, and
+ * none can be from the future.
+ */
+export function checkYear(date: string | null | undefined, barcode: string, now = new Date()): string | null {
+  const [, year, month, day] = date?.match(/^(\d{4})-(\d{2})-(\d{2})/) ?? [];
+  if (!year) return date ?? null;
+  const digits = barcode.replace(/\D/g, "");
+  const inBarcode = (y: string) => digits.includes(month + day + y) || digits.includes(y + month + day);
+  if (inBarcode(year)) return date!;
+  const tomorrow = now.getTime() + 86_400_000;
+  const possible = Array.from({ length: 10 }, (_, i) => String(now.getFullYear() - i)).filter((y) => new Date(+y, +month - 1, +day).getTime() <= tomorrow);
+  const isFuture = new Date(+year, +month - 1, +day).getTime() > tomorrow;
+  const right = possible.find(inBarcode) ?? (isFuture ? possible[0] : year);
+  return `${right}-${month}-${day}`;
+}
+
 /** How many things were bought, the way a receipt's own tally counts them. */
 export function countUnits(items: Pick<ReceiptItem, "unit" | "quantity">[]): number {
   return items.reduce(
@@ -190,7 +209,7 @@ export function toReceiptItem(
     rawText: item.lineText || item.productName,
     ocrConfidence: ocrConfidence ?? confidence,
     productName: item.productName,
-    brand: item.brand?.trim() || null,
+    brand: canonicalBrand(item.brand) ?? null,
     quantity: item.quantity ?? 1,
     unit,
     sizeText: item.sizeText?.trim() || null,
@@ -349,7 +368,8 @@ export async function parseReceiptWithVision(
     .map((item, index) => toReceiptItem(item, index)); // The vision model rates its own reading.
 
   // Parse date
-  const receiptDate = parseReceiptDate(response.receiptDate, response.receiptTime);
+  const { receiptBarcode } = response as { receiptBarcode?: unknown };
+  const receiptDate = parseReceiptDate(checkYear(response.receiptDate, String(receiptBarcode ?? "")), response.receiptTime);
 
   // The model returns richer metadata than the legacy response type declares.
   const raw = response as unknown as Record<string, unknown>;

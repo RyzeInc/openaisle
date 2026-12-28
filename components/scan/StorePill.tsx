@@ -17,17 +17,23 @@ function Name({ store, asking }: { store: PlacedStore; asking?: boolean }) {
   );
 }
 
-/** The store prices go to. Asks only when the phone can't tell. */
+/**
+ * The store prices go to. Asks only when the phone can't tell, and only once
+ * something has been scanned: opening the camera shouldn't start with a question.
+ */
 export function StorePill({
   store,
   guess,
   looking,
+  quiet,
   onYes,
   onChange,
 }: {
   store: PlacedStore | null;
   guess: PlacedStore | null;
   looking: boolean;
+  /** Nothing scanned yet. */
+  quiet: boolean;
   onYes: (storeId: string) => void;
   onChange: () => void;
 }) {
@@ -36,6 +42,13 @@ export function StorePill({
       <button type="button" onClick={onChange} aria-label={`${storeName(store)}. Change store`} className={`${pill} gap-2 px-4`}>
         <Name store={store} />
         <ChevronDown className="size-4 shrink-0 text-white/70" />
+      </button>
+    );
+  }
+  if (quiet) {
+    return (
+      <button type="button" onClick={onChange} aria-label="Choose your store" className={`${pill} w-11 justify-center`}>
+        <MapPin className="size-5" />
       </button>
     );
   }

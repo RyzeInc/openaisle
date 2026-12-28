@@ -1,7 +1,7 @@
 import { mutation, query } from "./_generated/server";
 import type { MutationCtx } from "./_generated/server";
 import { internal } from "./_generated/api";
-import { attachPhoto, searchTextFor } from "./lib/catalog";
+import { attachPhoto, searchTextFor, tidyBrand } from "./lib/catalog";
 import { v } from "convex/values";
 import type { Doc, Id } from "./_generated/dataModel";
 import { resolveOwnerForRead, resolveOwnerForWrite } from "./lib/auth";
@@ -101,7 +101,7 @@ export const confirmShelfScan = mutation({
 
     const known = {
       name: existingProduct?.name || args.productName,
-      brand: existingProduct?.brand || args.productBrand,
+      ...tidyBrand({ brand: existingProduct?.brand || args.productBrand, brandAsListed: existingProduct?.brandAsListed }),
       sizeText: existingProduct?.sizeText || args.productSizeText,
     };
     if (
@@ -117,7 +117,7 @@ export const confirmShelfScan = mutation({
     const name = product?.name ?? fallbackName;
     const brand = product?.brand ?? undefined;
     const sizeText = product?.sizeText ?? undefined;
-    const searchText = [name, brand, args.upc].filter(Boolean).join(" ");
+    const searchText = searchTextFor({ name, brand, brandAsListed: product?.brandAsListed, upc: args.upc });
 
     // 2) Record observation with enhanced fields
     await ctx.db.insert("priceObservations", {
@@ -425,7 +425,7 @@ export const confirmReceiptScan = mutation({
       const pick = (ours?: string, theirs?: string) => (rename ? theirs || ours : ours || theirs);
       const known = {
         name: pick(existingProduct?.name, item.productName),
-        brand: pick(existingProduct?.brand, item.productBrand),
+        ...tidyBrand({ brand: pick(existingProduct?.brand, item.productBrand), brandAsListed: existingProduct?.brandAsListed }),
         sizeText: pick(existingProduct?.sizeText, item.productSizeText),
       };
       await ctx.db.patch(productId, {
@@ -443,7 +443,7 @@ export const confirmReceiptScan = mutation({
       const name = product?.name || item.productName || `UPC ${item.upc}`;
       const brand = product?.brand;
       const sizeText = product?.sizeText;
-      const searchText = searchTextFor({ name, brand, upc: item.upc });
+      const searchText = searchTextFor({ name, brand, brandAsListed: product?.brandAsListed, upc: item.upc });
       
       // 2) Record observation
       await ctx.db.insert("priceObservations", {

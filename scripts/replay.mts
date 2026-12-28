@@ -12,11 +12,12 @@
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { shelfLabelToInferred } from "../lib/priceBasisInference";
+import { checkYear } from "../lib/receipt/receiptParser";
 import { toChainKey } from "../lib/receipt/shorthandNormalizer";
 
 interface Expected {
   tags: Record<string, Record<string, unknown>>;
-  receipts: Record<string, { store: string; total: number; lines: Array<{ text: string; price: number }> }>;
+  receipts: Record<string, { store: string; date?: string; total: number; lines: Array<{ text: string; price: number }> }>;
 }
 
 const base = (process.argv[2] ?? "https://openaisle.app").replace(/\/$/, "");
@@ -57,6 +58,8 @@ async function receipt(file: string): Promise<string[]> {
   const want = expected.receipts[file];
   const wrong: string[] = [];
   if (toChainKey(parsed.storeName) !== want.store) wrong.push(`store should be ${want.store}, got ${parsed.storeName}`);
+  const date = checkYear(parsed.receiptDate, parsed.receiptBarcode ?? "");
+  if (want.date && date !== want.date) wrong.push(`date should be ${want.date}, got ${date}`);
   if (parsed.total !== want.total) wrong.push(`total should be ${want.total}, got ${parsed.total}`);
   const items = [...parsed.items] as Array<{ lineText: string; totalPrice: number }>;
   for (const line of want.lines) {

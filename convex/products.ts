@@ -1,10 +1,10 @@
-import { mutation, query } from "./_generated/server";
+import { internalMutation, mutation, query } from "./_generated/server";
 import { describeDeal } from "../lib/deal";
 import { v } from "convex/values";
 import type { Doc, Id } from "./_generated/dataModel";
 import { requireAdmin, resolveOwnerForWrite } from "./lib/auth";
 import { internal } from "./_generated/api";
-import { attachPhoto, findInCatalog, hiddenStoreIds, searchTextFor } from "./lib/catalog";
+import { attachPhoto, findInCatalog, hiddenStoreIds, searchTextFor, tidyBrand } from "./lib/catalog";
 import { listingFields } from "./lib/listing";
 
 // ============================================
@@ -117,9 +117,10 @@ export const submitManualProduct = mutation({
     }
 
     // Create product with pending moderation status
+    const brand = tidyBrand(args);
     const submitted = {
       name: args.name,
-      brand: args.brand,
+      ...brand,
       sizeText: args.sizeText,
       ...(imageUrl && {
         imageUrl,
@@ -127,7 +128,7 @@ export const submitManualProduct = mutation({
         photoAddedBy: owner.ownerKey,
         photoAddedAt: now,
       }),
-      searchText: searchTextFor(args),
+      searchText: searchTextFor({ ...args, ...brand }),
       namedByShopper: true,
       source: "manual" as const,
       moderationStatus: "pending" as const,
@@ -248,14 +249,34 @@ export const addPhoto = mutation({
       (await ctx.db.insert("products", {
         upc,
         ...named,
+        ...tidyBrand(named),
         namedByShopper: named.name ? true : undefined,
-        searchText: searchTextFor({ ...named, upc }),
+        searchText: searchTextFor({ ...named, ...tidyBrand(named), upc }),
         createdAt: now,
         updatedAt: now,
       }));
     const imageUrl = await attachPhoto(ctx, productId, storageId, owner.ownerKey);
     if (!imageUrl) throw new Error("That file isn't a photo we can use");
     return { imageUrl };
+  },
+});
+
+/** Gives the brands we already have one name each. Run by scripts/after-deploy.sh, and safe to run again. */
+export const alignBrands = internalMutation({
+  args: {},
+  handler: async (ctx) => {
+    const changed: string[] = [];
+    for (const p of await ctx.db.query("products").collect()) {
+      const brand = tidyBrand(p);
+      if (brand.brand === p.brand) continue;
+      const searchText = searchTextFor({ ...p, ...brand });
+      await ctx.db.patch(p._id, { ...brand, searchText });
+      changed.push(`${p.brand} → ${brand.brand}: ${p.name}`);
+      for (const sp of await ctx.db.query("storeProducts").withIndex("by_product", (q) => q.eq("productId", p._id)).collect()) {
+        await ctx.db.patch(sp._id, { brand: brand.brand, searchText: searchTextFor({ ...brand, name: sp.name, upc: sp.upc }) });
+      }
+    }
+    return changed;
   },
 });
 

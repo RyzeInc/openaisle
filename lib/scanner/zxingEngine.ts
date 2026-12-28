@@ -12,7 +12,9 @@ import { openRearCamera } from "./rearCamera";
 import { expandUpcE } from "../barcodeUtils";
 
 /** Pause between attempts. Keeps the preview smooth and the phone cool. */
-const SCAN_INTERVAL_MS = 80;
+const SCAN_INTERVAL_MS = 40;
+/** Each attempt holds up the screen, so the first waits until it has been drawn. */
+const SETTLE_MS = 300;
 const MAX_DECODE_EDGE = 1200;
 /** Plenty for drawing an outline, and quick to look through. */
 const OUTLINE_EDGE = 600;
@@ -47,6 +49,10 @@ export class ZXingBarcodeEngine implements ScannerEngine {
   private timer: number | null = null;
   private canvas: HTMLCanvasElement | null = null;
   private outlineCanvas: HTMLCanvasElement | null = null;
+  private resuming = false;
+  private decodeFrom = 0;
+  /** The middle of the box was just tried, so the whole box is next. */
+  private tryWhole = false;
   /** Bumped by stop(), so a start still in progress knows it was cancelled. */
   private session = 0;
 
@@ -91,12 +97,24 @@ export class ZXingBarcodeEngine implements ScannerEngine {
     const video = this.options?.videoElement;
     if (!video || !this.stream || video.srcObject === this.stream) return;
     video.srcObject = this.stream;
-    // Rejects if the element is replaced mid-start; autoplay covers that.
+    // Rejects if the element is replaced mid-start. keepPlaying() covers that.
     await video.play().catch(() => {});
+  }
+
+  /** Phones pause the picture when the app is left, or before it has begun. */
+  private keepPlaying(): void {
+    const video = this.options?.videoElement;
+    if (!video?.paused || !video.srcObject || this.resuming) return;
+    this.resuming = true;
+    void video
+      .play()
+      .catch(() => {})
+      .finally(() => (this.resuming = false));
   }
 
   private schedule(): void {
     this.timer = window.setTimeout(() => {
+      this.keepPlaying();
       this.scanFrame();
       if (this.stream) this.schedule();
     }, SCAN_INTERVAL_MS);
@@ -105,7 +123,12 @@ export class ZXingBarcodeEngine implements ScannerEngine {
   private scanFrame(): void {
     const { videoElement: video, getFocusElement, shouldDecode } = this.options ?? {};
     if (!video || !this.reader || video.readyState < 2 || !video.videoWidth) return;
-    if (shouldDecode && !shouldDecode()) return;
+    if (shouldDecode && !shouldDecode()) {
+      this.decodeFrom = Date.now() + SETTLE_MS;
+      this.tryWhole = false;
+      return;
+    }
+    if (Date.now() < this.decodeFrom) return;
 
     const frame = { w: video.videoWidth, h: video.videoHeight };
     const focus = getFocusElement?.();
@@ -115,8 +138,13 @@ export class ZXingBarcodeEngine implements ScannerEngine {
       return;
     }
     // The box is wide enough to hold part of the next tag too, and the decoder
-    // would take whichever is leftmost. So the middle gets first go.
-    if (this.decodeArea(video, padRect(box, -0.18, 0, frame))) return;
+    // would take whichever is leftmost. So the middle gets first go. One area at
+    // a time, so a tap never waits for both.
+    if (!this.tryWhole) {
+      this.tryWhole = !this.decodeArea(video, padRect(box, -0.18, 0, frame));
+      return;
+    }
+    this.tryWhole = false;
     // A little slack, so a barcode touching the edge of the box still counts.
     this.decodeArea(video, padRect(box, 0.05, 0.05, frame));
   }

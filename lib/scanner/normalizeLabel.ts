@@ -1,3 +1,4 @@
+import { canonicalBrand } from "../brands";
 import { repairUnitPriceMagnitude } from "@/lib/priceBasisInference";
 import { convertUnit, readUnit } from "@/lib/units";
 import { parsePackageSize } from "./packageSize";
@@ -127,7 +128,7 @@ export function normalizeLabel(raw: Record<string, unknown>): ShelfLabelData {
     savingsBasis: str(raw.savingsBasis),
     savingsUpTo: raw.savingsUpTo === true,
 
-    brand: str(raw.brand),
+    brand: canonicalBrand(str(raw.brand)) ?? null,
     packCount,
     sizeAlternatives: strArray(raw.sizeAlternatives),
     secondaryItems: strArray(raw.secondaryItems),

@@ -5,7 +5,7 @@
 import { internalMutation, internalQuery } from "./_generated/server";
 import { v } from "convex/values";
 import type { Doc } from "./_generated/dataModel";
-import { searchTextFor } from "./lib/catalog";
+import { searchTextFor, tidyBrand } from "./lib/catalog";
 import { listingFields } from "./lib/listing";
 import { hasNoBarcode } from "../lib/productNames";
 import { isOpenPhoto } from "../lib/openPhotos";
@@ -38,7 +38,8 @@ export const unfinished = internalQuery({
  */
 export const keepListing = internalMutation({
   args: listingFields,
-  handler: async (ctx, args) => {
+  handler: async (ctx, listing) => {
+    const args = { ...listing, ...tidyBrand(listing) };
     const now = Date.now();
     const existing = await ctx.db.query("products").withIndex("by_upc", (q) => q.eq("upc", args.upc)).unique();
     if (!existing) {
@@ -55,9 +56,10 @@ export const keepListing = internalMutation({
     ) as Partial<typeof args>;
     // A small picture of the listing would hide the shopper's own photo.
     if (existing.imageUrl) delete blanks.imageUrlSmall;
+    if (existing.brand) delete blanks.brandAsListed;
     await ctx.db.patch(existing._id, {
       ...blanks,
-      searchText: searchTextFor({ name: existing.name ?? args.name, brand: existing.brand ?? args.brand, upc: args.upc }),
+      searchText: searchTextFor({ name: existing.name ?? args.name, brand: existing.brand ?? args.brand, brandAsListed: existing.brand ? existing.brandAsListed : args.brandAsListed, upc: args.upc }),
       askedOutsideAt: now,
       updatedAt: now,
     });
