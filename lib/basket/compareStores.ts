@@ -83,8 +83,13 @@ export function costOf(
     return units === null ? null : { costCents: Math.round(tag.priceCents * units), sameAmount: true };
   }
   if (!amount) return { costCents: tag.priceCents, sameAmount: true };
-  if (amount.unit === "each" && amount.size === 1) return { costCents: tag.priceCents, sameAmount: true };
   const holds = packageAmount(tag, product, amount.unit);
+  if (amount.unit === "each" && !holds) {
+    // One of them, unless it's a bag: "Lemons, 2 lb" isn't the price of a lemon.
+    const weighs = packageAmount(tag, product, "lb");
+    const bag = /\bbags?\b/i.test(product.name ?? "") || (!!weighs && convertUnit(weighs.size, weighs.unit, "lb")! >= 1);
+    return { costCents: tag.priceCents, sameAmount: !bag };
+  }
   if (!holds) return { costCents: tag.priceCents, sameAmount: false };
   const share = amount.size / convertUnit(holds.size, holds.unit, amount.unit)!;
   // A 20 lb sack makes 2 lb of rice look cheap, but nobody sells it that way.

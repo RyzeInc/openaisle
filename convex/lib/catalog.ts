@@ -6,6 +6,7 @@
 import type { Doc, Id } from "../_generated/dataModel";
 import type { MutationCtx, QueryCtx } from "../_generated/server";
 import { canonicalBrand } from "../../lib/brands";
+import { knownAt } from "../../lib/knownNames";
 import { hasNoBarcode, joinInitials } from "../../lib/productNames";
 
 /** One name per brand. What it was called before is kept, and still searchable. */
@@ -24,6 +25,17 @@ export function searchTextFor(product: { name?: string; brand?: string; brandAsL
 
 const plain = (text: string) => joinInitials(text).toLowerCase().replace(/['’]/g, "");
 
+const wordsIn = (text: string) =>
+  plain(text).split(/[^\p{L}\p{N}]+/u).filter(Boolean).map((w) => (w.length > 3 ? w.replace(/s$/, "") : w));
+
+/** Names from store lists with every word in them, for a receipt from `chainKey`. */
+export async function findKnownNames(ctx: QueryCtx, text: string, take: number, chainKey?: string): Promise<Doc<"knownNames">[]> {
+  const words = wordsIn(text);
+  if (words.length === 0) return [];
+  const indexed = await ctx.db.query("knownNames").withSearchIndex("search_names", (q) => q.search("searchText", text)).take(100);
+  return indexed.filter((k) => knownAt(k, chainKey) && words.every((w) => plain(k.searchText).includes(w))).slice(0, take);
+}
+
 /** Products with every word in their name or brand, "hills" and "Hill's" alike. */
 export async function findInCatalog(
   ctx: QueryCtx | MutationCtx,
@@ -31,7 +43,7 @@ export async function findInCatalog(
   take: number,
   { brand, productType }: { brand?: string; productType?: string } = {},
 ): Promise<Doc<"products">[]> {
-  const words = plain(text).split(/[^\p{L}\p{N}]+/u).filter(Boolean).map((w) => (w.length > 3 ? w.replace(/s$/, "") : w));
+  const words = wordsIn(text);
   if (words.length === 0) return [];
   const fits = (p: Doc<"products">) => {
     const inside = plain(searchTextFor(p));

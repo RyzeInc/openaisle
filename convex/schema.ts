@@ -289,6 +289,23 @@ const schema = defineSchema({
       filterFields: ["brand", "productType"],
     }),
 
+  /** Names from a store's own list, for reading receipts. See lib/knownNames.ts. */
+  knownNames: defineTable({
+    key: v.string(),
+    chainKey: v.string(),
+    name: v.string(),
+    brand: v.optional(v.string()),
+    sizeText: v.optional(v.string()),
+    upc: v.optional(v.string()),
+    /** Who said that's its barcode. A shopper who scanned it outranks a listing. */
+    upcFrom: v.optional(v.union(v.literal("openfoodfacts"), v.literal("shopper"))),
+    searchText: v.string(),
+    addedAt: v.number(),
+  })
+    .index("by_key", ["key"])
+    .index("by_upc", ["upc"])
+    .searchIndex("search_names", { searchField: "searchText" }),
+
   // ---- Product Taxonomy (Category Hierarchy) ----
   // Level 1: Product Type is already on products table (food, beauty, petfood, products, other)
   

@@ -7,7 +7,7 @@
 // been bought at that store. A wrong link files a price under the wrong
 // product, so when the brand can't be confirmed the shopper is asked.
 
-import { joinInitials } from "@/lib/productNames";
+import { joinInitials } from "../productNames";
 import type { ConfidenceLevel } from "./types";
 
 /** Brands sold only by one chain, with the store names they belong to. */
@@ -50,6 +50,9 @@ const FILLER = new Set(
   ("the a an and of with in for by co inc llc ltd company brand foods food farm family market everyday value " +
     "bunch bag dozen pack pk oz lb ct count each fl ea style kitchen").split(" "),
 );
+
+/** One can't stand in for another, however alike the rest of the name is. */
+const ANIMALS = new Set("chicken beef turkey pork lamb duck bison salmon tuna shrimp cod tilapia crab".split(" "));
 
 function plain(text: string): string {
   return joinInitials(text)
@@ -126,6 +129,8 @@ export function scoreProduct(
   // "Organic Dressing, Carrot & Ginger Miso", though that has every word.
   let score = (2 * hits) / (wanted.length + hits + extra);
   if (wanted.includes("organic") !== have.has("organic")) score -= 0.2;
+  const animals = wanted.filter((w) => ANIMALS.has(w));
+  if (animals.length && !animals.some((w) => have.has(w)) && nameWords.some((w) => ANIMALS.has(w))) score = Math.min(score, 0.4);
 
   if (lineBrand.size > 0) {
     if (brandAgrees(line.brand, product)) score = Math.min(1, score + 0.05);

@@ -88,7 +88,8 @@ describe('what counts as it', () => {
   it('knows every suggestion, and the plain word for a product', () => {
     for (const name of SUGGESTIONS) expect([name, stapleFor(name)]).toEqual([name, name])
     expect(stapleFor('Whole Milk Gallon')).toBe('Milk')
-    expect(stapleFor('Oreo Cookies')).toBeNull()
+    expect(stapleFor('Oreo Cookies')).toBe('Cookies')
+    expect(stapleFor('Glass Dropper Bottle')).toBeNull()
   })
 })
 

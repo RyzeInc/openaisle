@@ -1,6 +1,6 @@
-import type { Promotion } from "@/lib/deal";
-import { hasNoBarcode } from "@/lib/productNames";
-import { parsePackageSize } from "@/lib/scanner/packageSize";
+import type { Promotion } from "../deal";
+import { hasNoBarcode } from "../productNames";
+import { parsePackageSize } from "../scanner/packageSize";
 import type { ParsedReceipt, ReceiptItem } from "./types";
 
 /**

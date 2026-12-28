@@ -2,6 +2,7 @@ import { mutation, query } from "./_generated/server";
 import type { MutationCtx } from "./_generated/server";
 import { internal } from "./_generated/api";
 import { attachPhoto, searchTextFor, tidyBrand } from "./lib/catalog";
+import { giveBarcode } from "./lib/giveBarcode";
 import { v } from "convex/values";
 import type { Doc, Id } from "./_generated/dataModel";
 import { resolveOwnerForRead, resolveOwnerForWrite } from "./lib/auth";
@@ -341,6 +342,8 @@ export const confirmReceiptScan = mutation({
       quantity: v.optional(v.number()),
       matchConfidence: v.optional(v.union(v.literal("high"), v.literal("medium"), v.literal("low"))),
       matchMethod: v.optional(v.string()),
+      /** What we'd matched it to, before the shopper scanned this barcode. */
+      replacedUpc: v.optional(v.string()),
     })),
     receiptDate: v.optional(v.number()),
     receiptImageUrl: v.optional(v.string()),
@@ -404,6 +407,8 @@ export const confirmReceiptScan = mutation({
     if (existingReceipt) await removeReceiptPrices(ctx, existingReceipt);
 
     for (const item of args.items) {
+      await giveBarcode(ctx, item);
+
       // 1) Upsert product
       const existingProduct = await ctx.db
         .query("products")

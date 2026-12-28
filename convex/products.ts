@@ -4,7 +4,8 @@ import { v } from "convex/values";
 import type { Doc, Id } from "./_generated/dataModel";
 import { requireAdmin, resolveOwnerForWrite } from "./lib/auth";
 import { internal } from "./_generated/api";
-import { attachPhoto, findInCatalog, hiddenStoreIds, searchTextFor, tidyBrand } from "./lib/catalog";
+import { knownUpc } from "../lib/knownNames";
+import { attachPhoto, findInCatalog, findKnownNames, hiddenStoreIds, searchTextFor, tidyBrand } from "./lib/catalog";
 import { listingFields } from "./lib/listing";
 
 // ============================================
@@ -287,14 +288,40 @@ export const findByName = query({
     /** Other wordings to try as well. */
     also: v.optional(v.array(v.string())),
     limit: v.optional(v.number()),
+    /** Where the receipt is from. Its own list of names counts too. */
+    chainKey: v.optional(v.string()),
   },
-  handler: async (ctx, { query, also = [], limit }) => {
+  handler: async (ctx, { query, also = [], limit, chainKey }) => {
     const take = Math.max(1, Math.min(limit ?? 8, 20));
     const found = new Map<string, Doc<"products">>();
+    const known = new Map<string, Doc<"knownNames">>();
     for (const words of [query, ...also.slice(0, 5)]) {
       for (const p of await findInCatalog(ctx, words, take)) found.set(p._id, p);
+      for (const k of await findKnownNames(ctx, words, take, chainKey)) known.set(knownUpc(k), k);
     }
-    return [...found.values()].map((p) => ({
+    // Once it's a product, the product says more.
+    for (const p of found.values()) known.delete(p.upc);
+    const names = [...known].map(([upc, k]) => ({
+      upc,
+      name: k.name,
+      brand: k.brand,
+      sizeText: k.sizeText,
+      imageUrl: undefined,
+      categories: undefined,
+      byShopper: false,
+      /** Straight from the list, so it's matched more strictly. */
+      fromList: true,
+    }));
+    // A price from the store's page makes it a product, but nobody has checked it.
+    const fromList = new Set<string>();
+    for (const { upc } of found.values()) {
+      const listed =
+        (await ctx.db.query("knownNames").withIndex("by_key", (q) => q.eq("key", upc)).first()) ??
+        (await ctx.db.query("knownNames").withIndex("by_upc", (q) => q.eq("upc", upc)).first());
+      if (listed && listed.upcFrom !== "shopper") fromList.add(upc);
+    }
+    const products = [...found.values()].map((p) => ({
+      ...(fromList.has(p.upc) && { fromList: true }),
       upc: p.upc,
       name: p.name!,
       brand: p.brand,
@@ -304,6 +331,7 @@ export const findByName = query({
       /** Named by a shopper, with no public listing behind it. */
       byShopper: (!p.source || p.source === "manual") && p.moderationStatus !== "approved",
     }));
+    return [...products, ...names];
   },
 });
 

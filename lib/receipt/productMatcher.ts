@@ -8,7 +8,8 @@
  *   1. UPC printed on the receipt line          → exact, free. If no database
  *      lists it, the name is only a guess and the shopper is asked to check it
  *   2. Learned shorthand memory (our own DB)    → instant, free, improves with use
- *   3. Products already in OpenAisle, by name   → our own DB, free
+ *   3. Products already in OpenAisle, by name   → our own DB, free. Names from
+ *      the store's own list count too, with or without a barcode
  *   4. Open Food Facts search, all sections     → network, generic. Then what
  *      shops list, which is limited, so only when nothing there fits
  *   5. Unmatched → user picks or names it, and we LEARN it → feeds step 2 forever
@@ -30,9 +31,10 @@ import type {
   MatchMethod,
 } from "./types";
 import { canonicalBrand } from "@/lib/brands";
+import { certainNames } from "@/lib/knownNames";
 import { joinInitials } from "@/lib/productNames";
 import { OTHER_LANGUAGES, ProductSearchError, searchFood, searchOtherSections, searchShopListings, type PublicProduct } from "@/lib/publicSearch";
-import { normalizeShorthand } from "./shorthandNormalizer";
+import { normalizeShorthand, toChainKey } from "./shorthandNormalizer";
 import {
   brandAgrees,
   brandKeywords,
@@ -73,10 +75,15 @@ export interface ShorthandMemoryProvider {
   recordRejection?(params: { normalized: string; rejectedUpc?: string }): Promise<void>;
 }
 
+/** `fromList`: only a name on a store's list so far. See lib/knownNames.ts. */
+type OurProduct = MatchedProduct & { fromList?: boolean };
+
 /** Products already in OpenAisle, whoever named them. Null when it can't be asked. */
-async function searchOurs(...wordings: string[]): Promise<MatchedProduct[] | null> {
+async function searchOurs(wordings: string[], storeName?: string | null): Promise<OurProduct[] | null> {
+  const asked = wordings.map((q) => ["q", q]);
+  if (storeName) asked.push(["chain", toChainKey(storeName)]);
   try {
-    const response = await fetch(`/api/products?${new URLSearchParams(wordings.map((q) => ["q", q]))}`, { signal: AbortSignal.timeout(6000) });
+    const response = await fetch(`/api/products?${new URLSearchParams(asked)}`, { signal: AbortSignal.timeout(6000) });
     return response.ok ? ((await response.json()).products ?? []) : null;
   } catch {
     return null;
@@ -170,23 +177,25 @@ const asPublic = (p: MatchedProduct): PublicProduct => ({
 
 function rank(
   products: PublicProduct[],
-  line: { productName: string; brand?: string | null },
+  line: { productName: string; brand?: string | null; sizeText?: string | null },
   storeName?: string | null,
   fromShops: ReadonlySet<PublicProduct> = new Set(),
-  ours: ReadonlyMap<PublicProduct, MatchedProduct> = new Map(),
+  ours: ReadonlyMap<PublicProduct, OurProduct> = new Map(),
 ): ProductSearchResult[] {
   const seen = new Set<string>();
+  const certain = certainNames(line, [...ours.values()].filter((p) => p.fromList));
   return products
     .filter((p) => p.code && (p.product_name_en || p.product_name) && !seen.has(normalizeBarcode(p.code)) && seen.add(normalizeBarcode(p.code)))
     .map((p) => {
       const known = ours.get(p);
-      const product = known ?? toMatchedProduct(p);
+      const { fromList, ...product }: OurProduct = known ?? toMatchedProduct(p);
       const countries = p.countries_tags ?? [];
       const abroad = countries.length > 0 && !countries.includes("en:united-states");
       let matchScore = Math.max(0, scoreProduct(line, product) - (abroad ? 0.25 : 0));
       // Fine to suggest, not to assume: the same code is another item elsewhere.
       // And shops list each size and shade apart, which a receipt can't settle.
       if ((!known && p.code.length > 8 && isStoreMadeCode(p.code)) || fromShops.has(p)) matchScore = Math.min(matchScore, 0.7 + matchScore / 20);
+      if (fromList && !certain.has(known!)) matchScore = Math.min(matchScore, 0.6 + matchScore / 25);
       return {
         ...product,
         known: !!known,
@@ -229,14 +238,14 @@ export function searchPhrases(line: { productName: string; brand?: string | null
  * isn't the same as nobody having it.
  */
 async function findProducts(
-  line: { productName: string; brand?: string | null; searchQuery?: string },
+  line: { productName: string; brand?: string | null; searchQuery?: string; sizeText?: string | null },
   storeName?: string | null,
   /** Someone typed it. They've been shown ours already, and want the rest. */
   typed = false,
 ): Promise<ProductSearchResult[]> {
   const found: PublicProduct[] = [];
   const fromShops = new Set<PublicProduct>();
-  const ours = new Map<PublicProduct, MatchedProduct>();
+  const ours = new Map<PublicProduct, OurProduct>();
   const ranked = () => rank(found, line, storeName, fromShops, ours);
   const best = () => ranked()[0]?.matchScore ?? 0;
   // Without a brand nothing scores "high", so a decent fit is as good as it gets.
@@ -246,7 +255,7 @@ async function findProducts(
   let failure: unknown;
 
   if (!typed) {
-    const known = await searchOurs(...phrases);
+    const known = await searchOurs(phrases, storeName);
     if (!known) failure = new ProductSearchError("Our own products couldn't be searched");
     for (const product of known ?? []) {
       const listed = asPublic(product);
@@ -321,7 +330,7 @@ export async function searchProductsForItem(
   // What was typed counts for more than the brand on the receipt.
   const typedBrand = brand && brandAgrees(brand, { name: query }) ? brand : null;
   const [known, listed] = await Promise.all([
-    searchOurs(query),
+    searchOurs([query], storeName),
     findProducts({ productName: query, brand: typedBrand }, storeName, true).catch((err: unknown) => err as Error),
   ]);
   const ours = known ?? [];
@@ -332,7 +341,7 @@ export async function searchProductsForItem(
   // Ours come first: they're what people here actually buy.
   const seen = new Set(ours.map((p) => normalizeBarcode(p.upc)));
   return [
-    ...ours.map((p) => ({ ...p, matchScore: 1, matchReason: "In OpenAisle" })),
+    ...ours.map(({ fromList: _fromList, ...p }) => ({ ...p, matchScore: 1, matchReason: "In OpenAisle" })),
     ...(listed instanceof Error ? [] : byWordsTyped(query, listed).filter((p) => !seen.has(normalizeBarcode(p.upc)))),
   ];
 }

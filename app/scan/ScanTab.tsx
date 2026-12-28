@@ -2082,6 +2082,7 @@ export default function ScanTab() {
           quantity: i.quantity,
           matchConfidence: i.matchConfidence,
           matchMethod: i.matchMethod,
+          replacedUpc: i.scannedBarcode ? i.replacedUpc : undefined,
         })),
         receiptMeta: {
           storeName: m.storeName ?? undefined,
